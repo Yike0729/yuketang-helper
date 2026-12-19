@@ -3121,7 +3121,7 @@
               </div>
               <div class="item">
                 <label class="label" for="update_source">更新源</label>
-                <input type="text" id="update_source" placeholder="留空用内置地址（GitHub Release）" spellcheck="false" autocomplete="off">
+                <input type="text" id="update_source" placeholder="留空用内置地址（GitHub raw 直链）" spellcheck="false" autocomplete="off">
                 <div class="hint">填能直接下载脚本的地址即可，脚本读它头部的 @version 比对。换仓库或换镜像都填这里，不用改脚本。</div>
               </div>
             </div>

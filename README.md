@@ -34,8 +34,10 @@ https://raw.githubusercontent.com/Yike0729/yuketang-helper/main/yuketang.sub.js
 **方式二：直接安装** — 每次更新需手动确认
 
 ```
-https://github.com/Yike0729/yuketang-helper/releases/latest/download/yuketang.user.js
+https://raw.githubusercontent.com/Yike0729/yuketang-helper/main/yuketang.user.js
 ```
+
+国内网络下 GitHub 页面时快时慢，换用 [Release 附件](https://github.com/Yike0729/yuketang-helper/releases/latest/download/yuketang.user.js) 或 [jsDelivr 镜像](https://cdn.jsdelivr.net/gh/Yike0729/yuketang-helper@main/yuketang.user.js) 也可以，内容一致。
 
 ## 更新
 
@@ -77,7 +79,7 @@ NODE_PATH=./node_modules node tools/check-panel-v2.mjs
 for f in tools/check-*.mjs tools/smoke-panel.mjs; do node "$f"; done
 ```
 
-提交前请确保 `node --check yuketang.user.js` 与全量回归均通过；CI 会跑同样的检查。
+提交前请确保 `node --check yuketang.user.js` 与全量回归均通过。
 
 ## 许可
 
