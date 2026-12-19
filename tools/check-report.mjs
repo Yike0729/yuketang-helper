@@ -39,7 +39,13 @@ check('心跳附带高频错误', /const hotErrors = n =>/.test(src) && /bits\.p
 check('字数放开（标题200 / 明细200 / 错误2000）', /const TITLE_MAX = 200/.test(src) && /const DETAIL_MAX = 200/.test(src) && /const ERROR_MAX = 2000/.test(src));
 
 // 6b. 正文信息量：摘要行 + 运行体征行，空转时不硬塞零
-check('摘要之外多一行运行体征', /const ctx = \[\];/.test(src) && /return ctx\.length \? `\$\{head\}\\n\$\{ctx\.join/.test(src));
+check('摘要之外多一行运行体征', /const ctx = \[\];/.test(src) && /const body = ctx\.length \? `\$\{head\}\\n\$\{ctx\.join\(/.test(src));
+// 自动上报要像手动一样能逐条看到日志，而不是只有两行摘要
+check('摘要后附带最近日志', /const tail = attach \? LogCenter\.tailText\(attach\) : ''/.test(src) && /── 最近日志 ──/.test(src));
+check('附带条数可配且默认 10 条', /attach: Number\.isFinite\(attach\) \? Math\.max\(0, Math\.min\(80, Math\.round\(attach\)\)\) : 10/.test(src) && /<option value="40">40 条<\/option>/.test(src));
+check('结束后自动上传完整日志（分片）', /const justFinished = !running && lastPhase === 'running'/.test(src) && /const n = dump\(phase === 'done'/.test(src) && /ReportTools\.splitByLines\(all, 12000\)/.test(src));
+check('收尾不再被 phase 过滤吞掉', !/if \(st\.phase !== 'running'\) \{ lastSignature = ''; return; \}/.test(src));
+check('手动也能上传完整日志', /id="btn-dump-report"/.test(src) && /Reporter\.dump\('手动上传的日志'\)/.test(src));
 check('体征行带模型名', /ctx\.push\(`模型 \$\{ai\.model\}`\)/.test(src));
 check('体征行只在非零时才带统计', /if \(RunStats\.strongCalls\) ctx\.push/.test(src) && /if \(RunStats\.cacheHits\) ctx\.push/.test(src) && /if \(RunStats\.clickFixes\) ctx\.push/.test(src));
 check('体征行带已跑时长与待补推', /已跑 \$\{fmtSpan\(ran\)\}/.test(src) && /待补推 \$\{backlog\} 条/.test(src));
