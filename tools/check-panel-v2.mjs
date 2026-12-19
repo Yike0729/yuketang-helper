@@ -61,12 +61,29 @@ q('#view-run')?.click();
 
 q('#btn-setting').focus(); q('#btn-setting').click();
 check('设置是对话框并管理焦点', q('#settings')?.classList.contains('open') && q('#settings')?.contains(root.activeElement));
+const tabs = [...root.querySelectorAll('.tab')].map(t => t.dataset.tab);
+check('设置分六个页签且上报独立成页', tabs.join(',') === 'ai,play,exam,stealth,queue,data', tabs.join(','));
+check('模型页不再混入上报与更新',
+  !q('#pane-ai')?.contains(q('#report_hook')) && !q('#pane-ai')?.contains(q('#update_source')) && !q('#pane-ai')?.contains(q('#btn-check-update')));
+root.querySelector('.tab[data-tab="data"]')?.click();
+check('上报与更新页可切换且内容齐全',
+  q('#pane-data')?.classList.contains('on') && !q('#pane-ai')?.classList.contains('on') &&
+  q('#pane-data')?.contains(q('#report_hook')) && q('#pane-data')?.contains(q('#update_source')) && q('#pane-data')?.contains(q('#btn-check-update')));
+root.querySelector('.tab[data-tab="ai"]')?.click();
 const search = q('#settings-search');
 search.value = '绝对不存在的设置项-xyz';
 search.dispatchEvent(new window.Event('input', { bubbles: true }));
 check('无匹配设置显示内联空态', q('#settings-empty')?.hidden === false);
 q('#settings-clear-search')?.click();
 check('空态按钮清空搜索', search.value === '' && q('#settings-empty')?.hidden === true);
+
+search.value = 'webhook';
+search.dispatchEvent(new window.Event('input', { bubbles: true }));
+check('跨页签搜索能命中上报项',
+  q('#pane-data')?.classList.contains('on') && q('#report_hook')?.closest('.item')?.hidden === false && q('#settings-empty')?.hidden === true);
+q('#settings-clear-search')?.click();
+check('清空后回到原页签', q('#pane-ai')?.classList.contains('on') && q('#pane-data')?.classList.contains('on') === false);
+root.querySelector('.tab[data-tab="ai"]')?.click();
 
 const aiUrl = q('#ai_url');
 aiUrl.value = 'https://example.com/v1/chat/completions';
@@ -99,6 +116,7 @@ check('第二次 Esc 关闭设置并恢复焦点',
 
 q('#btn-more').focus(); q('#btn-more').click();
 check('更多菜单展开并聚焦首项', q('#menu')?.hidden === false && q('#menu')?.contains(root.activeElement));
+check('更多菜单按用途分组', root.querySelectorAll('#menu .menu-label').length === 2 && /进度与数据/.test(q('#menu')?.textContent || '') && /排查与帮助/.test(q('#menu')?.textContent || ''));
 key(q('#menu'), 'ArrowDown');
 check('菜单方向键循环移动', root.activeElement?.id === 'btn-clear-answers');
 key(root.activeElement, 'Escape');
@@ -131,6 +149,14 @@ check('开关有 switch 语义', q('#feature_auto_ai')?.getAttribute('role') ===
 check('提供减少动态效果样式', /prefers-reduced-motion:\s*reduce/.test(src));
 check('提供可见焦点样式', /:focus-visible/.test(src));
 check('设置与关于有可访问名称', q('#settings')?.getAttribute('aria-modal') === 'true' && q('#about')?.getAttribute('aria-modal') === 'true');
+q('#view-run')?.click();
+if (q('#doctor')?.classList.contains('open')) q('#doctor-close')?.click();
+q('#btn-guide-doctor')?.click();
+check('待机指引可一键进环境自检', q('#doctor')?.classList.contains('open'));
+q('#doctor-close')?.click();
+await tick();
+check('关于弹层不再声称「重构版」', !/重构版/.test(q('#about')?.textContent || ''));
+check('更新说明与轻量清单一致', /version\.json/.test(src) && !/失败自动换 GitHub API/.test(src) && !/读远端脚本头部的 @version，不下载脚本/.test(src));
 check('无未捕获异常', errors.length === 0, errors.join(' | '));
 console.log(`\n${pass}/${pass + fail} 通过`);
 process.exit(fail ? 1 : 0);
