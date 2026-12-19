@@ -73,7 +73,7 @@ ok('切题失败不影响作答', /try \{ qmapPick\(idx\); \} catch \(_\)/.test(
 ok('作业循环每轮重画', /panel\.setQuestionMap\(\{\s*\n\s*items: mapItems,/.test(src));
 ok('没有题号索引时收起', /panel\.setQuestionMap\(\{ items: \[\] \}\);/.test(src));
 ok('点方块点的是页面上的题号', /onPick: idx => \{ const el = tabs\[idx\]; if \(el && typeof el\.click === 'function'\) el\.click\(\); \}/.test(src));
-ok('配额让位的题标红', /manualIdx\.add\(currentIndex\);\s*\n\s*this\.manualItems\.push\(`\$\{label\}：约 \$\{score\} 分/.test(src));
+ok('配额让位的题标红', /manualIdx\.add\(currentIndex\);\s*\n\s*RunStats\.quotaSkips\+\+;\s*\n\s*this\.manualItems\.push\(`\$\{label\}：约 \$\{score\} 分/.test(src));
 ok('收尾保留终态地图', /const finalItems = QMap\.build\(tabs0\.map/.test(src));
 
 console.log(`\n${fail ? '❌' : '✅'} check-question-map：${pass} 通过 / ${fail} 失败`);

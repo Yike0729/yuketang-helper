@@ -36,7 +36,7 @@ ok('新键与旧键相同时不做二次查询', /legacyCacheKey !== cacheKey/.t
 
 // ---------- skipCache ----------
 ok('重试可绕过缓存读', /const useCache = overrides\.skipCache !== true;/.test(src));
-ok('绕过时也不写缓存', /if \(useCache && typeof answerText === 'string' && answerText\.trim\(\)\) Store\.setCachedAnswer/.test(src));
+ok('绕过时也不写缓存', /if \(useCache && typeof answerText === 'string' && answerText\.trim\(\)\) \{/.test(src) && /Store\.setCachedAnswer\(cacheKey, answerText\);/.test(src));
 ok('阶梯作答首轮不绕过', /if \(attempt > 0\) pass\.skipCache = true;/.test(src));
 
 console.log(`\n${fail ? '❌' : '✅'} check-cache-key：${pass} 通过 / ${fail} 失败`);

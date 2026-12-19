@@ -85,7 +85,17 @@ ok('折叠器挂在 log 上', /skipLog = LogFold\.bucket\(\{ windowMs: 900 \}\)\
 ok('课程队列的跳过走折叠', /skipLog\.offer\(\{ index: count \+ 1, total: this\.source\.length, title, unit: '项' \}\);/.test(src));
 ok('quiz 的跳过走折叠', /skipLog\.offer\(\{ index: i \+ 1, total: items\.length, unit: '题' \}\);/.test(src));
 ok('视频的跳过走折叠', /skipLog\.offer\(\{ index: i \+ 1, total: videoBoxes\.length, unit: '个视频' \}\);/.test(src));
-ok('折叠后的行仍带 ✅ 前缀', /`✅ \$\{desc\.text\}`/.test(src));
+ok('折叠后的行按 item 的 mark 出前缀', /`\$\{desc\.mark \|\| '✅ '\}\$\{desc\.text\}`/.test(src));
+ok('折叠掉的行数进统计', /RunStats\.logFolded \+= Math\.max\(0, Number\(desc\.count\) - 1\);/.test(src));
+
+// ---------- 动词可换 ----------
+const verb = LogFold.describe([{ index: 5, total: 40, unit: '项', verb: '按你的设置跳过', mark: '⏭️ ' }]);
+ok('动词跟着 item 走', verb.text === '第 5/40 项按你的设置跳过', verb.text);
+ok('mark 传得出来', verb.mark === '⏭️ ');
+const verbRange = LogFold.describe([5, 6].map(i => ({ index: i, total: 40, unit: '项', verb: '按你的设置跳过', mark: '⏭️ ' })));
+ok('批量时动词也在', verbRange.text === '第 5–6/40 项共 2 个按你的设置跳过', verbRange.text);
+ok('默认动词仍是「已完成，跳过」', LogFold.describe([{ index: 1, total: 2, unit: '项' }]).verb === '已完成，跳过');
+ok('默认 mark 是 ✅', LogFold.describe([{ index: 1, total: 2, unit: '项' }]).mark === '✅ ');
 
 console.log(`\n${fail ? '❌' : '✅'} check-log-fold：${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);

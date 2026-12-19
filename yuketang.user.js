@@ -1296,7 +1296,21 @@
         const entries = Object.entries(map).sort((x, y) => Number(y[1]?.t || 0) - Number(x[1]?.t || 0));
         const kept = entries.length > 500 ? Object.fromEntries(entries.slice(0, 500)) : map;
         localStorage.setItem(Config.storageKeys.answerCache, JSON.stringify(kept));
-      } catch (_) { /* localStorage 满或被禁用时不影响答题 */ }
+        this.cacheWriteFailed = false;
+      } catch (_) {
+        // 过去这里静默吞掉配额错误：缓存悄悄没写进去，用户只看到同一道题反复重新请求、反复付费。
+        this.cacheWriteFailed = true;
+      }
+    },
+    // 「答案缓存现在多大」：条数 + 实际字节（按 UTF-8 算，中文不是按字符数）
+    answerCacheStats() {
+      try {
+        const raw = localStorage.getItem(Config.storageKeys.answerCache) || '';
+        const map = Utils.safeJSONParse(raw, {}) || {};
+        let bytes = raw.length;
+        try { bytes = new TextEncoder().encode(raw).length; } catch (_) { /* 老浏览器退回字符数 */ }
+        return { count: Object.keys(map).length, bytes };
+      } catch (_) { return { count: 0, bytes: 0 }; }
     },
     clearAnswerCache() {
       try { localStorage.removeItem(Config.storageKeys.answerCache); } catch (_) { /* ignore */ }
@@ -2480,6 +2494,9 @@
     .qc.is-doing { background: rgba(59, 130, 246, .18); border-color: rgba(59, 130, 246, .55); color: #2563eb; }
     .qc.is-manual { background: rgba(239, 68, 68, .14); border-color: rgba(239, 68, 68, .5); color: #dc2626; }
     .qc.is-todo { background: transparent; }
+    .chip.is-readout { pointer-events: none; cursor: default; font-variant-numeric: tabular-nums; }
+    .chip.is-readout[data-level="mid"] { color: #b45309; border-color: rgba(245, 158, 11, .5); }
+    .chip.is-readout[data-level="low"] { color: #dc2626; border-color: rgba(239, 68, 68, .55); }
     .dock[data-theme="light"] .qc.is-done { color: #15803d; }
     .dock[data-theme="light"] .qc.is-doing { color: #1d4ed8; }
     .dock[data-theme="light"] .qc.is-manual { color: #b91c1c; }
@@ -3054,6 +3071,7 @@
             <button type="button" class="chip" data-rate="3">3x</button>
             <button type="button" class="chip" data-rate="4">4x</button>
             <button type="button" class="chip ghost" id="chip-ai" title="AI 自动作答开关">AI 关</button>
+            <button type="button" class="chip is-readout" id="chip-quota" title="按小时与每日配额算出的剩余作答名额" aria-live="polite" hidden>名额 --</button>
           </div>
         </div>
       </section>
@@ -3659,6 +3677,7 @@
       nowMeta: q('#now-meta'),
       rateChips: qa('[data-rate]'),
       chipAI: q('#chip-ai'),
+      chipQuota: q('#chip-quota'),
       statDone: q('#stat-done'),
       statTime: q('#stat-time'),
       statAI: q('#stat-ai'),
@@ -4002,7 +4021,9 @@
             index: Number(it.index),
             total: Number(it.total) || 0,
             title: String(it.title ?? ''),
-            unit: String(it.unit || '项')
+            unit: String(it.unit || '项'),
+            verb: String(it.verb || '已完成，跳过'),
+            mark: String(it.mark || '✅ ')
           }));
         if (!list.length) return null;
         const idx = list.map(it => it.index);
@@ -4013,16 +4034,18 @@
         const total = list[list.length - 1].total;
         const of = total ? `/${total}` : '';
         const span = to - from + 1;
+        const verb = list[list.length - 1].verb;
+        const mark = list[list.length - 1].mark;
         let text;
         if (count === 1) {
           const title = list[0].title ? `「${list[0].title.slice(0, 40)}」` : '';
-          text = `第 ${from}${of} ${unit}${title}已完成，跳过`;
+          text = `第 ${from}${of} ${unit}${title}${verb}`;
         } else if (count === span) {
-          text = `第 ${from}–${to}${of} ${unit}共 ${count} 个已完成，跳过`;
+          text = `第 ${from}–${to}${of} ${unit}共 ${count} 个${verb}`;
         } else {
-          text = `第 ${from}–${to}${of} ${unit}里 ${count} 个已完成，跳过`;
+          text = `第 ${from}–${to}${of} ${unit}里 ${count} 个${verb}`;
         }
-        return { text, count, from, to, unit, total };
+        return { text, count, from, to, unit, total, verb, mark };
       },
       // 攒一小段再吐：窗口内只吐一行，窗口到了或攒满就 flush。
       bucket({ windowMs = 900, max = 30 } = {}) {
@@ -4321,7 +4344,11 @@
       if (skipLog) skipLog.flush();
       LogCenter.push(message, options);
     };
-    skipLog = LogFold.bucket({ windowMs: 900 }).onEmit(desc => LogCenter.push(`✅ ${desc.text}`));
+    skipLog = LogFold.bucket({ windowMs: 900 }).onEmit(desc => {
+      // 折叠掉多少条也记进统计：日志变短了，但不能让「省了多少行」变成看不见的数
+      RunStats.logFolded += Math.max(0, Number(desc.count) - 1);
+      LogCenter.push(`${desc.mark || '✅ '}${desc.text}`);
+    });
     const warn = message => LogCenter.push('⚠️警告：' + message, { level: 'warn', module: '系统' });
     const error = message => {
       let text = message;
@@ -4758,6 +4785,9 @@
             if (RunStats.clickFixes) ctx.push(`点错纠正 ${RunStats.clickFixes}`);
             if (RunStats.disputes) ctx.push(`复核分歧 ${RunStats.disputes}${RunStats.verdicts ? ` / 裁决 ${RunStats.verdicts}` : ''}`);
             if (RunStats.manualFlags) ctx.push(`需人工 ${RunStats.manualFlags}`);
+            if (RunStats.ladderAdjusts) ctx.push(`阶梯调整 ${RunStats.ladderAdjusts} 次`);
+            if (RunStats.quotaSkips) ctx.push(`低分让位 ${RunStats.quotaSkips} 题`);
+            if (RunStats.cacheMigrations) ctx.push(`缓存迁移 ${RunStats.cacheMigrations} 次`);
           }
         } catch (_) { /* ignore */ }
         const ran = (Number(st.elapsed) || 0) + (st.startedAt ? Date.now() - st.startedAt : 0);
@@ -5655,6 +5685,22 @@
         btn.classList.toggle('on', Number(btn.dataset.rate) === Number(rate));
       }
     };
+    // 剩余作答名额：反检测关掉或没设上限时不显示（返回 Infinity），别凭空造一个「名额∞」
+    const syncQuotaChip = () => {
+      const chip = ui.chipQuota;
+      if (!chip) return;
+      let info = null;
+      try { info = Stealth.remainingQuota(); } catch (_) { info = null; }
+      const remaining = info ? Number(info.remaining) : NaN;
+      if (!Number.isFinite(remaining)) { chip.hidden = true; return; }
+      chip.hidden = false;
+      chip.textContent = `名额 ${remaining}`;
+      chip.dataset.level = remaining <= 5 ? 'low' : remaining <= 15 ? 'mid' : 'ok';
+      const h = Number.isFinite(info.hourly) ? info.hourly : '不限';
+      const d = Number.isFinite(info.daily) ? info.daily : '不限';
+      chip.title = `本次还能自动作答 ${remaining} 题（小时剩 ${h} / 每日剩 ${d}）；名额紧张时会先保高分题`;
+    };
+
     const syncAI = () => {
       let on = false;
       try { on = Store.getFeatureConf().autoAI; } catch (_) { /* ignore */ }
@@ -6299,9 +6345,25 @@
       ui.btnMore.setAttribute('aria-expanded', 'false');
       if (restoreFocus) OverlayFocus.restore(ui.menu);
     };
+    // 「清除答案缓存」顺便报一下现在占多大：不报的话缓存满了用户看不出来，
+    // 只会看到同一道题反复重新请求、反复付费。文案随条数变，打开菜单时重新算。
+    const fmtBytes = bytes => {
+      const n = Number(bytes) || 0;
+      if (n < 1024) return `${n} B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+      return `${(n / 1024 / 1024).toFixed(2)} MB`;
+    };
+    const syncCacheMenu = () => {
+      if (!ui.btnClearAnswers) return;
+      try {
+        const st = Store.answerCacheStats();
+        ui.btnClearAnswers.textContent = st.count ? `清除答案缓存（${st.count} 条 / ${fmtBytes(st.bytes)}）` : '清除答案缓存（空）';
+      } catch (_) { ui.btnClearAnswers.textContent = '清除答案缓存'; }
+    };
     ui.btnMore.onclick = evt => {
       evt.stopPropagation();
       if (ui.menu.hidden) {
+        syncCacheMenu();
         OverlayFocus.remember(ui.menu);
         ui.menu.hidden = false;
         ui.btnMore.setAttribute('aria-expanded', 'true');
@@ -6642,7 +6704,9 @@
     } catch (_) { /* ignore */ }
 
     setTimeout(renderQueue, 0);
-    setTimeout(() => { Runtime.renderMeta(); syncChips(); syncAI(); }, 0);
+    setTimeout(() => { Runtime.renderMeta(); syncChips(); syncAI(); syncQuotaChip(); }, 0);
+    // 跑起来之后每秒跟着刷新：名额是随作答递减的，不刷新就永远显示开场那一个数
+    try { Runtime.onTick(syncQuotaChip); } catch (_) { /* 定时器没起来也不影响作答 */ }
     // 点题目地图上的方块直接切到那一题：比滚日志找「卡在哪题」快得多。
     if (ui.qmapStrip) {
       ui.qmapStrip.addEventListener('click', ev => {
@@ -8991,6 +9055,7 @@ ${ocrText}
         if (legacyAnswer) {
           cachedAnswer = legacyAnswer;
           Store.setCachedAnswer(cacheKey, legacyAnswer);
+          RunStats.cacheMigrations++;
           panel.log('🧩 命中旧口径缓存，已迁移到新键');
         }
       }
@@ -9211,7 +9276,13 @@ ${ocrText}
         }
       });
       return request.then(answerText => {
-        if (useCache && typeof answerText === 'string' && answerText.trim()) Store.setCachedAnswer(cacheKey, answerText);
+        if (useCache && typeof answerText === 'string' && answerText.trim()) {
+          Store.setCachedAnswer(cacheKey, answerText);
+          if (Store.cacheWriteFailed && !this.cacheWriteWarned) {
+            this.cacheWriteWarned = true;
+            panel.log('⚠️ 答案缓存写不进去（localStorage 满或被浏览器限制），本次仍照常作答，但同一题下次会重新请求、再花一次钱。「更多 → 清除答案缓存」可以腾地方');
+          }
+        }
         return answerText;
       });
     },
@@ -9244,6 +9315,7 @@ ${ocrText}
             if (step.note) panel.log(`🪜 ${step.note}`);
             break;
           }
+          RunStats.ladderAdjusts++;
           if (step.action === 'retry-budget') {
             tokens = step.tokens;
             panel.log(`🪜 输出被上限截断：${step.note}，重试`);
@@ -11947,6 +12019,7 @@ ${ocrText}
         const leftCount = Math.max(1, tabs.length ? tabs.length - currentIndex : 1);
         if (ScoreQuota.decide({ score, remaining: quotaLeft, left: leftCount, floor: LOW_SCORE_FLOOR }) === 'skip') {
           manualIdx.add(currentIndex);
+          RunStats.quotaSkips++;
           this.manualItems.push(`${label}：约 ${score} 分，配额将尽，先让给高分题（可手动完成）`);
           panel.log(`⚖️ ${label} 约 ${score} 分：剩余名额 ${quotaLeft} 不够后面 ${leftCount} 题，先跳过低分题，把名额留给高分题`);
           processed.add(fingerprint);
@@ -12210,7 +12283,14 @@ ${ocrText}
               // 上一轮判成“没接管”，但站点已把它标记完成（课件类点开即算）：这是站点侧完成，不是脚本刷完的。
               this.manualSet.delete(count);
               this.manualItems = this.manualItems.filter(item => !item.includes(`第 ${count + 1} 项`));
-              panel.log(`ℹ️ 第 ${count + 1}/${this.source.length} 项「${title}」站点已标记完成（点开即算完成），本轮按站点状态跳过`);
+              skipLog.offer({
+                index: count + 1,
+                total: this.source.length,
+                title,
+                unit: '项',
+                verb: '站点已标记完成（点开即算），本轮按站点状态跳过',
+                mark: 'ℹ️ '
+              });
             } else {
               skipLog.offer({ index: count + 1, total: this.source.length, title, unit: '项' });
             }
@@ -12219,7 +12299,14 @@ ${ocrText}
           }
           const leafKind = getAiLeafKind(candidate);
           if (taskTypeFilter[leafKind] === false) {
-            panel.log(`⏭️ 第 ${count + 1}/${this.source.length} 项「${(leafState.title || '未命名任务').slice(0, 40)}」是${LEAF_KIND_LABELS[leafKind] || leafKind}，按你的设置跳过`);
+            skipLog.offer({
+              index: count + 1,
+              total: this.source.length,
+              title: (leafState.title || '未命名任务').slice(0, 40),
+              unit: '项',
+              verb: `是${LEAF_KIND_LABELS[leafKind] || leafKind}，按你的设置跳过`,
+              mark: '⏭️ '
+            });
             count++;
             continue;
           }
@@ -14679,9 +14766,21 @@ ${draftText}`;
     disputes: 0,
     verdicts: 0,
     manualFlags: 0,
+    // 新增四项：缓存迁移（旧键搬到新键）、阶梯调整（截断放宽/换强模型）、
+    // 低分让位（配额留给高分题）、折叠掉的行数（日志变短了多少）
+    cacheMigrations: 0,
+    ladderAdjusts: 0,
+    quotaSkips: 0,
+    logFolded: 0,
     reset() { Object.keys(this).forEach(key => { if (typeof this[key] === 'number') this[key] = 0; }); },
     summary() {
-      return `API ${this.apiCalls} 次（强模型 ${this.strongCalls}）、缓存命中 ${this.cacheHits}、点错纠正 ${this.clickFixes}、复核分歧 ${this.disputes} / 裁决 ${this.verdicts}、需人工确认 ${this.manualFlags}`;
+      const extra = [];
+      if (this.cacheMigrations) extra.push(`缓存迁移 ${this.cacheMigrations} 次`);
+      if (this.ladderAdjusts) extra.push(`阶梯调整 ${this.ladderAdjusts} 次`);
+      if (this.quotaSkips) extra.push(`低分让位 ${this.quotaSkips} 题`);
+      if (this.logFolded) extra.push(`日志折叠 ${this.logFolded} 行`);
+      const tail = extra.length ? `；${extra.join('、')}` : '';
+      return `API ${this.apiCalls} 次（强模型 ${this.strongCalls}）、缓存命中 ${this.cacheHits}、点错纠正 ${this.clickFixes}、复核分歧 ${this.disputes} / 裁决 ${this.verdicts}、需人工确认 ${this.manualFlags}${tail}`;
     },
   };
 
