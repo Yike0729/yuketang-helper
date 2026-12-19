@@ -1,6 +1,6 @@
 # 雨课堂刷课助手 v4
 
-雨课堂 / 学堂在线课程助手：自动播放、倍速解锁、任务点切换、AI 答题、课件翻阅、考试辅助。界面为 Aurora Dock 面板。
+雨课堂 / 学堂在线课程助手：自动播放、倍速解锁、任务点自动切换、AI 答题、课件翻阅、考试辅助。界面是一枚仿 macOS 的悬浮窗（Aurora Dock），可拖动、可折叠、可加宽。
 
 [![Release](https://img.shields.io/github/v/release/Yike0729/yuketang-helper?label=release)](https://github.com/Yike0729/yuketang-helper/releases/latest)
 [![License](https://img.shields.io/badge/license-All%20Rights%20Reserved-red)](LICENSE)
@@ -14,16 +14,16 @@
 | 模块 | 能力 |
 |---|---|
 | 刷课 | 自动播放、倍速解锁、任务点自动切换、看完自动跳下一节 |
-| 课件 | 视频 / PPT / 图文翻阅，打不开时记为待人工并继续，不整门课停工 |
+| 课件 | 视频、音频、幻灯片与图文逐页翻阅；某一节打不开只记为待人工并跳到下一节，不整门课停工 |
 | 课程队列 | 多门课连续刷，记住每门课上次的未完成项，已刷完的课默认跳过 |
 | AI 答题 | 选择题、填空、判断、主观题、阅读配对；普通题走当前模型，争议与难题才升级强模型 |
 | 考试 | 须知页识别（仅一次提交、每空一词）、交卷后停止作答、错题与正确答案沉淀到本地错题本 |
 | 节奏 | 快速 / 标准 / 稳妥三档，一键缩放思考与节流间隔 |
-| 观测 | 运行日志分级筛选、结束报告（API 次数 / 缓存命中 / 点错纠正 / 复核分歧）、可选远程上报 |
+| 观测 | 日志分级筛选与搜索、结束报告（API 次数、缓存命中、点错纠正、复核分歧）、可选远程上报 |
 
 ## 安装
 
-需要先装用户脚本管理器：[ScriptCat](https://scriptcat.org/) · [Tampermonkey](https://www.tampermonkey.net/) · [Violentmonkey](https://violentmonkey.github.io/)
+先装一个用户脚本管理器：[ScriptCat](https://scriptcat.org/) · [Tampermonkey](https://www.tampermonkey.net/) · [Violentmonkey](https://violentmonkey.github.io/)
 
 **方式一：订阅（推荐）** — 装一次，后续版本静默更新，不再弹安装确认
 
@@ -41,17 +41,19 @@ https://raw.githubusercontent.com/Yike0729/yuketang-helper/main/yuketang.user.js
 
 ## 更新
 
-脚本内置更新检查，面板「版本与更新」区可以手动检查、查看新版说明、一键跳转安装页。自动检查每 24 小时一次，可关闭。
+脚本内置更新检查：面板「上报与更新 → 版本与更新」里可以手动检查、看新版说明、一键跳安装页。自动检查每 24 小时一次，可关。
 
-检查本身很轻：先读仓库里的 [`version.json`](https://raw.githubusercontent.com/Yike0729/yuketang-helper/main/version.json)（约 350 字节），取不到再读 Release 附件里的同一份清单，两级都失败才下载整包脚本。所以国内网络下也是秒回，不再卡在下载上。更新源可在面板内改成自己的镜像，不必改代码；填脚本地址也能识别。
+检查本身很轻：先读仓库里的 [`version.json`](https://raw.githubusercontent.com/Yike0729/yuketang-helper/main/version.json)（约 500 字节），取不到再读 Release 附件里的同一份清单，两级都失败才下载整包脚本。国内网络下也是秒回，不会卡在下载上。更新源可在面板里换成自己的镜像，不必改代码；填脚本地址同样能识别。
 
-同时声明了 `@updateURL` / `@downloadURL`，所以不装订阅也会收到管理器侧的更新提示。
+同时声明了 `@updateURL` / `@downloadURL`，不装订阅也会收到管理器侧的更新提示。
 
 ## 配置
 
-首次运行会引导填写 AI 接口：API 地址、Key、模型名（支持 OpenAI / Anthropic 两种请求格式）。设置页的「测试连接」会用最小请求实测地址与模型是否可用，直接显示 HTTP 状态与耗时。
+首次运行会引导填写 AI 接口：API 地址、Key、模型名，支持 OpenAI 与 Anthropic 两种请求格式。「测试连接」用一个最小请求实测地址与模型，直接给出 HTTP 状态和耗时。
 
-所有配置仅保存在本机浏览器，不上传。远程日志上报默认关闭，地址留空则不发任何请求。
+模型能力按官方口径分流：纯文本模型（`deepseek-v4-pro`、`deepseek-chat`、`deepseek-reasoner`）收不了图片，会自动改走 OCR；`deepseek-flash` 支持图片，可以关掉 OCR 直接识图；音频一律先本地转写再交文字。
+
+配置只存本机浏览器，不上传。远程上报默认关闭，地址留空就不发任何请求。
 
 ## 项目结构
 

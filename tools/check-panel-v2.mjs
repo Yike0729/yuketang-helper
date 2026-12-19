@@ -182,6 +182,17 @@ check('图片能力按模型名分档，flash 可收图', /strongTextOnly = \/v4
 check('音频按 wav/mp3 白名单过滤', /const audioCandidates = API_FORMAT === 'openai'/.test(src) && /const audioAssets = audioCandidates\.filter\(asset => \/\^\(wav\|mp3\)\$\/i\.test\(String\(asset\.format\)\)\)/.test(src));
 check('纯文本模型关闭 OCR 时自动回落 OCR', /const model = String\(Store\.getAIConf\(\)\.model \|\| ''\)/.test(src) && /if \(\/v4-pro\|deepseek-chat\|deepseek-reasoner\/i\.test\(model\)\) \{/.test(src) && /return 'ocr';/.test(src));
 check('推理档模型给足输出预算且不收紧普通模型', /const slowMaxTokens = 3072;/.test(src) && /\(slowModel \? \{ max_tokens: slowMaxTokens \} : \{\}\)/.test(src));
+// 文案一致性：页面改了名，所有指向它的文字都得跟着改
+check('设置页签为「AI 与答题」', [...(q('.tabs')?.querySelectorAll('.tab') || [])].some(t => t.textContent.trim() === 'AI 与答题'));
+check('不再引用已废弃的「AI 与功能」页签名', !/AI 与功能/.test(src.split('\n').filter(l => !/^\s*version: '4\./.test(l)).join('\n')));
+check('教程步骤指向正确的页签', /设置 → AI 与答题/.test(q('#guide')?.textContent || ''));
+check('教程里举的纯文本模型是现行名', !/deepseek-chat/.test(q('#guide')?.textContent || '') && /deepseek-v4-pro/.test(q('#guide')?.textContent || ''));
+check('关于页副标题由版本驱动', /aboutVer\.textContent = `Aurora Dock/.test(src) && !!q('#about-ver'));
+check('更新源体积描述与实测同量级', (() => {
+  const real = readFileSync(new URL('../version.json', import.meta.url)).length;
+  const nums = [...src.matchAll(/version\.json（约 (\d+) 字节）/g)].map(m => Number(m[1]));
+  return nums.some(n => Math.abs(n - real) <= 150);
+})());
 check('无未捕获异常', errors.length === 0, errors.join(' | '));
 console.log(`\n${pass}/${pass + fail} 通过`);
 process.exit(fail ? 1 : 0);
