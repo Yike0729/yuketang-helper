@@ -2048,6 +2048,18 @@
       return Date.now() - start;
     },
 
+    // 名额还剩多少：给「高分题优先」用。未启用反检测或没设上限时返回 Infinity。
+    remainingQuota() {
+      const c = this.conf();
+      if (!c.enabled) return { hourly: Infinity, daily: Infinity, remaining: Infinity };
+      const q = SchedulerTools.quotaStatus({
+        timestamps: this.actionTimes, now: Date.now(), hourlyQuota: c.hourlyQuota, dailyQuota: c.dailyQuota
+      });
+      const hourly = c.hourlyQuota > 0 ? Math.max(0, c.hourlyQuota - q.hourlyCount) : Infinity;
+      const daily = c.dailyQuota > 0 ? Math.max(0, c.dailyQuota - q.dailyCount) : Infinity;
+      return { hourly, daily, remaining: Math.min(hourly, daily) };
+    },
+
     // 开题前按题干长度/题型给出拟人阅读与思考时间。
     async beforeQuestion(block, type, { allowManual = false } = {}) {
       const c = this.conf();
@@ -2445,6 +2457,32 @@
     .overview.idle .ring .fill { stroke-dashoffset: 188.5; }
     .overview.busy .ring .fill { animation: spin 1.4s linear infinite; stroke-dasharray: 42 146; stroke-dashoffset: 0; }
     @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ---------- 题目地图：一排方块看哪题答了、哪题卡了 ---------- */
+    .qmap {
+      flex: 0 0 auto; margin: 8px 12px 0; padding: 9px 10px 10px;
+      border-radius: 12px; border: 1px solid var(--line); background: var(--card);
+    }
+    .dock[data-theme="light"] .qmap { background: #fff; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .04); }
+    .qmap-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
+    .qmap-title { font-size: 9px; font-weight: 750; letter-spacing: .16em; text-transform: uppercase; color: var(--faint); }
+    .qmap-sub { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .qmap-strip { display: flex; flex-wrap: wrap; gap: 5px; }
+    .qc {
+      min-width: 26px; height: 24px; padding: 0 6px; border-radius: 7px; cursor: pointer;
+      border: 1px solid var(--line); background: transparent; color: var(--muted);
+      font: inherit; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
+      transition: transform .12s ease, background .18s ease, border-color .18s ease, color .18s ease;
+    }
+    .qc:hover { transform: translateY(-1px); }
+    .qc:active { transform: translateY(0); }
+    .qc.is-done { background: rgba(34, 197, 94, .16); border-color: rgba(34, 197, 94, .5); color: #16a34a; }
+    .qc.is-doing { background: rgba(59, 130, 246, .18); border-color: rgba(59, 130, 246, .55); color: #2563eb; }
+    .qc.is-manual { background: rgba(239, 68, 68, .14); border-color: rgba(239, 68, 68, .5); color: #dc2626; }
+    .qc.is-todo { background: transparent; }
+    .dock[data-theme="light"] .qc.is-done { color: #15803d; }
+    .dock[data-theme="light"] .qc.is-doing { color: #1d4ed8; }
+    .dock[data-theme="light"] .qc.is-manual { color: #b91c1c; }
 
     .now { min-width: 0; flex: 1 1 auto; }
     .kicker { font-size: 9px; font-weight: 750; letter-spacing: .18em; text-transform: uppercase; color: var(--acc); opacity: .85; }
@@ -3027,6 +3065,14 @@
         <div class="stat zero" id="stat-err-box" title="本次运行异常数，点击复制最近一条错误"><b id="stat-err">0</b><span>异常</span></div>
       </section>
 
+      <section class="qmap" id="qmap" aria-label="题目地图" hidden>
+        <div class="qmap-head">
+          <span class="qmap-title">题目地图</span>
+          <span class="qmap-sub" id="qmap-sub"></span>
+        </div>
+        <div class="qmap-strip" id="qmap-strip" role="list"></div>
+      </section>
+
       <div class="queue-banner" id="queue-banner" role="button" tabindex="0" aria-label="打开课程队列" hidden>
         <div class="qb-icon" aria-hidden="true">▤</div>
         <div class="qb-main">
@@ -3603,6 +3649,9 @@
       dock: q('#panel'),
       header: q('#header'),
       overview: q('#overview'),
+      qmap: q('#qmap'),
+      qmapStrip: q('#qmap-strip'),
+      qmapSub: q('#qmap-sub'),
       idleGuide: q('#idle-guide'),
       ringFill: q('#ring-fill'),
       ringValue: q('#ring-value'),
@@ -3942,6 +3991,67 @@
       return { show, bump, current: () => state.view };
     })();
 
+    // 「已完成，跳过」这类日志一秒能刷十几条（真机日志 00:51:15 一口气 17 条），
+    // 一屏全是跳过，站你角度等于脚本整晚什么都没干。这里把连续的同类跳过折成一行。
+    // 单位不同的不混着算（项 / 题 / 个视频各折各的），中间夹了别的项就写「其中 N 个已完成」。
+    const LogFold = {
+      describe(items) {
+        const list = (Array.isArray(items) ? items : [])
+          .filter(it => it && Number.isFinite(Number(it.index)))
+          .map(it => ({
+            index: Number(it.index),
+            total: Number(it.total) || 0,
+            title: String(it.title ?? ''),
+            unit: String(it.unit || '项')
+          }));
+        if (!list.length) return null;
+        const idx = list.map(it => it.index);
+        const from = Math.min(...idx);
+        const to = Math.max(...idx);
+        const count = list.length;
+        const unit = list[list.length - 1].unit;
+        const total = list[list.length - 1].total;
+        const of = total ? `/${total}` : '';
+        const span = to - from + 1;
+        let text;
+        if (count === 1) {
+          const title = list[0].title ? `「${list[0].title.slice(0, 40)}」` : '';
+          text = `第 ${from}${of} ${unit}${title}已完成，跳过`;
+        } else if (count === span) {
+          text = `第 ${from}–${to}${of} ${unit}共 ${count} 个已完成，跳过`;
+        } else {
+          text = `第 ${from}–${to}${of} ${unit}里 ${count} 个已完成，跳过`;
+        }
+        return { text, count, from, to, unit, total };
+      },
+      // 攒一小段再吐：窗口内只吐一行，窗口到了或攒满就 flush。
+      bucket({ windowMs = 900, max = 30 } = {}) {
+        let items = [];
+        let timer = 0;
+        let sink = () => {};
+        const fire = () => {
+          if (timer) { clearTimeout(timer); timer = 0; }
+          if (!items.length) return null;
+          const desc = LogFold.describe(items);
+          items = [];
+          if (desc) sink(desc);
+          return desc;
+        };
+        return {
+          onEmit(fn) { sink = typeof fn === 'function' ? fn : () => {}; return this; },
+          offer(item) {
+            items.push(item);
+            if (items.length >= max) { fire(); return this; }
+            if (windowMs <= 0) { fire(); return this; }
+            if (!timer) timer = setTimeout(() => { timer = 0; fire(); }, windowMs);
+            return this;
+          },
+          flush: fire,
+          size: () => items.length
+        };
+      }
+    };
+
     const LogCenter = (() => {
       const MAX_NODES = Config.logLimits.nodes;
       const MAX_STORED = Config.logLimits.stored;
@@ -4205,7 +4315,13 @@
       };
     })();
 
-    const log = (message, options) => LogCenter.push(message, options);
+    // 批量跳过折叠器。任何一条正常日志进来前先把它吐出去，保证日志顺序和实际发生顺序一致。
+    let skipLog = null;
+    const log = (message, options) => {
+      if (skipLog) skipLog.flush();
+      LogCenter.push(message, options);
+    };
+    skipLog = LogFold.bucket({ windowMs: 900 }).onEmit(desc => LogCenter.push(`✅ ${desc.text}`));
     const warn = message => LogCenter.push('⚠️警告：' + message, { level: 'warn', module: '系统' });
     const error = message => {
       let text = message;
@@ -4329,6 +4445,8 @@
       };
 
       const reset = () => {
+        // 新一轮开始：清掉上一份作业的题目地图，别让旧题号留在屏幕上误导
+        try { panel?.setQuestionMap?.({ items: [] }); } catch (_) { /* 面板未就绪 */ }
         state.done = 0;
         state.ai = 0;
         state.errors = 0;
@@ -6275,6 +6393,7 @@
     // ---------- 启动 / 停止 ----------
     let stopHandler = null;
     let startHandler = null;
+    let qmapPick = null;
     let running = false;
 
     ui.btnStop.onclick = () => {
@@ -6524,6 +6643,17 @@
 
     setTimeout(renderQueue, 0);
     setTimeout(() => { Runtime.renderMeta(); syncChips(); syncAI(); }, 0);
+    // 点题目地图上的方块直接切到那一题：比滚日志找「卡在哪题」快得多。
+    if (ui.qmapStrip) {
+      ui.qmapStrip.addEventListener('click', ev => {
+        const cell = ev.target?.closest?.('.qc');
+        if (!cell || !qmapPick) return;
+        const idx = Number(cell.dataset.idx);
+        if (!Number.isFinite(idx)) return;
+        try { qmapPick(idx); } catch (_) { /* 切题失败不影响已作答内容 */ }
+      });
+    }
+
     window.addEventListener('pagehide', () => LogCenter.flushSave());
 
     return {
@@ -6536,6 +6666,37 @@
         ui.btnStart.onclick = invokeStart;
       },
       setStopHandler(fn) { stopHandler = fn; },
+      // 题目地图：items = [{index,no,label,state}]；onPick(index) 在点方块时回调。
+      setQuestionMap(payload) {
+        const items = payload && Array.isArray(payload.items) ? payload.items : [];
+        qmapPick = payload && typeof payload.onPick === 'function' ? payload.onPick : null;
+        if (!ui.qmap || !ui.qmapStrip) return;
+        if (!items.length) {
+          ui.qmap.hidden = true;
+          ui.qmapStrip.replaceChildren();
+          if (ui.qmapSub) ui.qmapSub.textContent = '';
+          return;
+        }
+        const frag = document.createDocumentFragment();
+        for (const item of items) {
+          const cell = document.createElement('button');
+          cell.type = 'button';
+          cell.className = `qc is-${item.state || 'todo'}`;
+          cell.textContent = String(item.no ?? '');
+          cell.title = item.label ? `${item.label}` : `第 ${item.no} 题`;
+          cell.dataset.idx = String(item.index ?? '');
+          cell.setAttribute('role', 'listitem');
+          if (item.state === 'doing') cell.setAttribute('aria-current', 'step');
+          frag.appendChild(cell);
+        }
+        ui.qmapStrip.replaceChildren(frag);
+        ui.qmap.hidden = false;
+        if (ui.qmapSub) {
+          const done = items.filter(x => x.state === 'done').length;
+          const manual = items.filter(x => x.state === 'manual').length;
+          ui.qmapSub.textContent = `${done}/${items.length} 已答${manual ? ` · ${manual} 需人工` : ''}`;
+        }
+      },
       // 讨论区发帖前确认：帖子发出去删不掉，宁可慢一步。
       // 返回 true 才真正提交；点「放弃」或超时都当放弃，调用方记待办后继续下一节，不卡住整门课。
       confirmForum(topic, text, timeoutMs = 60000) {
@@ -8333,6 +8494,106 @@
     },
   };
 
+  // 答案缓存的「解题口径版本」。缓存键不再放提示词全文，只放这个版本号 + 题目内容，
+  // 所以措辞微调（改个说法、补一句叮嘱）不会让用户已攒的缓存失效；
+  // 只有解题逻辑真的变了（换了判定标准、输出格式、题型分派）才 +1，那时旧缓存本就该作废。
+  const ANSWER_PROMPT_VERSION = 1;
+
+  // 同一个错误在一份作业里连撞 7 次（真机群里那份 `响应解析失败：达到 max_tokens`），
+  // 说明所谓重试只是把参数一个字不改地重做一遍，撞的还是同一堵墙。
+  // 这里把「错什么」直接映射到「下一次改什么」，改不动就干脆认输，不再白花请求。
+  const ErrorLadder = {
+    classify(err) {
+      const text = String(err?.message || err || '');
+      if (/max_tokens|max_completion_tokens|截断|finish_reason[^a-z]{0,4}length|输出达到|长度上限/i.test(text)) return 'truncation';
+      if (/鉴权失败|HTTP 40[13]|API Key|未配置|无权访问/i.test(text)) return 'auth';
+      if (/超时|timeout|无响应|网络错误|Failed to fetch/i.test(text)) return 'timeout';
+      if (/解析|无法解析|为空|未提取|JSON/i.test(text)) return 'parse';
+      return 'other';
+    },
+    // attempt 从 0 起算：0 = 首次失败后的第一次调整
+    plan(kind, state = {}) {
+      const attempt = Math.max(0, Number(state.attempt) || 0);
+      const tokens = Number(state.tokens) || 0;
+      const strong = String(state.strong || '').trim();
+      const usedStrong = state.usedStrong === true;
+      const toStrong = () => (strong && !usedStrong
+        ? { action: 'strong', note: `改用强模型 ${strong}` }
+        : { action: 'give-up', note: '' });
+      if (kind === 'auth') return { action: 'give-up', note: '鉴权或地址问题，重试无用' };
+      if (kind === 'truncation') {
+        if (attempt < 2) {
+          const next = Math.min(8000, tokens ? Math.round(tokens * 2) : 3000);
+          return { action: 'retry-budget', tokens: next, note: `把输出上限放宽到 ${next} tokens` };
+        }
+        return toStrong();
+      }
+      if (kind === 'parse') {
+        if (attempt < 1) return { action: 'retry-strict', note: '换更硬的输出约束，再要一次纯答案' };
+        return toStrong();
+      }
+      if (kind === 'timeout' || kind === 'other') {
+        if (attempt < 1) return { action: 'retry-plain', note: '原样再试一次' };
+        return { action: 'give-up', note: '' };
+      }
+      return { action: 'give-up', note: '' };
+    }
+  };
+
+  // 配额是「每小时 50 题」这样的名额制：一道 1 分选择题和一道 10 分论述题花掉的是同一个名额。
+  // 名额快见底、后面还剩一堆题时，低分题就该让位。分值只从题干里的「（10 分）」这类标记读，
+  // 读不到就照旧答，绝不猜。
+  // 低于这个分值的题，在配额快见底时让位给高分题。
+  const LOW_SCORE_FLOOR = 3;
+
+  // 作业题目地图：把「哪题答了、哪题正答、哪题要人工、哪题还没到」摊成一排方块，
+  // 数据只来自题号索引的文案与当前选中项，读不到就一律算「还没到」，不猜也不编。
+  const QMap = {
+    stateOf(text, isCurrent) {
+      const t = String(text || '');
+      if (/已完成|已回答|回答正确|已提交|已作答|已批阅/.test(t)) return 'done';
+      if (isCurrent) return 'doing';
+      return 'todo';
+    },
+    build(tabs, currentIndex = 0, manualIndexes = []) {
+      const list = Array.isArray(tabs) ? tabs : [];
+      const manual = new Set((Array.isArray(manualIndexes) ? manualIndexes : []).map(Number));
+      return list.map((tab, index) => {
+        const text = String(tab?.text ?? tab ?? '');
+        const no = (text.match(/\d{1,3}/) || [String(index + 1)])[0];
+        let state = QMap.stateOf(text, index === Number(currentIndex));
+        if (state !== 'done' && manual.has(index)) state = 'manual';
+        return { index, no, label: text.slice(0, 40), state };
+      });
+    }
+  };
+
+  const ScoreQuota = {
+    parse(text) {
+      const raw = String(text || '');
+      if (!raw) return null;
+      const re = /[（(【\[]?\s*(\d{1,3}(?:\.\d)?)\s*分\s*(?![钟秒])/g;
+      let best = null;
+      let match;
+      while ((match = re.exec(raw)) !== null) {
+        const before = raw.slice(Math.max(0, match.index - 4), match.index);
+        const value = Number(match[1]);
+        if (!Number.isFinite(value) || value <= 0) continue;
+        // 「满分 100 分」是整卷分，不是本题分，跳过
+        if (/满分/.test(before)) continue;
+        if (value > 50) continue;
+        best = best == null ? value : Math.min(best, value);
+      }
+      return best;
+    },
+    decide({ score = null, remaining = Infinity, left = 0, floor = 3 } = {}) {
+      if (score == null) return 'answer';
+      if (!Number.isFinite(Number(remaining))) return 'answer';
+      if (Number(remaining) >= Number(left || 0)) return 'answer';
+      return Number(score) >= Number(floor) ? 'answer' : 'skip';
+    }
+  };
+
   const Solver = {
     // 解析答题模式：OCR 开启走 OCR 识别（原行为），关闭即认为模型支持图片输入，截图直传。
     // 但当前模型若是纯文本（只有 deepseek-v4-pro），截图直传必然被服务商拒绝，
@@ -8713,8 +8974,26 @@ ${ocrText}
         ? "你是一个只输出答案的助手。请根据题目截图作答，判断题输出'对'或'错'，选择题输出字母。"
         : "你是一个只输出答案的助手。判断题输出'对'或'错'，选择题输出字母。");
       const audioCachePart = audioAssets.map(asset => `${asset.format}:${asset.data.length}:${asset.data.slice(0, 96)}`).join('|');
-      const cacheKey = Store.hashAnswerKey(`${API_FORMAT}:${API_URL}:${MODEL_NAME}\n${systemPrompt}\n${prompt}\n${isImage ? question.dataUrl : ''}\n${audioCachePart}`);
-      const cachedAnswer = Store.getCachedAnswer(cacheKey);
+      // 旧版键把提示词全文拼进哈希，于是每改一次措辞，用户攒的缓存全部变成取不回来的废键，
+      // 同一道题要再花一次钱。缓存存的是「这道题的答案」，与提示词怎么措辞无关，
+      // 所以新键 = 接口/模型 + 解题口径版本 + 题型 + 题目内容（+ 图片/音频），不再含提示词文本。
+      const promptKind = overrides.prompt
+        ? `custom:${Store.hashAnswerKey(String(overrides.prompt))}`
+        : `${isImage ? 'vision' : 'text'}:${optionCount}`;
+      const questionPart = isImage ? String(question?.dataUrl || '') : String(question ?? '');
+      const cacheKey = Store.hashAnswerKey(`${API_FORMAT}:${API_URL}:${MODEL_NAME}\nv${ANSWER_PROMPT_VERSION}\n${promptKind}\n${questionPart}\n${audioCachePart}`);
+      // 升级那一刻已经存在的旧缓存按旧口径再读一次，命中就顺手搬到新键下，不让它白存到过期。
+      const legacyCacheKey = Store.hashAnswerKey(`${API_FORMAT}:${API_URL}:${MODEL_NAME}\n${systemPrompt}\n${prompt}\n${isImage ? question.dataUrl : ''}\n${audioCachePart}`);
+      const useCache = overrides.skipCache !== true;
+      let cachedAnswer = useCache ? Store.getCachedAnswer(cacheKey) : '';
+      if (useCache && !cachedAnswer && legacyCacheKey !== cacheKey) {
+        const legacyAnswer = Store.getCachedAnswer(legacyCacheKey);
+        if (legacyAnswer) {
+          cachedAnswer = legacyAnswer;
+          Store.setCachedAnswer(cacheKey, legacyAnswer);
+          panel.log('🧩 命中旧口径缓存，已迁移到新键');
+        }
+      }
       if (cachedAnswer) {
         RunStats.cacheHits++;
         panel.event('success', 'Cache', '⚡ 命中本地答案缓存，跳过 API 请求', { cacheHit: true, durationMs: 0 });
@@ -8932,10 +9211,57 @@ ${ocrText}
         }
       });
       return request.then(answerText => {
-        if (typeof answerText === 'string' && answerText.trim()) Store.setCachedAnswer(cacheKey, answerText);
+        if (useCache && typeof answerText === 'string' && answerText.trim()) Store.setCachedAnswer(cacheKey, answerText);
         return answerText;
       });
     },
+    // 带「错误→动作」对照表的作答：截断先放宽预算，解析失败先加硬约束，
+    // 两次都不成就换强模型，仍不成就认输。改的是参数，不是把同一请求再发一遍。
+    async askAIWithLadder(question, optionCount, overrides = {}) {
+      const isImage = !!question && typeof question === 'object';
+      const strong = typeof this.strongModelName === 'function' ? String(this.strongModelName() || '') : '';
+      let attempt = 0;
+      let tokens = Number(overrides.maxTokens) > 0 ? Math.round(Number(overrides.maxTokens)) : 0;
+      let usedStrong = false;
+      let strict = false;
+      let lastErr = null;
+      while (attempt < 4) {
+        const pass = { ...overrides };
+        if (attempt > 0) pass.skipCache = true;
+        if (tokens) pass.maxTokens = tokens;
+        if (usedStrong) pass.model = strong;
+        if (strict) {
+          const base = overrides.prompt || (isImage ? this.buildVisionPrompt(optionCount) : this.buildTextPrompt(question, optionCount));
+          pass.prompt = `${base}\n注意：上一次回复无法解析。这一遍只输出最终答案本身，不要解释、不要分点、不要 Markdown、不要代码块。`;
+        }
+        try {
+          return await this.askAI(question, optionCount, pass);
+        } catch (err) {
+          lastErr = err;
+          const kind = ErrorLadder.classify(err);
+          const step = ErrorLadder.plan(kind, { attempt, tokens, usedStrong, strong });
+          if (step.action === 'give-up') {
+            if (step.note) panel.log(`🪜 ${step.note}`);
+            break;
+          }
+          if (step.action === 'retry-budget') {
+            tokens = step.tokens;
+            panel.log(`🪜 输出被上限截断：${step.note}，重试`);
+          } else if (step.action === 'retry-strict') {
+            strict = true;
+            panel.log(`🪜 回复无法解析：${step.note}`);
+          } else if (step.action === 'strong') {
+            usedStrong = true;
+            panel.log(`🪜 调整后仍失败：${step.note}`);
+          } else {
+            panel.log(`🪜 ${step.note}`);
+          }
+          attempt++;
+        }
+      }
+      throw lastErr || new Error('AI 作答失败');
+    },
+
     // 返回 { selected, submitted, fingerprint }：
     // selected 是否点选了选项，submitted 是否点到可用的提交按钮，
     // fingerprint 为“选完选项、点击提交之前”的题目指纹，供调用方判断页面是否自动切题
@@ -10129,7 +10455,7 @@ ${ocrText}
         await Utils.sleep(1800);
         const disabled = document.querySelectorAll('.el-button.el-button--info.is-disabled.is-plain');
         if (disabled.length > 0) {
-          panel.log(`第 ${i + 1} 题已完成，跳过...`);
+          skipLog.offer({ index: i + 1, total: items.length, unit: '题' });
           i++;
           continue;
         }
@@ -10149,7 +10475,7 @@ ${ocrText}
                 panel.log(`🔄 第 ${i + 1} 题重试 ${retryCount}/${maxRetry}...`);
               }
               panel.log('🤖 请求 AI 获取答案...');
-              const aiText = await Solver.askAI(questionInput, optionCount);
+              const aiText = await Solver.askAIWithLadder(questionInput, optionCount);
               const result = await Solver.autoSelectAndSubmit(aiText, targetEl);
               if (!result.selected) throw new Error('未提取到有效答案');
               success = true;
@@ -10328,7 +10654,7 @@ ${ocrText}
           for (let i = 0; i < videoBoxes.length; i++) {
             if (Session.isStopped()) return;
             if (videoBoxes[i].innerText === '已完成') {
-              panel.log(`第 ${i + 1} 个视频已完成，跳过`);
+              skipLog.offer({ index: i + 1, total: videoBoxes.length, unit: '个视频' });
               continue;
             }
             videoBoxes[i].click();
@@ -11137,7 +11463,7 @@ ${ocrText}
           try {
             if (retryCount > 0) panel.log(`${label || '当前题目'} 重试 ${retryCount}/${maxRetry - 1}`);
             panel.log('🤖 请求 AI 获取答案...');
-            aiText = await Solver.askAI(questionInput, options.length);
+            aiText = await Solver.askAIWithLadder(questionInput, options.length);
           } catch (err) {
             panel.log(`AI 答题失败：${err}`);
             if (retryCount < maxRetry - 1) {
@@ -11562,10 +11888,14 @@ ${ocrText}
       // 本次作业内的答案缓存：页面回退或重新进入同一题时不再重复请求 AI
       const answerCache = new Map();
       const processed = new Set();
+      // 题目地图里标红的题号：跳过、卡住、需要人工的题
+      const manualIdx = new Set();
       // 卡住（提交没确认 / 提交成功但页面没切题）的题：记下来在结尾统一汇报，不再阻断整份作业
       const stuckNotes = [];
       const maxQuestions = 100; // 防御题号不变化的异常页面导致无限作答
       let currentIndex = 0;
+      // 最近一轮的题号索引：循环结束后还要用它把地图留在屏幕上（带最终状态）
+      let tabs0 = [];
 
       for (let i = 0; i < maxQuestions; i++) {
         if (Session.isStopped()) return true;
@@ -11579,11 +11909,27 @@ ${ocrText}
         }
 
         const tabs = AiWorkspace.getExerciseQuestionTabs(currentRoot);
+        if (tabs.length) tabs0 = tabs;
         if (i === 0 && tabs.length) panel.log(`检测到题目索引 ${tabs.length} 个`);
         const activeIndex = tabs.findIndex(tab => /active|current|selected|is-active/.test(tab.className));
         if (activeIndex >= 0) currentIndex = activeIndex;
         const activeTab = tabs[currentIndex];
         const label = AiWorkspace.normalizeText(activeTab?.innerText || '') || `第 ${currentIndex + 1} 题`;
+
+        // 题目地图：每轮按题号索引的实际文案重画，点方块可直接切到那一题
+        if (tabs.length) {
+          const mapItems = QMap.build(
+            tabs.map(tab => ({ text: AiWorkspace.normalizeText(tab.innerText || '') })),
+            currentIndex,
+            [...manualIdx]
+          );
+          panel.setQuestionMap({
+            items: mapItems,
+            onPick: idx => { const el = tabs[idx]; if (el && typeof el.click === 'function') el.click(); }
+          });
+        } else {
+          panel.setQuestionMap({ items: [] });
+        }
 
         if (!(await Utils.waitForSecurityCheck())) return false;
         const typeGuess = /填空/.test(label) ? 'fill' : /主观|简答|论述|问答/.test(label) ? 'subjective' : 'single';
@@ -11594,6 +11940,21 @@ ${ocrText}
           panel.resetStartButton('开始刷课');
           this.quotaStopped = true;
           return false;
+        }
+        // 名额快见底时按分值排：低分题让位，别让一道 1 分选择题吃掉 10 分论述题的名额。
+        const score = ScoreQuota.parse(AiWorkspace.normalizeText(currentRoot.innerText || ''));
+        const quotaLeft = typeof Stealth.remainingQuota === 'function' ? Stealth.remainingQuota().remaining : Infinity;
+        const leftCount = Math.max(1, tabs.length ? tabs.length - currentIndex : 1);
+        if (ScoreQuota.decide({ score, remaining: quotaLeft, left: leftCount, floor: LOW_SCORE_FLOOR }) === 'skip') {
+          manualIdx.add(currentIndex);
+          this.manualItems.push(`${label}：约 ${score} 分，配额将尽，先让给高分题（可手动完成）`);
+          panel.log(`⚖️ ${label} 约 ${score} 分：剩余名额 ${quotaLeft} 不够后面 ${leftCount} 题，先跳过低分题，把名额留给高分题`);
+          processed.add(fingerprint);
+          if (await this.openNextUnansweredTab(fingerprint)) {
+            if (activeIndex < 0 && tabs.length) currentIndex += 1;
+            continue;
+          }
+          break;
         }
         const result = await this.solveExerciseQuestion(currentRoot, label, { fingerprint, cache: answerCache });
         if (Session.isStopped()) return true;
@@ -11617,6 +11978,7 @@ ${ocrText}
           }
           const policy = StepPolicy.decide('exercise', 'no-auto-switch');
           stuckNotes.push(label);
+          manualIdx.add(currentIndex);
           this.manualItems.push(`${label}：${policy.note}（已跳过，不再重复提交）`);
           panel.log(`⚠️ ${label}：${policy.note}，已记入待办，继续处理下一道未作答题`);
           if (await this.openNextUnansweredTab(baseline)) {
@@ -11657,6 +12019,7 @@ ${ocrText}
         // 现在按统一策略记待办、换下一道未作答题；这题已进 processed，不会再重复写一遍。
         const submitPolicy = StepPolicy.decide('exercise', 'submit-unconfirmed');
         stuckNotes.push(label);
+        manualIdx.add(currentIndex);
         this.manualItems.push(`${label}：${submitPolicy.note}，需人工点一次「提交」`);
         panel.log(`⚠️ ${label}：${submitPolicy.note}，已记入待办，继续处理下一道未作答题`);
         if (await this.openNextUnansweredTab(baseline)) {
@@ -11668,6 +12031,10 @@ ${ocrText}
       }
       if (stuckNotes.length) {
         panel.log(`⚠️ 本次作业有 ${stuckNotes.length} 道题没能确认完成：${stuckNotes.join(' / ')}；已记入待办，人工点一次「提交」即可`);
+      }
+      if (tabs0.length > 0) {
+        const finalItems = QMap.build(tabs0.map(tab => ({ text: AiWorkspace.normalizeText(tab.innerText || '') })), -1, [...manualIdx]);
+        panel.setQuestionMap({ items: finalItems });
       }
       return true;
     }
@@ -11845,7 +12212,7 @@ ${ocrText}
               this.manualItems = this.manualItems.filter(item => !item.includes(`第 ${count + 1} 项`));
               panel.log(`ℹ️ 第 ${count + 1}/${this.source.length} 项「${title}」站点已标记完成（点开即算完成），本轮按站点状态跳过`);
             } else {
-              panel.log(`✅ 第 ${count + 1}/${this.source.length} 项「${title}」已完成，跳过`);
+              skipLog.offer({ index: count + 1, total: this.source.length, title, unit: '项' });
             }
             count++;
             continue;
