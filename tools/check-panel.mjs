@@ -37,6 +37,8 @@ for (const raw of new Set(refs)) {
 }
 
 const problems = [];
+// 同页单例守卫：脚本升级过渡期新旧版本同时注入会出现两个面板
+if (!/已有面板实例，本次注入跳过/.test(src)) problems.push('启动流程缺少同页单例守卫');
 if (dupes.length) problems.push(`重复 id：${[...new Set(dupes)].join(', ')}`);
 if (missing.length) problems.push(`选择器在 HTML 中不存在：${missing.join(', ')}`);
 

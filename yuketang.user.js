@@ -13593,6 +13593,15 @@ ${draftText}`;
       });
     }
     await Utils.sleep(30);
+    // 同一页面只允许挂一个面板：脚本升级过渡期新旧版本会同时注入，
+    // 结果是两个悬浮面板、两套定时器同时跑。检测到已有实例就整体让位。
+    try {
+      const dup = Array.prototype.some.call(document.body.children, el => /^yt-[0-9a-f]{8,}$/i.test(el.tagName || ''));
+      if (dup) {
+        console.warn('[雨课堂助手] 本页已有面板实例，本次注入跳过（旧版本残留，刷新页面即可）');
+        return;
+      }
+    } catch (_) { /* 非致命，继续挂载 */ }
     try {
       panel = createPanel();
       panel.log(`雨课堂刷课助手 v${Config.version} 已加载`);
