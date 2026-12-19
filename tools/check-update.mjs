@@ -174,6 +174,17 @@ check('记住失效的自定义源', r11.droppedSource === 'https://dead.example
 check('失效配置被清空', g2.store.state.source === '', JSON.stringify(g2.store.state));
 check('内置源成功时不误清配置', !r6.droppedSource);
 
+// ---- 陈旧缓存抢答：比上次查到的还旧就不采信 ----
+const s1 = build({ latest: '4.25.0' }, [
+  o => o.onload({ status: 200, responseText: '{"version":"4.20.0"}' }),
+  o => o.onload({ status: 200, responseText: '{"version":"4.26.0"}' })
+]);
+const r12 = await s1.Updater.check();
+check('镜像返回旧版本被跳过', r12.ok && r12.latest === '4.26.0' && r12.via === '备源', JSON.stringify(r12));
+const s2 = build({ latest: '4.25.0' }, [o => o.onload({ status: 200, responseText: '{"version":"4.20.0"}' })]);
+const r13 = await s2.Updater.check();
+check('唯一来源是旧版本时给出原因', r13.ok === false && /返回旧版本 4\.20\.0/.test(r13.reason), r13.reason);
+
 // ---- 并发保护 ----
 const k = build();
 const pk = k.Updater.check();

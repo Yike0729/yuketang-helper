@@ -4673,6 +4673,14 @@
                 const got = parseReply(res.responseText);
                 if (!got) { note(item.tag, '没有版本信息'); settle(); return; }
                 const latest = got.version;
+                // 竞速里最怕「缓存陈旧的源抢先回答」：比上次查到的版本还旧就判为脏数据，
+                // 继续等其他通道，免得明明有新版本却报「已是最新」。
+                const cachedLatest = String(conf().latest || '');
+                if (cachedLatest && cmpVer(latest, cachedLatest) < 0) {
+                  note(item.tag, `返回旧版本 ${latest}`);
+                  settle();
+                  return;
+                }
                 const notes = got.notes || '';
                 // 自定义源没抢到、内置通道抢到了：说明用户留的镜像已失效，清掉，免得每次都白等
                 const stale = !!custom && item.tag !== '自定义源';
