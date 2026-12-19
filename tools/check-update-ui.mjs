@@ -60,9 +60,9 @@ check('「立即更新」初始隐藏', q('#btn-do-update')?.hidden === true);
 // ---- 发现新版本（四条通道并发，第一个返回就算）----
 reqs = [];
 q('#btn-check-update').click();
-check('点击后同时打出四条通道', reqs.length === 4, String(reqs.length));
-check('四条都指向 version.json', reqs.every(r => /version\.json/.test(r.url)), reqs.map(r => r.url).join(' | '));
-check('其中两条走镜像', reqs.filter(r => r.url.startsWith('https://gh-proxy.com/')).length === 2);
+check('点击后第一轮三条一起发出', reqs.length === 3, String(reqs.length));
+check('三条都指向 version.json', reqs.every(r => /version\.json/.test(r.url)), reqs.map(r => r.url).join(' | '));
+check('第一轮里带一条镜像', reqs.filter(r => r.url.startsWith('https://gh-proxy.com/')).length === 1);
 check('检查中按钮置灰', q('#btn-check-update')?.disabled === true);
 reqs[0].onload({
   status: 200,
@@ -76,7 +76,7 @@ check('状态标出走的通道', /经 主源/.test(text1), text1);
 check('「立即更新」已出现', q('#btn-do-update')?.hidden === false);
 check('按钮文案是「立即更新」', q('#btn-do-update')?.textContent === '立即更新', q('#btn-do-update')?.textContent);
 check('检查按钮恢复可点', q('#btn-check-update')?.disabled === false);
-check('其余通道被掐断', aborted.length === 3, String(aborted.length));
+check('其余通道被掐断', aborted.length === 2, String(aborted.length));
 
 // ---- 点立即更新：走镜像，管理器仍能识别 .user.js ----
 window.__opened = [];
@@ -91,11 +91,18 @@ check('提示走加速镜像', /加速镜像/.test(q('#update_status')?.textCont
 reqs = [];
 aborted.length = 0;
 q('#btn-check-update').click();
-check('失败场景也四条并发', reqs.length === 4, String(reqs.length));
+check('失败场景第一轮也是三条并发', reqs.length === 3, String(reqs.length));
 reqs[0].onload({ status: 404, responseText: '' });
 reqs[1].onerror();
 reqs[2].ontimeout();
-reqs[3].onload({ status: 503, responseText: '' });
+await sleep(40);
+check('第一轮全灭后换下一批镜像', reqs.length === 5, String(reqs.length));
+reqs[3].ontimeout();
+reqs[4].onload({ status: 503, responseText: '' });
+await sleep(40);
+check('镜像全灭后落到 CDN 兜底', reqs.length === 7 && /jsdelivr/.test(reqs[5].url), String(reqs.length));
+reqs[5].ontimeout();
+reqs[6].ontimeout();
 await sleep(60);
 const text2 = q('#update_status')?.textContent || '';
 check('显示检查失败', /检查失败/.test(text2), text2);
@@ -111,7 +118,7 @@ input.value = 'https://mirror.example.com/ykt.user.js';
 input.dispatchEvent(new window.Event('change'));
 reqs = [];
 q('#btn-check-update').click();
-check('自定义源打第一条', reqs.length === 5 && reqs[0].url.startsWith('https://mirror.example.com/ykt.user.js'), reqs[0] && reqs[0].url);
+check('自定义源打第一条', reqs.length === 4 && reqs[0].url.startsWith('https://mirror.example.com/ykt.user.js'), reqs[0] && reqs[0].url);
 check('自定义源超时放宽到 20 秒', reqs[0] && reqs[0].timeout === 20000, reqs[0] && String(reqs[0].timeout));
 reqs[0].onload({ status: 404, responseText: '' });
 reqs[1].onload({ status: 200, responseText: '{"version":"4.24.0","notes":"假版本"}' });

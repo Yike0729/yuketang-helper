@@ -188,7 +188,7 @@ check('不再引用已废弃的「AI 与功能」页签名', !/AI 与功能/.tes
 check('教程步骤指向正确的页签', /设置 → AI 与答题/.test(q('#guide')?.textContent || ''));
 check('教程里举的纯文本模型是现行名', !/deepseek-chat/.test(q('#guide')?.textContent || '') && /deepseek-v4-pro/.test(q('#guide')?.textContent || ''));
 check('关于页副标题由版本驱动', /aboutVer\.textContent = `Aurora Dock/.test(src) && !!q('#about-ver'));
-check('更新说明写明四通道并发与 8 秒', /四条通道同时查/.test(src) && /最多等 8 秒/.test(src));
+check('更新说明写明分三轮与 8 秒', /分三轮查/.test(src) && /每条最多等 8 秒/.test(src));
 check('更新失败时也留手动下载入口', /\(r\.checked && r\.newer\) \|\| r\.fail/.test(src) && /手动下载/.test(src));
 check('自动更新地址走镜像', /@updateURL\s+https:\/\/gh-proxy\.com\//.test(src));
 check('无未捕获异常', errors.length === 0, errors.join(' | '));

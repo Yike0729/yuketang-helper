@@ -43,7 +43,13 @@ https://raw.githubusercontent.com/Yike0729/yuketang-helper/main/yuketang.user.js
 
 脚本内置更新检查：面板「上报与更新 → 版本与更新」里可以手动检查、看新版说明、一键跳安装页。自动检查每 24 小时一次，可关。
 
-检查本身很轻：四条通道同时读 [`version.json`](https://raw.githubusercontent.com/Yike0729/yuketang-helper/main/version.json)（约 500 字节）——raw 与 Release 各一份，再各挂一层 `gh-proxy.com` 镜像，谁先返回用谁，单通道 8 秒封顶。国内直连被墙时由镜像兜住，实测直连全断也能在 1 秒内拿到版本号。更新源可在面板里换成自己的镜像，不必改代码；填脚本地址同样能识别。
+检查本身很轻，只读 [`version.json`](https://raw.githubusercontent.com/Yike0729/yuketang-helper/main/version.json)（约 500 字节），分三轮推进：
+
+1. GitHub 直连两条 + 上次最好用的镜像一条，同时发出
+2. 直连和首选镜像都不通时，依次换池子里其余镜像
+3. 连镜像都不通才动用带缓存的 CDN 兜底，结果会标注「可能滞后一版」
+
+每条通道 8 秒封顶（CDN 6 秒），任何一轮答出来就立刻收工。实测正常网络 0.5 秒、直连全断时走镜像约 0.9 秒。镜像池按 2026-12 实测可用性排：`gh-proxy.com`、`gh-proxy.org`、`gh.monlor.com`——社区里流传较广的 `ghfast.top`、`ghproxy.net`、`gh.llkk.cc` 等已集体失效，别再填。更新源可在面板里换成自己的镜像，不必改代码；填脚本地址同样能识别。
 
 同时声明了 `@updateURL`（走镜像）与 `@downloadURL`（官方源），不装订阅也会收到管理器侧的更新提示。
 

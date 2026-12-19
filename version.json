@@ -1,5 +1,5 @@
 {
-  "version": "4.20.9",
-  "notes": "4.20.9 修检查更新三源全超时：四条通道（raw / Release 各挂一层镜像）并发竞速，最坏从 40 秒压到 8 秒，国内直连被墙时镜像兜住；安装页、管理器自动更新与订阅地址也改走镜像；失败时保留手动下载入口",
+  "version": "4.20.10",
+  "notes": "4.20.10 检查更新参考社区改成分级打：直连与上次最好用的镜像先问，不通再换池子里其他镜像，最后才用带缓存的 CDN 兜底，单一镜像下线不再让整条更新链全灭；镜像池换成实测还活着的 gh-proxy.com / gh-proxy.org / gh.monlor.com，社区流传的 ghfast.top、ghproxy.net、gh.llkk.cc 已集体 503；成功的镜像记下来下次排第一；CDN 结果会标注可能滞后一版",
   "page": "https://github.com/Yike0729/yuketang-helper/releases/latest"
 }
