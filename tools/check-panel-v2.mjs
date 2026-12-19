@@ -157,6 +157,25 @@ q('#doctor-close')?.click();
 await tick();
 check('关于弹层不再声称「重构版」', !/重构版/.test(q('#about')?.textContent || ''));
 check('更新说明与轻量清单一致', /version\.json/.test(src) && !/失败自动换 GitHub API/.test(src) && !/读远端脚本头部的 @version，不下载脚本/.test(src));
+
+// macOS 窗口化：三枚控制点必须各自有真实动作，不能只是装饰
+const traffic = q('.traffic');
+check('顶栏有三枚窗口控制点', !!traffic && traffic.querySelectorAll('.tl').length === 3);
+check('三点对应收起/折叠/加宽', q('.tl-close')?.id === 'minimality' && !!q('#btn-fold') && !!q('#btn-zoom'));
+check('控制点带可访问名称', [...(traffic?.querySelectorAll('.tl') || [])].every(el => (el.getAttribute('aria-label') || '').length > 0));
+q('#btn-fold')?.click();
+await tick();
+check('黄点折叠到标题栏', q('.dock')?.classList.contains('folded') && host.style.height === '58px');
+q('#btn-fold')?.click();
+await tick();
+check('再点黄点还原高度', !q('.dock')?.classList.contains('folded') && host.style.height === '620px');
+q('#btn-zoom')?.click();
+await tick();
+check('绿点把面板加宽', host.style.width === '600px');
+q('#btn-zoom')?.click();
+await tick();
+check('绿点还原原宽度', host.style.width === '424px');
+check('面板使用毛玻璃材质', /backdrop-filter:\s*blur/.test(src) && /@supports not \(\(backdrop-filter/.test(src));
 check('无未捕获异常', errors.length === 0, errors.join(' | '));
 console.log(`\n${pass}/${pass + fail} 通过`);
 process.exit(fail ? 1 : 0);
