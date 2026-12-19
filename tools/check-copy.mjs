@@ -101,6 +101,17 @@ if (process.argv.includes('--list')) {
   process.exit(0);
 }
 
+// ---------- 设置页说明：一句说完，细节默认收起 ----------
+// 面板上的提示只能回答「开了会怎样」，不是讲解文档。参考同类脚本的做法（Tampermonkey 自己的
+// 设置页会把不常用项收进分级视图，gmconfig 之类的配置库也是 label + 可折叠 section.desc）：
+// 主句压到一句，原理与教程塞进 <details>，想看的人点开，不想看的人不用滚。
+const hintHeads = [...src.matchAll(/class="hint[^"]*"[^>]*>([\s\S]*?)(?:<details|<\/div>)/g)]
+  .map(m => m[1].replace(/<[^>]+>/g, '').trim())
+  .filter(text => /[\u4e00-\u9fa5]/.test(text));
+const hintLen = text => [...text.replace(/\$\{[^}]*\}/g, '')].length;
+const tooLong = hintHeads.filter(text => hintLen(text) > 45);
+const folds = (src.match(/<details class="more">/g) || []).length;
+
 let pass = 0;
 let fail = 0;
 const ok = (name, cond, detail = '') => {
@@ -125,5 +136,24 @@ ok('一条文案不连用两个 emoji', doubleEmoji.length === 0, doubleEmoji.sl
 const noisy = all.filter(s => /[\u4e00-\u9fa5]  +[\u4e00-\u9fa5]/.test(s.text));
 ok('两个汉字之间没有多余的双空格', noisy.length === 0, noisy.slice(0, 3).map(brief).join(' ｜ '));
 
-console.log(`\n${fail ? '❌' : '✅'} check-copy：${pass} 通过 / ${fail} 失败（共扫 ${all.length} 条中文文案）`);
+ok('设置页每条提示的主句不超过 45 字',
+  tooLong.length === 0,
+  tooLong.slice(0, 5).map(t => `${hintLen(t)}字：${t.slice(0, 60)}`).join(' ｜ '));
+ok('解释原理/教程的部分放进可折叠的「细节」', folds >= 8, `现有 ${folds} 处`);
+// 开关名只留名词短语：解释走 hover 提示（title）或折叠细节，标签里不塞括号与「建议…」
+const checkLabels = [...src.matchAll(/<label class="check"[^>]*>([\s\S]*?)<\/label>/g)]
+  .map(m => m[1].replace(/<[^>]+>/g, '').trim())
+  .filter(Boolean);
+ok('开关名不超过 12 字', checkLabels.every(t => [...t].length <= 12),
+  checkLabels.filter(t => [...t].length > 12).join(' ｜ '));
+ok('开关名里不塞括号解释', checkLabels.every(t => !/[（(]/.test(t)),
+  checkLabels.filter(t => /[（(]/.test(t)).join(' ｜ '));
+ok('需要解释的开关用 hover 提示，而不是加长标签', (src.match(/<label class="check" title="/g) || []).length >= 6,
+  String((src.match(/<label class="check" title="/g) || []).length));
+
+ok('提示主句里不写「过去/原先」这类改版沿革',
+  hintHeads.every(t => !/(过去|原先|此前|以前，|不再)/.test(t)),
+  hintHeads.filter(t => /(过去|原先|此前|以前，|不再)/.test(t)).slice(0, 3).map(t => t.slice(0, 50)).join(' ｜ '));
+
+console.log(`\n${fail ? '❌' : '✅'} check-copy：${pass} 通过 / ${fail} 失败（共扫 ${all.length} 条中文文案、${hintHeads.length} 条设置提示）`);
 process.exit(fail ? 1 : 0);

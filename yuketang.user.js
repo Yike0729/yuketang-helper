@@ -2727,6 +2727,14 @@
     .item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
     .item-head > .label { display: block; color: var(--soft); font-size: 11.5px; font-weight: 650; }
     .item-head > .mini-btn { flex: 0 0 auto; }
+    /* 细节默认收起：面板上只留一句「开了会怎样」，想追原理再点开，不再每项先塞一百字 */
+    .hint details.more { margin-top: 4px; }
+    .hint details.more > summary { cursor: pointer; color: var(--faint); font-size: 10.5px; list-style: none; user-select: none; }
+    .hint details.more > summary::-webkit-details-marker { display: none; }
+    .hint details.more > summary::before { content: '▸ '; }
+    .hint details.more[open] > summary::before { content: '▾ '; }
+    .hint details.more > summary:hover { color: var(--muted); }
+    .hint details.more > div { margin-top: 4px; color: var(--faint); }
     .item input[type="text"], .item input[type="password"], .item input[type="number"], .item select {
       width: 100%; height: 31px; padding: 0 9px; border-radius: 8px;
       border: 1px solid transparent; background: var(--fill); color: var(--text);
@@ -3220,7 +3228,7 @@
                 <label class="label" for="ai_model">模型名称</label>
                 <input type="text" id="ai_model" placeholder="deepseek-flash" spellcheck="false" list="ai_model_presets">
                 <datalist id="ai_model_presets"><option value="deepseek-flash"></option><option value="deepseek-v4-pro"></option></datalist>
-                <div class="hint">DeepSeek 官方在售只有两档，输入框里会直接提示：deepseek-flash（支持图片，可关闭 OCR 直接识图）、deepseek-v4-pro（纯文本，必须开启 OCR）。用其它服务商时照文档填模型名即可，GPT-4o、Claude、Qwen-VL 等视觉模型同样可以关闭 OCR。</div>
+                <div class="hint">deepseek-flash 收图，deepseek-v4-pro 必须开 OCR。<details class="more"><summary>细节</summary><div>DeepSeek 官方在售只有这两档，输入框里会直接提示。用其它服务商时照文档填模型名；GPT-4o、Claude、Qwen-VL 等视觉模型也可以关掉 OCR。</div></details></div>
               </div>
               <div class="item">
                 <label class="label" for="ai_format">接口格式</label>
@@ -3238,32 +3246,32 @@
               </div>
               <div class="item">
                 <button type="button" class="mini-btn" id="btn-test-model">测试连接</button>
-                <div class="hint" id="test_model_result">用一个最小请求验证地址、Key、模型名是否可用；填了强模型会一并测。</div>
+                <div class="hint" id="test_model_result">用最小请求验证地址、Key、模型名；填了强模型一并测。</div>
               </div>
             </div>
             <div class="group">
               <div class="group-title">自动答题</div>
               <div class="item">
-                <label class="check"><input type="checkbox" id="feature_auto_ai">用 AI 自动作答（作业、随堂测验、考试）</label>
+                <label class="check" title="作业、随堂测验、考试"><input type="checkbox" id="feature_auto_ai">用 AI 自动作答</label>
               </div>
               <div class="item">
-                <label class="check"><input type="checkbox" id="feature_use_ocr">先用 OCR 把题目转文字</label>
-                <div class="hint">关闭后把题目截图直接交给多模态模型，通常更准；OCR 错字会明显拉低正确率。当前模型若是纯文本模型（deepseek-v4-pro 等），关闭后会自动落回 OCR。</div>
+                <label class="check"><input type="checkbox" id="feature_use_ocr">先用 OCR 转文字</label>
+                <div class="hint">关掉 OCR：截图直接交给多模态模型，通常更准。<details class="more"><summary>细节</summary><div>OCR 错字会明显拉低正确率。当前模型若是纯文本模型（deepseek-v4-pro 等），关掉后会自动落回 OCR。</div></details></div>
               </div>
               <div class="item">
-                <label class="check"><input type="checkbox" id="feature_auto_comment">讨论区自动发帖 / 图文自动回复</label>
+                <label class="check"><input type="checkbox" id="feature_auto_comment">讨论区发帖与回复</label>
               </div>
               <div class="item">
-                <label class="check"><input type="checkbox" id="feature_forum_confirm">发帖前等我确认（建议保持勾选）</label>
-                <div class="hint">勾选后只把发言填进输入框，在面板上点「发送」才真正发出；60 秒不点就放弃这条、记入待办继续下一节。帖子发出去删不掉，自动发错会留痕，所以默认勾选。</div>
+                <label class="check"><input type="checkbox" id="feature_forum_confirm">发帖前等我确认</label>
+                <div class="hint">先填进输入框，点「发送」才真发。帖子发出后删不掉。<details class="more"><summary>细节</summary><div>60 秒不点就放弃这条、记入待办，继续下一节。所以默认勾选。</div></details></div>
               </div>
               <div class="item">
-                <label class="check"><input type="checkbox" id="feature_auto_sign">自动签到（仅雨课堂网页版）</label>
-                <div class="hint">只在刷课运行中生效：每 3 秒检查一次，点击间隔不少于 15 秒。不处理扫码、密码和定位签到。</div>
+                <label class="check"><input type="checkbox" id="feature_auto_sign">自动签到</label>
+                <div class="hint">运行中每 3 秒看一次，点击间隔不少于 15 秒；不管扫码和定位签到。</div>
               </div>
               <div class="item">
-                <label class="check"><input type="checkbox" id="feature_audio_direct">英语听力：读取页面音频作答</label>
-                <div class="hint">仅对听力题生效：DeepSeek 官方接口走 ASR 转写，其他 OpenAI 兼容接口尝试 input_audio 直传，两者都不支持时按题干推断。</div>
+                <label class="check"><input type="checkbox" id="feature_audio_direct">读页面上的听力音频</label>
+                <div class="hint">听力题：官方接口走 ASR 转写，其它接口试直传。<details class="more"><summary>细节</summary><div>两者都不支持时按题干与字幕推断，并在日志里标出这题建议人工复核。</div></details></div>
               </div>
               <div class="item">
                 <label class="label">刷哪些任务点（取消勾选即跳过）</label>
@@ -3275,7 +3283,7 @@
                   <label class="check"><input type="checkbox" id="tt_discussion">讨论区</label>
                   <label class="check"><input type="checkbox" id="tt_exam">考试</label>
                 </div>
-                <div class="hint">例如只想刷视频和图文、不碰作业，就取消勾选「作业」「随堂测验」「考试」「讨论区」。被跳过的任务点会在日志里逐条列出，不计为失败。</div>
+                <div class="hint">取消勾选就跳过这类任务点，日志里逐条列出，不计为失败。</div>
               </div>
             </div>
           </section>
@@ -3285,12 +3293,12 @@
               <div class="group-title">运行上报（可选）</div>
               <div class="item">
                 <label class="check"><input type="checkbox" id="report_enabled">把运行情况推送到飞书群</label>
-                <div class="hint">只在填了 webhook 后生效。默认推送「摘要 + 最近 10 条原始日志」：进度、当前任务、停滞时长、错误聚类，再按时间列出逐条过程；不含题干原文、截图和 Cookie。地址留空则脚本不发起任何上报请求。</div>
+                <div class="hint">填了才发。不含题干原文、截图和 Cookie。<details class="more"><summary>细节</summary><div>默认推「摘要 + 最近 10 条原始日志」：进度、当前任务、停滞时长、错误聚类，再按时间逐条列过程。地址留空则不发任何请求。</div></details></div>
               </div>
               <div class="item">
                 <label class="label" for="report_hook">Webhook 地址</label>
                 <input type="text" id="report_hook" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/xxxxx" spellcheck="false" autocomplete="off">
-                <div class="hint">飞书群右上角「…」→ 设置 → 群机器人 → 添加机器人 → 自定义机器人 → 复制 webhook 地址。这个地址等同于密钥，别贴进公开仓库或截图。</div>
+                <div class="hint">填飞书群机器人的 webhook 地址，等同于密钥。<details class="more"><summary>细节</summary><div>飞书群右上角「…」→ 设置 → 群机器人 → 添加机器人 → 自定义机器人 → 复制 webhook。别贴进公开仓库或截图。</div></details></div>
               </div>
               <div class="item">
                 <label class="label" for="report_attach">每次上报附带最近日志</label>
@@ -3301,17 +3309,17 @@
                   <option value="40">40 条</option>
                   <option value="80">80 条</option>
                 </select>
-                <div class="hint">摘要下面按时间顺序接上最近几条原始日志（时间 · 级别 · 内容），群里能直接看到跑到哪道题、哪一步出错，不用再等你导日志。</div>
+                <div class="hint">摘要后按时间接最近几条日志，群里能看到跑到哪、哪出错。</div>
               </div>
               <div class="item">
                 <label class="check"><input type="checkbox" id="report_dump">跑完后自动上传完整日志</label>
-                <div class="hint">结束（已完成 / 已停止）时把本次运行的全部日志按 12 KB 分片依次发出，内容与「导出日志」那份 jsonl 一致，已脱敏。日志很短（不足 12 KB）时只发一条。</div>
+                <div class="hint">跑完自动把全部日志按 12 KB 分片发上去。<details class="more"><summary>细节</summary><div>内容与「导出日志」那份 jsonl 一致，已脱敏；不足 12 KB 只发一条。</div></details></div>
               </div>
               <div class="item">
                 <button type="button" class="mini-btn" id="btn-test-report">发送测试消息</button>
                 <button type="button" class="mini-btn" id="btn-push-report">立即推送状态</button>
                 <button type="button" class="mini-btn" id="btn-dump-report">上传完整日志</button>
-                <div class="hint" id="test_report_result">「发送测试消息」只验证通道是否通畅；「立即推送状态」推的是自动上报那份摘要（含最近日志）；「上传完整日志」把当前全部日志按 12 KB 分片发上去，等同把你的 jsonl 贴进群。</div>
+                <div class="hint" id="test_report_result">测试只验通道；推送状态发摘要；上传日志＝把 jsonl 贴进群。</div>
               </div>
             </div>
             <div class="group">
@@ -3327,12 +3335,12 @@
               </div>
               <div class="item">
                 <label class="check"><input type="checkbox" id="update_auto">每天自动检查一次</label>
-                <div class="hint">只发 GET 请求读几百字节的 version.json，不下载脚本，也不上传任何内容。直连不通时自动换镜像，最后还有 CDN 兜底。</div>
+                <div class="hint">只读几百字节的 version.json，不下载脚本，不上传任何内容。</div>
               </div>
               <div class="item">
                 <label class="label" for="update_source">更新源</label>
                 <input type="text" id="update_source" placeholder="留空用内置地址（version.json）" spellcheck="false" autocomplete="off">
-                <div class="hint">分三轮查：先同时问 GitHub 直连与上次最好用的镜像，不通再换池子里其他镜像，最后才用带缓存的 CDN（会标注可能滞后）。每条最多等 8 秒，正常 1–3 秒出结果。也可以填自己的镜像；填脚本地址同样能识别。</div>
+                <div class="hint">直连 → 镜像 → CDN，三轮，单条最多等 8 秒。<details class="more"><summary>细节</summary><div>正常 1–3 秒出结果；CDN 兜底的结果会标注可能滞后一版。也可以填自己的镜像，填脚本地址同样能识别。</div></details></div>
               </div>
             </div>
           </section>
@@ -3346,14 +3354,14 @@
                 <div class="hint">超出范围按边界值处理。建议先从 1x–1.5x 试起，平台限速越严越容易卡进度。</div>
               </div>
               <div class="item"><label class="check"><input type="checkbox" id="rate_button_set">改写播放器速度按钮来设速</label></div>
-              <div class="item"><label class="check"><input type="checkbox" id="rate_direct_set">直接设置媒体 playbackRate（含兜底与保活）</label></div>
-              <div class="item"><label class="check"><input type="checkbox" id="rate_keep_alive">倍速保活：播放中定时恢复被重置的倍速</label></div>
-              <div class="item"><label class="check"><input type="checkbox" id="rate_unlock">解除倍速限制：拦截播放器回写</label></div>
+              <div class="item"><label class="check" title="不走播放器按钮，直接改 media.playbackRate；播放器改回去时自动补设"><input type="checkbox" id="rate_direct_set">直接设置媒体倍速</label></div>
+              <div class="item"><label class="check" title="播放中被页面重置回 1x 时，自动改回目标倍速"><input type="checkbox" id="rate_keep_alive">倍速保活</label></div>
+              <div class="item"><label class="check" title="拦截播放器把倍速写回 1x"><input type="checkbox" id="rate_unlock">解除倍速限制</label></div>
             </div>
             <div class="group">
               <div class="group-title">流程</div>
-              <div class="item"><label class="check"><input type="checkbox" id="flow_auto_switch">自动切换下一个任务点 / 界面</label></div>
-              <div class="item"><label class="check"><input type="checkbox" id="flow_restore_on_stop">停止刷课时还原页面修改（倍速、静音、拦截包装）</label></div>
+              <div class="item"><label class="check"><input type="checkbox" id="flow_auto_switch">自动切换下一项</label></div>
+              <div class="item"><label class="check" title="恢复倍速、静音与被拦截的播放器方法"><input type="checkbox" id="flow_restore_on_stop">停止时还原页面</label></div>
             </div>
             <div class="group">
               <div class="group-title">课件</div>
@@ -3372,23 +3380,23 @@
           <section class="pane" id="pane-exam" data-pane="exam" role="tabpanel">
             <div class="group">
               <div class="group-title">学堂在线考试</div>
-              <div class="item"><label class="check"><input type="checkbox" id="exam_auto_submit">自动交卷（不可逆，默认关闭）</label>
+              <div class="item"><label class="check"><input type="checkbox" id="exam_auto_submit">自动交卷</label>
                 <div class="hint warn">交卷后无法撤回。建议只让脚本填写答案，自己核对后手动交卷。</div>
               </div>
               <div class="item"><label class="check"><input type="checkbox" id="exam_fill_subjective">同时填写主观题</label></div>
               <div class="item">
-                <label class="check"><input type="checkbox" id="exam_tiered">分层模型（兼顾价格 / 速度 / 正确率）</label>
-                <div class="hint">普通题仍走上面配置的模型，只有三类难题调用强模型：复核两次答案出现分歧时的裁决、首次没解析出答案的重试、含中文或图片的填空题。</div>
+                <label class="check" title="普通题用主模型，只把难题交给强模型"><input type="checkbox" id="exam_tiered">分层模型</label>
+                <div class="hint">只有分歧裁决、解析失败重试、中文或图片填空才走强模型。</div>
               </div>
               <div class="item">
                 <label class="label" for="exam_strong_model">强模型名称</label>
                 <input type="text" id="exam_strong_model" placeholder="deepseek-v4-pro" spellcheck="false" list="exam_strong_model_presets">
                 <datalist id="exam_strong_model_presets"><option value="deepseek-v4-pro"></option><option value="deepseek-flash"></option></datalist>
-                <div class="hint">必须与服务商文档里的模型名完全一致（DeepSeek 官方在售两档：deepseek-flash、deepseek-v4-pro，输入框里会直接提示）；留空即不分层。强模型更准也更慢更贵，只花在难题上。</div>
+                <div class="hint">与服务商文档里的模型名完全一致；留空即不分层。<details class="more"><summary>细节</summary><div>DeepSeek 官方在售 deepseek-flash、deepseek-v4-pro 两档，输入框里会提示。强模型更准也更慢更贵，只花在难题上。</div></details></div>
               </div>
               <div class="item">
-                <label class="check"><input type="checkbox" id="exam_strong_vision">强模型可接收图片 / 音频</label>
-                <div class="hint">deepseek-v4-pro 是纯文本模型，收不了截图；deepseek-flash 支持图片，但 DeepSeek 不提供音频输入。默认关闭时，强模型只处理 OCR 转好的文字。走第三方中转时，模型名可能被路由到别的后端，能力未必和官方一致，确认能收图再打开。</div>
+                <label class="check"><input type="checkbox" id="exam_strong_vision">强模型收图片/音频</label>
+                <div class="hint">v4-pro 不收图，flash 收图；两者都不收音频。<details class="more"><summary>细节</summary><div>默认关闭时，强模型只处理 OCR 转好的文字。走第三方中转时模型名可能被路由到别的后端，确认能收图再打开。</div></details></div>
               </div>
               <div class="item">
                 <label class="label" for="exam_delay_ms">每题间隔（毫秒）</label>
@@ -3396,8 +3404,8 @@
                 <div class="hint">0–15000，默认 800。速度档位会在此基础上整体缩放。</div>
               </div>
               <div class="item">
-                <label class="check"><input type="checkbox" id="exam_batch">批量预答（一次请求答 3 道短选择题，提速）</label>
-                <div class="hint">把本道与后面 2 道题干短、选项清晰的选择题合成一次请求，省 2 次网络往返。只在题目一次性全部渲染的页面生效，长材料题、听力题、填空题不参与。代价：同包内一题判断失误可能带偏其他题，默认关闭。</div>
+                <label class="check"><input type="checkbox" id="exam_batch">批量预答</label>
+                <div class="hint">把本道和后 2 道短选择题合成一次请求，省 2 次往返。<details class="more"><summary>细节</summary><div>只在题目一次性全部渲染的页面生效，长材料题、听力题、填空题不参与。代价：同包内一题判断失误可能带偏其他题，默认关闭。</div></details></div>
               </div>
             </div>
             <div class="group">
@@ -3405,9 +3413,9 @@
               <div class="item">
                 <span class="label">作答方式</span>
                 <label class="check"><input type="radio" name="ex_mode" id="ex_mode_answer" value="answer">直接作答</label>
-                <label class="check"><input type="radio" name="ex_mode" id="ex_mode_preview" value="preview">先预演：只算答案，不填写不提交</label>
+                <label class="check"><input type="radio" name="ex_mode" id="ex_mode_preview" value="preview">先预演，只算不填</label>
                 <label class="check"><input type="radio" name="ex_mode" id="ex_mode_backfill" value="backfill">用上次预演回填</label>
-                <div class="hint">「先预演」会逐题算一遍答案，把每题的答案写进日志和清单，但不点选项、不写入、不提交，也不占作答配额；算完切到「用上次预演回填」再点开始，脚本按题干逐题核对后填进去（30 分钟内有效，题干或选项改过的那题会现场重算）。预演同样消耗模型额度，一笔钱还是两笔，取决于你预演后是否真的回填。</div>
+                <div class="hint">只算答案、不填写不提交，也不占配额；但同样花模型额度。<details class="more"><summary>细节</summary><div>答案写进日志和清单，30 分钟内切到「用上次预演回填」就能填进去；题干或选项改过的题会现场重算。</div></details></div>
               </div>
               <div class="item">
                 <div class="item-head">
@@ -3423,9 +3431,9 @@
             <div class="group">
               <div class="group-title">反检测 / 防封</div>
               <div class="item"><label class="check"><input type="checkbox" id="stealth_enabled">启用拟人节奏与点击随机化</label></div>
-              <div class="item"><label class="check"><input type="checkbox" id="stealth_low_trace">低痕迹模式（不重写页面原生方法）</label></div>
+              <div class="item"><label class="check" title="不重写页面原生方法，播放交给页面自己"><input type="checkbox" id="stealth_low_trace">低痕迹模式</label></div>
               <div class="item"><label class="check"><input type="checkbox" id="stealth_mask_fingerprint">基础指纹清理</label></div>
-              <div class="item"><label class="check"><input type="checkbox" id="stealth_risk_adapt">自适应降速（出现安全核验/限流后自动放慢）</label></div>
+              <div class="item"><label class="check" title="出现安全核验或限流时自动放慢"><input type="checkbox" id="stealth_risk_adapt">自适应降速</label></div>
               <div class="hint" id="stealth_risk_state">当前风控等级：L0 正常</div>
               <div class="item">
                 <label class="label" for="stealth_pace">节奏档位</label>
@@ -3500,7 +3508,7 @@
             </div>
             <div id="queue_status" class="queue-status muted" aria-live="polite">尚未读取课程列表</div>
             <div id="queue_list" class="queue-list" role="list"></div>
-            <div class="hint" style="margin-top:9px">只读取当前雨课堂域名下你可见的课程（优先走同源 courses/list 接口，失败回退页面目录），不会选课，也不上传信息。一门课确认完成后才进入下一门，运行期间受多标签租约保护。</div>
+            <div class="hint" style="margin-top:9px">只读你在本域名下能看到的课程，不选课、不上传。<details class="more"><summary>细节</summary><div>优先走同源 courses/list 接口，失败回退页面目录。一门课确认完成后才进下一门，运行期间有多标签租约保护。</div></details></div>
           </section>
           <section class="pane" id="pane-legal" data-pane="legal" role="tabpanel">
             <div class="legal-head">
@@ -3508,7 +3516,7 @@
               <div class="hint" id="legal-meta">文档版本 --，更新于 --</div>
             </div>
             <div id="legal-body" class="legal-body"></div>
-            <div class="hint legal-foot">仓库里另有同名的 <b>TERMS.md</b> / <b>PRIVACY.md</b> / <b>DISCLAIMER.md</b>，与本页由同一份文案生成；与 LICENSE 冲突时以 LICENSE 为准。</div>
+            <div class="hint legal-foot">与仓库里同名 .md 由同一份文案生成；冲突时以 LICENSE 为准。</div>
           </section>
         </div>
         <div class="sheet-foot">
