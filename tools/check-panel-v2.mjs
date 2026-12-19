@@ -1,0 +1,136 @@
+#!/usr/bin/env node
+// 第二版面板：真实 Shadow DOM 中的视图、焦点、菜单、搜索和日志交互回归
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+let JSDOM;
+try { ({ JSDOM } = require('jsdom')); }
+catch { console.error('需要先安装 jsdom：npm i jsdom'); process.exit(2); }
+
+const file = process.argv[2] || new URL('../yuketang.user.js', import.meta.url).pathname;
+const src = readFileSync(file, 'utf8');
+const dom = new JSDOM('<!doctype html><html><body></body></html>', {
+  url: 'https://www.yuketang.cn/ai-workspace/lms-graph/32219006/exercise/90489333?node_id=1',
+  runScripts: 'dangerously', pretendToBeVisual: true
+});
+const { window } = dom;
+const origAttach = window.Element.prototype.attachShadow;
+window.Element.prototype.attachShadow = function (init) { return origAttach.call(this, { ...init, mode: 'open' }); };
+window.GM_xmlhttpRequest = () => {};
+window.GM_openInTab = () => {};
+window.html2canvas = async () => ({ width: 1, height: 1, toDataURL: () => 'data:image/png;base64,AA==' });
+window.Tesseract = { createWorker: () => ({}), recognize: async () => ({ data: { text: '' } }) };
+window.matchMedia = window.matchMedia || (() => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+window.confirm = () => true;
+window.Element.prototype.scrollIntoView = function () {};
+const errors = [];
+window.addEventListener('error', e => errors.push(String(e.message || e)));
+window.addEventListener('unhandledrejection', e => errors.push(String(e.reason?.message || e.reason)));
+window.eval(src);
+await new Promise(resolve => setTimeout(resolve, 2500));
+
+let pass = 0, fail = 0;
+const inView = el => { let n = el; while (n) { if (n.hidden) return false; n = n.parentElement; } return true; };
+const check = (name, ok, detail = '') => {
+  if (ok) { pass++; console.log('✅ ' + name); }
+  else { fail++; console.log('❌ ' + name + (detail ? ' — ' + detail : '')); }
+};
+const host = [...window.document.body.children].find(el => /^yt-/.test(el.tagName.toLowerCase()));
+const root = host?.shadowRoot;
+const q = selector => root?.querySelector(selector);
+const tick = (ms = 20) => new Promise(r => setTimeout(r, ms));
+const key = (el, value) => el.dispatchEvent(new window.KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true, composed: true }));
+
+check('面板挂载', !!root);
+const headerVer = (src.match(/@version\s+([0-9][0-9A-Za-z.\-+]*)/) || [])[1] || '';
+const configVer = (src.match(/^\s*version:\s*'([^']+)'/m) || [])[1] || '';
+check('版本是第二版测试版', /^4\.20\.0-beta\.\d+$/.test(headerVer));
+check('头部版本与 Config 一致', headerVer !== '' && headerVer === configVer);
+check('主视图使用 tablist 语义', q('.view-switch')?.getAttribute('role') === 'tablist');
+check('初始显示运行视图', q('#view-run-panel')?.hidden === false && q('#view-log-panel')?.hidden === true);
+
+q('#view-logs')?.click();
+check('日志面板真的可见（不嵌在被隐藏的父面板里）', inView(q('#view-log-panel')) && !inView(q('#view-run-panel')), `log=${inView(q('#view-log-panel'))} run=${inView(q('#view-run-panel'))}`);
+check('点击切到日志视图', q('#view-log-panel')?.hidden === false && q('#view-run-panel')?.hidden === true);
+check('标签 aria-selected 同步', q('#view-logs')?.getAttribute('aria-selected') === 'true' && q('#view-run')?.getAttribute('aria-selected') === 'false');
+key(q('#view-logs'), 'ArrowLeft');
+check('方向键切回运行且移动焦点', q('#view-run-panel')?.hidden === false && root.activeElement === q('#view-run'));
+key(q('#view-run'), 'End');
+check('End 到最后一个主标签', q('#view-log-panel')?.hidden === false && root.activeElement === q('#view-logs'));
+q('#view-run')?.click();
+
+q('#btn-setting').focus(); q('#btn-setting').click();
+check('设置是对话框并管理焦点', q('#settings')?.classList.contains('open') && q('#settings')?.contains(root.activeElement));
+const search = q('#settings-search');
+search.value = '绝对不存在的设置项-xyz';
+search.dispatchEvent(new window.Event('input', { bubbles: true }));
+check('无匹配设置显示内联空态', q('#settings-empty')?.hidden === false);
+q('#settings-clear-search')?.click();
+check('空态按钮清空搜索', search.value === '' && q('#settings-empty')?.hidden === true);
+
+const aiUrl = q('#ai_url');
+aiUrl.value = 'https://example.com/v1/chat/completions';
+aiUrl.dispatchEvent(new window.Event('input', { bubbles: true }));
+const aiKey = q('#ai_key');
+aiKey.value = 'sk-1234567890abcdef';
+aiKey.dispatchEvent(new window.Event('input', { bubbles: true }));
+check('修改设置显示未保存状态', /未保存/.test(q('#settings-dirty')?.textContent || ''));
+q('#save_settings')?.click();
+await tick();
+check('保存后清除未保存状态并关闭',
+  !q('#settings')?.classList.contains('open') && q('#settings-dirty')?.hidden === true,
+  `open=${q('#settings')?.classList.contains('open')} dirtyHidden=${q('#settings-dirty')?.hidden}`);
+
+// 首次进入会弹操作指南并占据栈顶；按真实用户操作先关它，后面的 Esc 才落到设置层
+if (q('#guide')?.classList.contains('open')) q('#guide-close')?.click();
+await tick();
+check('操作指南可关闭', q('#guide')?.classList.contains('open') === false, `guide=${q('#guide')?.classList.contains('open')}`);
+
+q('#btn-setting').focus(); q('#btn-setting').click();
+q('#question').focus(); q('#question').click();
+check('可从设置上再打开关于弹层', q('#about')?.classList.contains('open') && q('#settings')?.classList.contains('open'));
+key(root.activeElement, 'Escape');
+check('第一次 Esc 只关闭最上层', !q('#about')?.classList.contains('open') && q('#settings')?.classList.contains('open'));
+key(root.activeElement, 'Escape');
+await tick();
+check('第二次 Esc 关闭设置并恢复焦点',
+  !q('#settings')?.classList.contains('open') && root.activeElement === q('#btn-setting'),
+  `open=${q('#settings')?.classList.contains('open')} about=${q('#about')?.classList.contains('open')} focus=${root.activeElement?.id || root.activeElement?.tagName}`);
+
+q('#btn-more').focus(); q('#btn-more').click();
+check('更多菜单展开并聚焦首项', q('#menu')?.hidden === false && q('#menu')?.contains(root.activeElement));
+key(q('#menu'), 'ArrowDown');
+check('菜单方向键循环移动', root.activeElement?.id === 'btn-clear-answers');
+key(root.activeElement, 'Escape');
+await tick();
+check('菜单 Esc 关闭并还原焦点',
+  q('#menu')?.hidden === true && root.activeElement === q('#btn-more'),
+  `hidden=${q('#menu')?.hidden} focus=${root.activeElement?.id || root.activeElement?.tagName}`);
+
+check('未读角标初始隐藏', q('#log-unread')?.hidden === true);
+check('错误写入时累加未读', /entry\.level === 'error'[\s\S]{0,160}ViewSwitch\.bump\(\)/.test(src));
+check('日志视图内不再累加未读', /const bump = \(\) => \{\s*if \(state\.view === 'log'\) return;/.test(src));
+q('#view-logs')?.click();
+check('进入日志保持无未读', q('#log-unread')?.hidden === true);
+const logSearch = q('#log-search');
+logSearch.value = '绝对不存在的日志-xyz';
+logSearch.dispatchEvent(new window.Event('input', { bubbles: true }));
+check('日志无结果显示空态', q('#log-empty')?.hidden === false && q('#log-empty-title')?.textContent === '没有匹配的日志');
+q('#log-clear')?.click();
+await tick();
+check('空态按钮清掉筛选并恢复列表',
+  logSearch.value === '' && q('#log-empty')?.hidden === true && (q('#info')?.querySelectorAll('li:not(.empty)').length || 0) > 0,
+  `q="${logSearch.value}" emptyHidden=${q('#log-empty')?.hidden} li=${q('#info')?.querySelectorAll('li:not(.empty)').length}`);
+q('#btn-clear-logs')?.click();
+await tick();
+check('清空日志把计数归零',
+  (q('#log-count')?.textContent || '').trim() === '0 条' && q('#log-empty')?.hidden === false,
+  `count="${q('#log-count')?.textContent}" emptyHidden=${q('#log-empty')?.hidden}`);
+
+check('开关有 switch 语义', q('#feature_auto_ai')?.getAttribute('role') === 'switch');
+check('提供减少动态效果样式', /prefers-reduced-motion:\s*reduce/.test(src));
+check('提供可见焦点样式', /:focus-visible/.test(src));
+check('设置与关于有可访问名称', q('#settings')?.getAttribute('aria-modal') === 'true' && q('#about')?.getAttribute('aria-modal') === 'true');
+check('无未捕获异常', errors.length === 0, errors.join(' | '));
+console.log(`\n${pass}/${pass + fail} 通过`);
+process.exit(fail ? 1 : 0);

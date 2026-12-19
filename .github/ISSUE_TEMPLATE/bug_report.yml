@@ -1,0 +1,86 @@
+name: 问题反馈
+description: 报告一个可复现的问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请只提交**可复现**的问题。提交前请先确认已升级到最新版本，并在面板「版本与更新」里检查过一次。
+
+  - type: input
+    id: version
+    attributes:
+      label: 脚本版本
+      description: 面板底部或管理器列表里显示的版本号
+      placeholder: 4.20.0-beta.2
+    validations:
+      required: true
+
+  - type: dropdown
+    id: manager
+    attributes:
+      label: 用户脚本管理器
+      options:
+        - ScriptCat
+        - Tampermonkey
+        - Violentmonkey
+        - 其他
+    validations:
+      required: true
+
+  - type: input
+    id: browser
+    attributes:
+      label: 浏览器与版本
+      placeholder: Edge 131 / Chrome 131
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 出问题的模块
+      options:
+        - 刷课 / 视频播放
+        - 课件翻阅
+        - 课程队列
+        - AI 答题
+        - 考试
+        - 面板界面
+        - 更新
+        - 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 从打开哪个页面开始，依次点了什么
+      placeholder: |
+        1. 打开 xxx 课程页
+        2. 点击「开始」
+        3. 到第 3 个任务点时卡住
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 有报错请贴面板日志原文，或浏览器控制台的错误
+    validations:
+      required: true
+
+  - type: markdown
+    attributes:
+      value: |
+        **提交前请删除以下内容**：API Key、Cookie、Authorization、完整请求头、学号姓名等个人信息。含密钥的截图与日志请打码。
