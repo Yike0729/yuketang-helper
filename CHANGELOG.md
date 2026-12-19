@@ -2,6 +2,16 @@
 
 本文件记录用户可见的变化。版本号遵循 `主.次.修补`，带 `-beta.N` 为预发布，正式版发布后预发布版可正常收到更新。
 
+## 4.20.6
+
+上一版把 `deepseek-flash` 也说成纯文本模型，是错的。
+
+- DeepSeek 官方《图像理解》写明 `deepseek-flash`（V4.1-Flash 起）原生支持图片输入，JPEG / PNG / GIF / WebP，单图 32 MiB，单请求最多 600 张
+- 纯文本的只有 `deepseek-v4-pro`（及历史名 `deepseek-chat` / `deepseek-reasoner`）
+- 改成按模型名分流：强模型是 `deepseek-flash` 时，视觉题照旧交给强模型，不再被误拦；只有 `v4-pro` 这类纯文本模型才拦截图
+- 音频仍然一律拦：DeepSeek 目前没有 `input_audio` 输入，开关是唯一的例外出口
+- 面板文案同步：模型名提示补上「deepseek-flash 可关闭 OCR 直接识图」，开关提示改成「v4-pro 收不了截图、flash 支持图片但不支持音频」
+
 ## 4.20.5
 
 修掉分层模型把图片 / 音频塞给纯文本强模型的问题。

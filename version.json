@@ -1,5 +1,5 @@
 {
-  "version": "4.20.5",
-  "notes": "4.20.5 修强模型收到图片/音频：deepseek-v4-pro、deepseek-flash 都是纯文本模型，关掉 OCR 走截图直传或听力题带音频时，强模型会连图片/音频一起收到并被服务商拒绝；现在这类题默认仍走当前模型，新增「强模型支持图片 / 音频输入」开关，确认强模型真的支持多模态再打开",
+  "version": "4.20.6",
+  "notes": "4.20.6 按模型真实能力分流：deepseek-flash（V4.1-Flash 起）原生支持图片，之前和 deepseek-v4-pro 一起被拦住是错的；现在只对纯文本模型（v4-pro / deepseek-chat / deepseek-reasoner）拦截图，flash 的视觉题照旧交给强模型；音频仍一律拦，DeepSeek 不提供音频输入",
   "page": "https://github.com/Yike0729/yuketang-helper/releases/latest"
 }

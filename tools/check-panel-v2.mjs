@@ -178,6 +178,7 @@ check('绿点还原原宽度', host.style.width === '424px');
 check('面板使用毛玻璃材质', /backdrop-filter:\s*blur/.test(src) && /@supports not \(\(backdrop-filter/.test(src));
 check('强模型默认按纯文本处理', q('#exam_strong_vision') !== null && q('#exam_strong_vision').checked === false);
 check('多模态负载会绕开纯文本强模型', /if \(overrides\.model && \(isImage \|\| audioAssets\.length > 0\)\)/.test(src) && /allowStrongVision = Store\.getExamConf\(\)\.strongVision === true/.test(src) && /overrides = \{ \.\.\.overrides, model: '' \}/.test(src));
+check('图片能力按模型名分档，flash 可收图', /strongTextOnly = \/v4-pro\|deepseek-chat\|deepseek-reasoner\/i\.test\(strongName\)/.test(src) && /const imageBlocked = isImage && strongTextOnly/.test(src) && /const audioBlocked = audioAssets\.length > 0/.test(src));
 check('无未捕获异常', errors.length === 0, errors.join(' | '));
 console.log(`\n${pass}/${pass + fail} 通过`);
 process.exit(fail ? 1 : 0);
