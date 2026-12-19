@@ -1,5 +1,5 @@
 {
-  "version": "4.20.12",
-  "notes": "4.20.12 修模型能力误判：deepseek-chat / deepseek-reasoner 是 deepseek-flash 的非思考 / 思考模式别名，官方定价表里 flash 的图像理解是支持，过去把它们和 v4-pro 一起当纯文本拦截图，现在只拦 v4-pro；带图被 400 拒绝时点明「该模型或中转不收图」，并给出开 OCR 或换 flash 的路径；补 gh-proxy.org、gh.monlor.com 的 @connect",
+  "version": "4.20.13",
+  "notes": "4.20.13 文案纠偏：deepseek-chat / deepseek-reasoner 的视觉能力官方从未写过，它们只是早期把请求指向 v4-flash 非思考 / 思考模式的旧名，且官方公告的停用日期 2026-07-24 已过、定价表与首页都已移除，面板不再说「同样能识图」，改为「官方未说明，且已停用，建议直接填 deepseek-flash」；识别它们的截图请求若被 400 拒绝，仍按 4.20.12 的兜底给出换模型提示",
   "page": "https://github.com/Yike0729/yuketang-helper/releases/latest"
 }
