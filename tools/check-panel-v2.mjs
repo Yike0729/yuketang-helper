@@ -44,7 +44,7 @@ const key = (el, value) => el.dispatchEvent(new window.KeyboardEvent('keydown', 
 check('面板挂载', !!root);
 const headerVer = (src.match(/@version\s+([0-9][0-9A-Za-z.\-+]*)/) || [])[1] || '';
 const configVer = (src.match(/^\s*version:\s*'([^']+)'/m) || [])[1] || '';
-check('版本是第二版测试版', /^4\.20\.0-beta\.\d+$/.test(headerVer));
+check('版本是 4.20 正式版', /^4\.20\.\d+$/.test(headerVer) && !/-/.test(headerVer));
 check('头部版本与 Config 一致', headerVer !== '' && headerVer === configVer);
 check('主视图使用 tablist 语义', q('.view-switch')?.getAttribute('role') === 'tablist');
 check('初始显示运行视图', q('#view-run-panel')?.hidden === false && q('#view-log-panel')?.hidden === true);
