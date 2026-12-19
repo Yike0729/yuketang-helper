@@ -37,7 +37,7 @@ https://raw.githubusercontent.com/Yike0729/yuketang-helper/main/yuketang.sub.js
 https://raw.githubusercontent.com/Yike0729/yuketang-helper/main/yuketang.user.js
 ```
 
-国内网络下 GitHub 页面时快时慢，换用 [Release 附件](https://github.com/Yike0729/yuketang-helper/releases/latest/download/yuketang.user.js) 或 [jsDelivr 镜像](https://cdn.jsdelivr.net/gh/Yike0729/yuketang-helper@main/yuketang.user.js) 也可以，内容一致。
+国内网络下 GitHub 页面时快时慢，也可以换用 [Release 附件](https://github.com/Yike0729/yuketang-helper/releases/latest/download/yuketang.user.js)，内容与主源一致。
 
 ## 更新
 
