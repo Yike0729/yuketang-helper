@@ -1861,7 +1861,7 @@
             Store.clearAiHandoff();
             panel.resetStartButton('刷完啦~');
             const sum = CourseQueueTools.summarize(state);
-            panel.log(`🎉 课程队列全部处理完毕：完成 ${sum.done}/${sum.total}${sum.failed ? `，失败 ${sum.failed}` : ''}${sum.skipped ? `，跳过 ${sum.skipped}` : ''}`);
+            panel.log(`✅ 课程队列全部处理完毕：完成 ${sum.done}/${sum.total}${sum.failed ? `，失败 ${sum.failed}` : ''}${sum.skipped ? `，跳过 ${sum.skipped}` : ''}`);
             return true;
           }
           state = CourseQueueTools.markCurrent(state, pending.key, Date.now());
@@ -8346,6 +8346,44 @@
     return { budget, reviewCap, styleLine };
   })();
 
+  // 答案去 AI 味：模型写主观题有几个固定毛病——开头「随着…的发展」、正文「首先/其次/最后」、
+  // 结尾「综上所述，…具有重要意义」的三段式，外加 ** 加粗、# 标题、--- 分隔线。
+  // 学生手写的卷子上没有这些。分两件事做：提示词里明确禁掉（rule），拿到稿子再做一次安全清洗（tidy）。
+  // 清洗只动「明显是模板」的部分（Markdown 标记、整段空结论），不改正文用词——改词等于改答案。
+  const HumanVoice = (() => {
+    const BANNED = ['综上所述', '总而言之', '总的来说', '值得注意的是', '首先，', '其次，', '最后，'];
+    // 给模型的硬要求：短句、直给、别用三段式和空话
+    function rule() {
+      return '用学生答期末卷的口气写：一句话说清一件事，别用「首先/其次/最后」「综上所述」「总的来说」「值得注意的是」这类过渡；不要开头复述题目，也不要结尾补一句空泛的意义；正文里不要出现 ** 加粗、# 标题、--- 分隔线或 Markdown 列表符号。';
+    }
+    // 只报不改：日志里说一句这稿带了几处模板痕迹，方便判断要不要人工看一眼
+    function scan(text) {
+      const s = String(text || '');
+      const hits = BANNED.filter(w => s.includes(w));
+      if (/随着[^。！？]{0,20}(的发展|的进步|的普及)/.test(s)) hits.push('随着…的发展');
+      if (/具有(重要|深远)意义/.test(s)) hits.push('具有…意义');
+      return hits;
+    }
+    // 安全清洗：Markdown 标记换成纯文本、行首列表符换成「·」、整段空结论整段删掉
+    function tidy(text) {
+      const raw = String(text || '').replace(/\r\n/g, '\n');
+      const before = raw.length;
+      let s = raw
+        .replace(/\*\*([^*\n]{1,80})\*\*/g, '$1')
+        .replace(/`([^`\n]{1,80})`/g, '$1')
+        .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+        .replace(/^\s*[-*_]{3,}\s*$/gm, '')
+        .replace(/^\s*[-*•]\s+/gm, '· ');
+      const paras = s.split(/\n{2,}/);
+      const last = String(paras[paras.length - 1] || '').trim();
+      // 只有「整段就一句套话、且很短」时才删，长段落就算开头是套话也留着
+      if (paras.length > 1 && last.length <= 60 && /^(综上所述|总而言之|总的来说|总之)[，,、]/.test(last)) paras.pop();
+      s = paras.join('\n\n').replace(/\n{3,}/g, '\n\n').trim();
+      return { text: s, changed: s !== raw.trim(), removed: before - s.length };
+    }
+    return { BANNED, rule, scan, tidy };
+  })();
+
   // __EXAM_TOOLS_BEGIN__
   // 纯函数：学堂在线考试页（examination.xuetangx.com）题型识别、结构化答案解析。
   // 负责题型归一化/多空答案解析/主观题文本整理。
@@ -8711,7 +8749,9 @@
   // 答案缓存的「解题口径版本」。缓存键不再放提示词全文，只放这个版本号 + 题目内容，
   // 所以措辞微调（改个说法、补一句叮嘱）不会让用户已攒的缓存失效；
   // 只有解题逻辑真的变了（换了判定标准、输出格式、题型分派）才 +1，那时旧缓存本就该作废。
-  const ANSWER_PROMPT_VERSION = 1;
+  // v2：主观题与复核都加了「去 AI 味」的硬要求（禁三段式过渡、禁 Markdown 标记、不许复核改得更书面），
+  // 并加了本地清洗（HumanVoice）。旧缓存是 v1 的模板腔答案，不该再复用，所以 +1。
+  const ANSWER_PROMPT_VERSION = 2;
 
   // 同一个错误在一份作业里连撞 7 次（真机群里那份 `响应解析失败：达到 max_tokens`），
   // 说明所谓重试只是把参数一个字不改地重做一遍，撞的还是同一堵墙。
@@ -9982,7 +10022,7 @@ ${ocrText}
           const handledByQueue = await CourseQueue.reportDone(Utils.getCurrentClassroomId());
           Store.removeProgress(this.baseUrl);
           if (handledByQueue) break;
-          panel.log('课程刷完啦 🎉');
+          panel.log('课程刷完啦');
           panel.resetStartButton('刷完啦~');
           Store.clearPendingAutoStart();
           break;
@@ -11197,7 +11237,7 @@ ${ocrText}
           localStorage.removeItem(Config.storageKeys.proClassCount);
           const handledByQueue = await CourseQueue.reportDone(Utils.getCurrentClassroomId());
           if (handledByQueue) break;
-          panel.log('课程播放完毕 🎉');
+          panel.log('课程播放完毕');
           Store.clearPendingAutoStart();
           panel.resetStartButton('开始刷课');
           break;
@@ -12946,7 +12986,7 @@ ${ocrText}
           Store.clearAiHandoff();
           return;
         }
-        panel.log('课程刷完啦 🎉');
+        panel.log('课程刷完啦');
         panel.resetStartButton('刷完啦~');
         Store.clearPendingAutoStart();
         Store.clearAiHandoff();
@@ -14775,7 +14815,8 @@ ${scoreHint}
 4. 结合题目约束推理，不编造题目未给出的表名、列名、数据或文献；不确定的细节不硬编。
 5. 直接输出最终答案正文，不要分析过程，不要 Markdown 代码围栏、# 标题或 ** 加粗标记，不要以“以下是答案”开头。
 6. 只写能对应采分点的内容，不要为了凑字数补背景、意义、发展史或整章知识体系。
-7. 若题干实际是“短文 + A/B/C/D 选择题”或成套选择题，不要写作文、不要翻译全文：逐题输出“题号. 字母”，每题一行，不解释。${readExamNotice().oneWord ? '\n8. 本场考试须知要求“每个空填一个完整的单词”：若为选词/单词填空，逐空只输出“空号. 单词”，单词完整、拼写正确、不加句号，禁止扩写为句子。' : ''}`;
+7. 若题干实际是“短文 + A/B/C/D 选择题”或成套选择题，不要写作文、不要翻译全文：逐题输出“题号. 字母”，每题一行，不解释。
+8. ${HumanVoice.rule()}${readExamNotice().oneWord ? '\n9. 本场考试须知要求“每个空填一个完整的单词”：若为选词/单词填空，逐空只输出“空号. 单词”，单词完整、拼写正确、不加句号，禁止扩写为句子。' : ''}`;
       const finalPrompt = additions ? `${prompt}\n${additions}` : prompt;
       const askLong = async (promptText, systemText, baseTokens, withAudio = false) => {
         let lastError;
@@ -14806,8 +14847,13 @@ ${scoreHint}
         throw lastError;
       };
       const draftRaw = await askLong(finalPrompt, '你是严谨的高校课程阅卷老师，只输出完整、可直接誊写的答案正文。', budget.tokens, true);
-      const draftText = ExamTools.stringifySubjective(draftRaw);
-      if (!draftText) throw new Error('AI 未返回主观题答案');
+      const rawDraft = ExamTools.stringifySubjective(draftRaw);
+      if (!rawDraft) throw new Error('AI 未返回主观题答案');
+      // 模板痕迹：先说一句这稿带了什么，再把 Markdown 标记与整段空结论清掉（不改正文用词）
+      const marks = HumanVoice.scan(rawDraft);
+      if (marks.length) panel.log(`🔎 初稿带模板痕迹：${marks.join('、')}`);
+      const draftText = HumanVoice.tidy(rawDraft).text || rawDraft;
+      if (draftText !== rawDraft) panel.log(`🧹 初稿去掉 ${rawDraft.length - draftText.length} 字格式与空结论，正文用词未动`);
       let text = draftText;
       // 第二轮“阅卷复核”：只给用户配置的同一 API 再发一次，补漏纠错后输出最终稿；失败时保留初稿。
       try {
@@ -14820,13 +14866,14 @@ ${scoreHint}
 3. 只做纠错与压缩：删掉错误、重复、空话，补全真正缺失的采分点；不得扩写、不得新增段落、不得把答案改写得更长；
 4. 最终稿目标 ${budget.min}–${budget.max} 字：初稿若已超出，先压缩到该区间再纠错，且无论如何不得超过初稿的 105%（初稿 ${draftText.length} 字，硬上限 ${AnswerBudget.reviewCap(draftText.length)} 字）；
 5. 只输出最终答案正文，不要点评初稿，不要写“修订版”之类前缀，不要 Markdown 代码围栏或 ** 标记；
-6. 若初稿是“题号. 字母”的逐题答案，复核后仍只输出字母列表，不要扩写成段落或作文。
+6. 若初稿是“题号. 字母”的逐题答案，复核后仍只输出字母列表，不要扩写成段落或作文；
+7. 保持初稿的口气与句长，不要把句子改得更书面、更整齐，不要新增过渡句、总结句或结尾的意义段。
 
 待复核初稿：
 ${draftText}`;
         const reviewFull = additions ? `${reviewPrompt}\n${additions}` : reviewPrompt;
         const revisedRaw = await askLong(reviewFull, '你是严格、细致的高校课程阅卷复核老师，只输出修订后的完整答案正文。', Math.round(budget.tokens * 0.9));
-        const revised = ExamTools.stringifySubjective(revisedRaw);
+        const revised = HumanVoice.tidy(ExamTools.stringifySubjective(revisedRaw)).text;
         const cap = AnswerBudget.reviewCap(draftText.length);
         if (revised && revised.length > cap) {
           panel.log(`⚠️ 复核稿 ${revised.length} 字超过上限 ${cap} 字（初稿 ${draftText.length} 字），保留初稿`);
