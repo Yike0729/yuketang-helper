@@ -130,6 +130,22 @@ if (root) {
     check('消息不含题干/Key/图片', !/sk-[A-Za-z0-9]{8,}|data:image|base64/i.test(text), text.slice(0, 80));
   }
 
+  // 4b. 立即推送状态：发的是自动推送那份摘要，不是测试文案
+  const beforePush = hits.length;
+  q('#btn-push-report').click();
+  await sleep(700);
+  const pushed = hits.slice(beforePush);
+  check('推送状态真的发出了', pushed.length === 1, `实际 ${pushed.length} 条`);
+  if (pushed.length) {
+    let b = null;
+    try { b = JSON.parse(pushed[0].body); } catch { /* ignore */ }
+    const t = b?.content?.text || '';
+    check('推送的是状态摘要', /状态 (待机|运行中|已完成|已停止)/.test(t), t.slice(0, 60));
+    check('摘要不是测试文案', !/webhook 测试/.test(t), t.slice(0, 60));
+    check('摘要带完成数', /完成 \d+ 个/.test(t), t.slice(0, 80));
+    check('摘要仍带飞书关键词', /雨课堂/.test(t), t.slice(0, 40));
+  }
+
   // 5. 关闭开关后不再发
   cb.checked = false;
   cb.dispatchEvent(new window.Event('change', { bubbles: true }));
