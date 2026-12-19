@@ -55,10 +55,10 @@ check('带 v 前缀也能比', Updater.cmpVer('v4.19.0', '4.18.1') === 1);
 
 // ---- 三级更新源 ----
 const expectMain = `https://raw.githubusercontent.com/${owner}/${repo}/main/version.json`;
-const expectSpare = `https://api.github.com/repos/${owner}/${repo}/releases/latest`;
+const expectSpare = `https://github.com/${owner}/${repo}/releases/latest/download/version.json`;
 const expectAsset = `https://github.com/${owner}/${repo}/releases/latest/download/${asset}`;
 check('主源是 version.json（轻量清单）', Updater.defaultSource() === expectMain, Updater.defaultSource());
-check('备源是 GitHub API', Updater.spareSource() === expectSpare, Updater.spareSource());
+check('备源是 Release 里的同一份清单', Updater.spareSource() === expectSpare, Updater.spareSource());
 check('整包地址指向 Release 附件', Updater.assetSource() === expectAsset, Updater.assetSource());
 check('未配置时 sourceOf 用主源', Updater.sourceOf() === expectMain);
 
@@ -77,11 +77,11 @@ check('判定为有新版本', r.newer === true);
 check('JSON 里的说明直接采用', r.notes === '4.21.0 清单直读', r.notes);
 check('检查结果写回存储', a.store.state.latest === '4.21.0' && a.store.state.checkedAt > 0);
 
-// ---- GitHub API 形态 ----
-const b = build({}, [o => o.onload({ status: 200, responseText: '{"tag_name":"v4.22.0","body":"4.22.0 API 说明"}' })]);
+// ---- tag_name 形态（第三方清单也能用）----
+const b = build({}, [o => o.onload({ status: 200, responseText: '{"tag_name":"v4.22.0","body":"4.22.0 外部说明"}' })]);
 const r2 = await b.Updater.check();
-check('API 的 tag_name 可用并剥掉 v', r2.ok && r2.latest === '4.22.0', JSON.stringify(r2));
-check('API 的 body 作为说明', r2.notes === '4.22.0 API 说明', r2.notes);
+check('tag_name 可用并剥掉 v', r2.ok && r2.latest === '4.22.0', JSON.stringify(r2));
+check('body 作为说明', r2.notes === '4.22.0 外部说明', r2.notes);
 
 // ---- 脚本头部兼容（自定义源指向 .user.js）----
 const scriptText = `// ==UserScript==
@@ -124,7 +124,7 @@ const g = build({}, [
 ]);
 const r6 = await g.Updater.check();
 check('主源失败后自动回退备源', r6.ok && r6.latest === '4.23.0', JSON.stringify(r6));
-check('回退时确实请求了 API', /api\.github\.com/.test(g.last().url), g.last().url);
+check('回退时请求了 Release 清单', /releases\/latest\/download\/version\.json/.test(g.last().url), g.last().url);
 check('主源失败时只用了两级', g.count() === 2, String(g.count()));
 
 // ---- 网络错误 / 超时 / 无版本信息 ----

@@ -4461,10 +4461,11 @@
         try { return Store.getUpdateConf(); } catch (_) { return { auto: true, source: '', latest: '', checkedAt: 0, notes: '' }; }
       };
       // 检查更新不等同于下载脚本：主源读仓库里的 version.json（约 150 字节），
-      // 备源读 GitHub API 的 release 元数据（几 KB），最后才回退整包。
+      // 备源读同文件在 Release 附件里的副本（走 CDN，绕开 raw 被墙），最后才回退整包。
       // 早期直接拉 738KB 脚本做检查，国内链路要 5~20 秒，很容易撞超时。
+      // 不用 api.github.com 做备源：未认证限流 60 次/小时/IP，家宽出口共享极易撞 403。
       const defaultSource = () => `https://raw.githubusercontent.com/${Config.release.owner}/${Config.release.repo}/main/version.json`;
-      const spareSource = () => `https://api.github.com/repos/${Config.release.owner}/${Config.release.repo}/releases/latest`;
+      const spareSource = () => `https://github.com/${Config.release.owner}/${Config.release.repo}/releases/latest/download/version.json`;
       const assetSource = () => `https://github.com/${Config.release.owner}/${Config.release.repo}/releases/latest/download/${Config.release.asset}`;
       const sourceOf = () => conf().source || defaultSource();
       const pageOf = () => `https://github.com/${Config.release.owner}/${Config.release.repo}/releases/latest`;
@@ -4516,7 +4517,7 @@
         return (hit || '').replace(/^\/\/\s*/, '').trim().slice(0, 240);
       };
 
-      // 主源是 version.json、备源是 API 的 JSON；用户把更新源改成脚本地址时，
+      // 主源与备源都是 version.json，只有兜底整包和自定义源才是脚本；用户把更新源改成脚本地址时，
       // 仍按头部 @version 解析，保持向后兼容
       const parseReply = text => {
         const raw = String(text || '');

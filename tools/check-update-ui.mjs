@@ -84,8 +84,8 @@ check('首个请求是轻量清单', !!req1 && /version\.json/.test(req1.url), r
 req1.onload({ status: 404, responseText: '' });
 await sleep(30);
 const req2 = pendingReq;
-check('主源失败后回退到 GitHub API',
-  !!req2 && req2 !== req1 && /api\.github\.com\/repos\/.+\/releases\/latest/.test(req2.url),
+check('主源失败后回退到 Release 清单',
+  !!req2 && req2 !== req1 && /releases\/latest\/download\/version\.json$/.test(req2.url.replace(/\?t=\d+$/, '')),
   req2 && req2.url);
 if (req2) req2.onload({ status: 404, responseText: '' });
 await sleep(30);
