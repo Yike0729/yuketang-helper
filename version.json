@@ -1,0 +1,5 @@
+{
+  "version": "4.20.1",
+  "notes": "4.20.1 检查更新改轻量清单：主源只读 version.json（约 150 字节），失败自动换 GitHub API，再失败才下载整包；修国内网络下检查更新报 404 / 超时",
+  "page": "https://github.com/Yike0729/yuketang-helper/releases/latest"
+}

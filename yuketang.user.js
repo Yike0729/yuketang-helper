@@ -3,7 +3,7 @@
 // @name:zh-CN   雨课堂刷课助手
 // @name:en      Yuketang Course Helper
 // @namespace    https://github.com/Yike0729
-// @version      4.20.0
+// @version      4.20.1
 // @description  雨课堂/学堂在线刷课助手 v4：自动播放、倍速解锁、任务点切换、AI 答题、课件翻阅、考试辅助，全新 Aurora Dock 面板
 // @description:zh-CN 雨课堂/学堂在线刷课助手 v4：自动播放、倍速解锁、任务点切换、AI 答题、课件翻阅、考试辅助，全新 Aurora Dock 面板
 // @description:en Yuketang/XuetangX course helper v4: auto-play, playback-rate unlock, task-point switching, AI answering, courseware paging and exam assist, packaged in the Aurora Dock panel.
@@ -44,7 +44,7 @@
 // @require      https://unpkg.com/tesseract.js@v2.1.0/dist/tesseract.min.js
 // ==/UserScript==
 /*!
- * 雨课堂刷课助手 v4.20.0
+ * 雨课堂刷课助手 v4.20.1
  * Copyright (c) 2026 Yike. All rights reserved.
  *
  * 专有软件（proprietary software），非开源。未经著作权人书面许可，
@@ -59,7 +59,7 @@
 
   // ---- 脚本配置，用户可修改 ----
   const Config = {
-    version: '4.20.0',  // 4.20.0 正式版：运行视图待机指引填满空闲区、更新检查改 raw 主源 + Release 兜底、面板与文档一致性整理；4.20.0-beta.4 更新源改用 raw 主源 + Release 兜底（Release 下载链在国内时通时断）；4.20.0-beta.3 修正版权声明表述；4.20.0-beta.1 Aurora Dock：UI/交互重写、日志批处理与筛选、运行概览与统计、设置搜索/校验/导入导出、快捷键与布局记忆；4.0.1 起支持 T/F 判断题；4.0.2 增强懒加载/页面级编辑器识别；4.0.3 修复写入后未确认提交仍切节；4.0.4 识别安全核验并暂停等待人工验证；4.1.0 贝塞尔鼠标轨迹、点击节流、自适应风控降速；4.1.1 讨论区自动发帖；4.1.2 主观题内嵌选择题短答 + 提交确认增强；4.1.3 选择题识别放宽 + 主观题结构诊断；4.1.4 截图像素预算防渲染进程崩溃；4.1.5 讨论区诊断/手动重试/失败不跳过；4.1.6 考试须知约束（仅一次提交、每空一词）；4.1.7 考试须知页识别与进入试卷；4.1.8 日志容量与异常堆栈增强；4.1.9 API 请求/用量明细日志；4.2.0 考试须知跨页记忆（每空一词真正生效）；4.2.1 ASR 重试 + 填空语法/原文用词约束 + 选择题反干扰提示；4.2.2 ASR 失败定位日志；4.2.3 跨域音频三级降级读取（修 Failed to fetch）；4.2.4 长题截图降压与主线程让出（修页面无响应）；4.2.5 已作答判断加稳定窗口（修重复作答）；4.2.6 选项选中态识别不再被隐藏 input 误导；4.2.7 以站点“答案保存成功”标记判定已作答；4.3.0 选择题复核/裁决 + 图片填空照抄词形；4.4.0 内测版：环境自检 + 使用教程 + 首次引导、版本号与日志容量统一常量化、清理死代码；4.4.1 交卷后的结果/阅卷页不再继续作答（此前会重复答题并白烧 API 额度）；4.5.0 分层模型：普通题走当前模型，只有复核分歧裁决、解析失败重试、中文/图片填空才调用强模型，兼顾价格、速度与正确率；4.5.1 强模型示例名改为官方现行 deepseek-v4-pro（deepseek-chat/reasoner 为旧命名）；4.5.2 修请求悬挂：加入与 GM 超时无关的硬性截止，强模型 165s / 普通模型 75s 无响应即放弃本题继续往下，不再整卷卡死；大题填空输出上限放宽；4.6.0 选择题改为按“选项原文”定位后点击，修选项 DOM 顺序与显示字母不一致导致的点错题（AI 答对却被判错）；4.7.0 新增：运行统计与结束报告（API 次数/缓存命中/点错纠正/复核分歧）、结束提示音、未作答日志带完整题干、选项核对失败改为明确告警；4.7.1 课件新标签接管失败自动重试一次（扩展 API 直开），未识别控件的课件改为滚动停留兜底并明确提示；4.7.2 听力音频读取上限 20→45 MiB（长音频此前直接放弃转写），ASR 全失败时明确标注该题建议人工复核；4.8.0 新增节奏档位（快速/标准/稳妥），一键把思考、节流、长休、题间间隔整体缩放到 0.18×，35 题从约 15 分钟压到 4 分钟上下；4.8.1 修“看完一个视频后站点退回未完成清单页就不动了”：识别该页并点回去继续，找不到入口就按课堂号跳回 lms-graph 续跑；4.8.2 修“捕获地址=无”：课件链接在祖先 <a> 上时也能取到直开地址，并输出候选链接诊断；4.8.3 课件打不开时不再整门课停工：记为需人工、跳到下一节继续，结束时集中列出；4.9.0 新增「答案沉淀」：交卷后在阅卷页本地提取错题与正确答案，存成本地错题本可复制，不联网不外发；4.9.1 修“未完成清单页 ↔ 课程根页 来回跳、课程根显示未找到知识图谱”：改用上次小节地址回跳，并加防循环守卫；4.10.0 重做选项点选：只用“当前 DOM 上的目标项是否真被选中”做终检，必要时用原生 input 事件强制选中，并把原文改动限制为「唯一完全相等」才采纳；4.11.0 修“填空字面与正确答案一致却判 0 分”（Z2 Q4、C2 Q21 同型）：填空统一定在清洗+回读，另补课本量词搭配表与中文翻译优先课本原词；4.11.1 把听力/多空填空也纳入强模型，并要求答案代回原句自检；4.12.0 新增「批量预答」（Batch Prompting）：整页渲染的考试里，把后面 2 道短题干选择题合成一次请求预取答案，默认关闭；4.13.0 刷课可按任务类型过滤（只刷视频/图文、不碰作业），课程队列显示每门课上次的未完成明细并默认跳过已全部完成的课；4.13.1 修“日志搜索框被浏览器自动填充成 API 地址导致日志被过滤成空”，并给搜索框加一键清空；4.13.2 修 C3 里 7 道单选“AI 答对却点到别的选项”：选项文字带字母标签导致原文核对永远失败、退回按 DOM 序号推的字母盲点，改为剥字母后精确比对 + 字母可信度判定 + 可信才按字母、否则留空待人工；4.15.0 设置页新增「测试连接」：用最小请求实测地址/Key/模型名（含强模型），直接显示 HTTP 状态与耗时；4.15.1 修两个模型都报 404：API 地址只填域名或 /v1、末尾带斜杠时自动补全为 /chat/completions，404/401/400 改为中文定位提示并回显实际请求地址；4.15.2 修「HTTP 200 但回复为空」：测试连接跳过 Anthropic 的 thinking 块、把 max_tokens 从 8 提到 32 防止推理烧光预算，并在选了 Anthropic 格式连 DeepSeek 时提示改用 OpenAI 格式；4.15.3 日志可读性：未处理异常不再打成 [object Object]（解析 code/msg/嵌套 message），课件项判定“需人工”后不再紧接着打印“已完成”自相矛盾（改报站点已标记完成）；4.15.4 讨论区未开启自动发帖/未配 Key 时不再整晚停在本节，改为记入待办并跳过后续继续推进；4.15.5 不再把“目录处理完但有课件没打开”报成“课程刷完啦”，改为明确列出待人工项并提示到课程页核对进度；4.16.0 新增阅卷记忆：把阅卷页的正确答案按题干相似度（≥0.82）回灌到填空提示词，作为“课本用词参考”，只在本机保存不外发；错题本的多空答案改为整行保留；4.16.1 修英语主观题/阅读配对题整题失败（“Solver.examNotice is not a function”：须知读取提为顶层 readExamNotice，类内方法只做委托），并把阅读配对/判断题输出上限 400→1600、重试 600→2000，避免模型思考烧光上限后 finish_reason=length 被判定截断；4.17.0 新增运行日志上报：进度/当前任务/停滞时长/错误聚类推送到自建 webhook（默认关闭，地址留空则不发任何请求）；状态变化才推 + 5 分钟兜底心跳，error 立即推，失败入本地队列下次启动补推；4.17.1 显式声明 @connect open.feishu.cn（ScriptCat 的权限模型会校验具体域名，仅靠 @connect * 在部分版本会被拦）；4.18.0 上报健壮性：正文统一补「雨课堂」前缀（飞书自定义关键词校验只看字面，漏带会被静默拒收 19024），改按 UTF-8 字节截断到 15KB（原按字符截 18000，中文实际超 20KB 上限报 9499），整点/半点前后 20 秒内不发心跳（避开飞书 11232 批量限流）；4.18.1 上报信息量放开，以“是否影响使用体验”为界，不再用截断控噪音：任务标题 30→200 字、明细 40→200 字、错误正文 200→2000 字（保留完整堆栈与请求参数），离线队列 20→200 条；错误改为指纹聚合（同指纹 60 秒内只详报一条，心跳附带「高频 xxx×N」），取代原来的整句去重；新增出站脱敏，命中 sk-/Bearer/data:image/超长 base64 时打码后再发，避免放开的字数把题干图片或密钥带出去，并修复停滞告警被心跳刷新后失效的死代码；4.19.0 更新通道落地到面板：新增「版本与更新」区，可手动检查更新、看新版说明、一键打开安装页，自动检查每 24 小时一次且可关；更新源可在面板改（默认 GitHub Release，换成自己的镜像不用改代码）；补 @updateURL/@downloadURL 供管理器自动更新，并新增配套订阅脚本走静默更新（订阅模式更新不弹确认）；4.20.0-beta.1 第二版测试版：运行/日志双视图切换、设置未保存提示与搜索空态、弹层焦点管理与 Esc 分层关闭、开关改为 macOS 38×22 规格、青紫渐变收敛为系统蓝单色，版本比较支持预发布号；4.20.0-beta.3 十个核心模块按契约测试完全重写（242 条断言）：修「单项选择题（多选、错选均不得分）」被误判成多选、填空答案双层包装未剥、短语取最长实词在同长度时结果不确定，并统一题号剥离与注释口径
+    version: '4.20.1',  // 4.20.1 检查更新改轻量清单：主源只读 version.json（约 150 字节），失败换 GitHub API，再失败才下载整包，修国内网络下检查更新报 404 / 超时；4.20.0 正式版：运行视图待机指引填满空闲区、更新检查改 raw 主源 + Release 兜底、面板与文档一致性整理；4.20.0-beta.4 更新源改用 raw 主源 + Release 兜底（Release 下载链在国内时通时断）；4.20.0-beta.3 修正版权声明表述；4.20.0-beta.1 Aurora Dock：UI/交互重写、日志批处理与筛选、运行概览与统计、设置搜索/校验/导入导出、快捷键与布局记忆；4.0.1 起支持 T/F 判断题；4.0.2 增强懒加载/页面级编辑器识别；4.0.3 修复写入后未确认提交仍切节；4.0.4 识别安全核验并暂停等待人工验证；4.1.0 贝塞尔鼠标轨迹、点击节流、自适应风控降速；4.1.1 讨论区自动发帖；4.1.2 主观题内嵌选择题短答 + 提交确认增强；4.1.3 选择题识别放宽 + 主观题结构诊断；4.1.4 截图像素预算防渲染进程崩溃；4.1.5 讨论区诊断/手动重试/失败不跳过；4.1.6 考试须知约束（仅一次提交、每空一词）；4.1.7 考试须知页识别与进入试卷；4.1.8 日志容量与异常堆栈增强；4.1.9 API 请求/用量明细日志；4.2.0 考试须知跨页记忆（每空一词真正生效）；4.2.1 ASR 重试 + 填空语法/原文用词约束 + 选择题反干扰提示；4.2.2 ASR 失败定位日志；4.2.3 跨域音频三级降级读取（修 Failed to fetch）；4.2.4 长题截图降压与主线程让出（修页面无响应）；4.2.5 已作答判断加稳定窗口（修重复作答）；4.2.6 选项选中态识别不再被隐藏 input 误导；4.2.7 以站点“答案保存成功”标记判定已作答；4.3.0 选择题复核/裁决 + 图片填空照抄词形；4.4.0 内测版：环境自检 + 使用教程 + 首次引导、版本号与日志容量统一常量化、清理死代码；4.4.1 交卷后的结果/阅卷页不再继续作答（此前会重复答题并白烧 API 额度）；4.5.0 分层模型：普通题走当前模型，只有复核分歧裁决、解析失败重试、中文/图片填空才调用强模型，兼顾价格、速度与正确率；4.5.1 强模型示例名改为官方现行 deepseek-v4-pro（deepseek-chat/reasoner 为旧命名）；4.5.2 修请求悬挂：加入与 GM 超时无关的硬性截止，强模型 165s / 普通模型 75s 无响应即放弃本题继续往下，不再整卷卡死；大题填空输出上限放宽；4.6.0 选择题改为按“选项原文”定位后点击，修选项 DOM 顺序与显示字母不一致导致的点错题（AI 答对却被判错）；4.7.0 新增：运行统计与结束报告（API 次数/缓存命中/点错纠正/复核分歧）、结束提示音、未作答日志带完整题干、选项核对失败改为明确告警；4.7.1 课件新标签接管失败自动重试一次（扩展 API 直开），未识别控件的课件改为滚动停留兜底并明确提示；4.7.2 听力音频读取上限 20→45 MiB（长音频此前直接放弃转写），ASR 全失败时明确标注该题建议人工复核；4.8.0 新增节奏档位（快速/标准/稳妥），一键把思考、节流、长休、题间间隔整体缩放到 0.18×，35 题从约 15 分钟压到 4 分钟上下；4.8.1 修“看完一个视频后站点退回未完成清单页就不动了”：识别该页并点回去继续，找不到入口就按课堂号跳回 lms-graph 续跑；4.8.2 修“捕获地址=无”：课件链接在祖先 <a> 上时也能取到直开地址，并输出候选链接诊断；4.8.3 课件打不开时不再整门课停工：记为需人工、跳到下一节继续，结束时集中列出；4.9.0 新增「答案沉淀」：交卷后在阅卷页本地提取错题与正确答案，存成本地错题本可复制，不联网不外发；4.9.1 修“未完成清单页 ↔ 课程根页 来回跳、课程根显示未找到知识图谱”：改用上次小节地址回跳，并加防循环守卫；4.10.0 重做选项点选：只用“当前 DOM 上的目标项是否真被选中”做终检，必要时用原生 input 事件强制选中，并把原文改动限制为「唯一完全相等」才采纳；4.11.0 修“填空字面与正确答案一致却判 0 分”（Z2 Q4、C2 Q21 同型）：填空统一定在清洗+回读，另补课本量词搭配表与中文翻译优先课本原词；4.11.1 把听力/多空填空也纳入强模型，并要求答案代回原句自检；4.12.0 新增「批量预答」（Batch Prompting）：整页渲染的考试里，把后面 2 道短题干选择题合成一次请求预取答案，默认关闭；4.13.0 刷课可按任务类型过滤（只刷视频/图文、不碰作业），课程队列显示每门课上次的未完成明细并默认跳过已全部完成的课；4.13.1 修“日志搜索框被浏览器自动填充成 API 地址导致日志被过滤成空”，并给搜索框加一键清空；4.13.2 修 C3 里 7 道单选“AI 答对却点到别的选项”：选项文字带字母标签导致原文核对永远失败、退回按 DOM 序号推的字母盲点，改为剥字母后精确比对 + 字母可信度判定 + 可信才按字母、否则留空待人工；4.15.0 设置页新增「测试连接」：用最小请求实测地址/Key/模型名（含强模型），直接显示 HTTP 状态与耗时；4.15.1 修两个模型都报 404：API 地址只填域名或 /v1、末尾带斜杠时自动补全为 /chat/completions，404/401/400 改为中文定位提示并回显实际请求地址；4.15.2 修「HTTP 200 但回复为空」：测试连接跳过 Anthropic 的 thinking 块、把 max_tokens 从 8 提到 32 防止推理烧光预算，并在选了 Anthropic 格式连 DeepSeek 时提示改用 OpenAI 格式；4.15.3 日志可读性：未处理异常不再打成 [object Object]（解析 code/msg/嵌套 message），课件项判定“需人工”后不再紧接着打印“已完成”自相矛盾（改报站点已标记完成）；4.15.4 讨论区未开启自动发帖/未配 Key 时不再整晚停在本节，改为记入待办并跳过后续继续推进；4.15.5 不再把“目录处理完但有课件没打开”报成“课程刷完啦”，改为明确列出待人工项并提示到课程页核对进度；4.16.0 新增阅卷记忆：把阅卷页的正确答案按题干相似度（≥0.82）回灌到填空提示词，作为“课本用词参考”，只在本机保存不外发；错题本的多空答案改为整行保留；4.16.1 修英语主观题/阅读配对题整题失败（“Solver.examNotice is not a function”：须知读取提为顶层 readExamNotice，类内方法只做委托），并把阅读配对/判断题输出上限 400→1600、重试 600→2000，避免模型思考烧光上限后 finish_reason=length 被判定截断；4.17.0 新增运行日志上报：进度/当前任务/停滞时长/错误聚类推送到自建 webhook（默认关闭，地址留空则不发任何请求）；状态变化才推 + 5 分钟兜底心跳，error 立即推，失败入本地队列下次启动补推；4.17.1 显式声明 @connect open.feishu.cn（ScriptCat 的权限模型会校验具体域名，仅靠 @connect * 在部分版本会被拦）；4.18.0 上报健壮性：正文统一补「雨课堂」前缀（飞书自定义关键词校验只看字面，漏带会被静默拒收 19024），改按 UTF-8 字节截断到 15KB（原按字符截 18000，中文实际超 20KB 上限报 9499），整点/半点前后 20 秒内不发心跳（避开飞书 11232 批量限流）；4.18.1 上报信息量放开，以“是否影响使用体验”为界，不再用截断控噪音：任务标题 30→200 字、明细 40→200 字、错误正文 200→2000 字（保留完整堆栈与请求参数），离线队列 20→200 条；错误改为指纹聚合（同指纹 60 秒内只详报一条，心跳附带「高频 xxx×N」），取代原来的整句去重；新增出站脱敏，命中 sk-/Bearer/data:image/超长 base64 时打码后再发，避免放开的字数把题干图片或密钥带出去，并修复停滞告警被心跳刷新后失效的死代码；4.19.0 更新通道落地到面板：新增「版本与更新」区，可手动检查更新、看新版说明、一键打开安装页，自动检查每 24 小时一次且可关；更新源可在面板改（默认 GitHub Release，换成自己的镜像不用改代码）；补 @updateURL/@downloadURL 供管理器自动更新，并新增配套订阅脚本走静默更新（订阅模式更新不弹确认）；4.20.0-beta.1 第二版测试版：运行/日志双视图切换、设置未保存提示与搜索空态、弹层焦点管理与 Esc 分层关闭、开关改为 macOS 38×22 规格、青紫渐变收敛为系统蓝单色，版本比较支持预发布号；4.20.0-beta.3 十个核心模块按契约测试完全重写（242 条断言）：修「单项选择题（多选、错选均不得分）」被误判成多选、填空答案双层包装未剥、短语取最长实词在同长度时结果不确定，并统一题号剥离与注释口径
     release: {            // 更新通道：改仓库就改这里（订阅脚本与面板默认值同源）
       owner: 'Yike0729',
       repo: 'yuketang-helper',
@@ -3121,8 +3121,8 @@
               </div>
               <div class="item">
                 <label class="label" for="update_source">更新源</label>
-                <input type="text" id="update_source" placeholder="留空用内置地址（GitHub raw 直链）" spellcheck="false" autocomplete="off">
-                <div class="hint">填能直接下载脚本的地址即可，脚本读它头部的 @version 比对。换仓库或换镜像都填这里，不用改脚本。</div>
+                <input type="text" id="update_source" placeholder="留空用内置地址（version.json）" spellcheck="false" autocomplete="off">
+                <div class="hint">默认只读仓库里的 version.json（约 150 字节），失败自动换 GitHub API，再失败才下载整包。也可以填自己的镜像，指向脚本地址同样能解析。</div>
               </div>
             </div>
           </section>
@@ -4452,16 +4452,20 @@
     // 真正的替换由管理器按 @downloadURL 完成（订阅模式静默，普通安装需点一次确认）。
     const Updater = (() => {
       const CHECK_GAP_MS = 24 * 3600 * 1000;   // 自动检查间隔
-      const TIMEOUT_MS = 15000;
+      const TIMEOUT_LIGHT = 10000;   // 版本清单 / GitHub API：几百字节到几 KB
+      const TIMEOUT_HEAVY = 20000;   // 整包兜底：约 700 KB，国内链路慢，单独放宽
       let busy = false;
       let timer = 0;
 
       const conf = () => {
         try { return Store.getUpdateConf(); } catch (_) { return { auto: true, source: '', latest: '', checkedAt: 0, notes: '' }; }
       };
-      // 主源用 raw：无 302 跳转、国内可达性好；备源用 Release，主源取不到时兜底
-      const defaultSource = () => `https://raw.githubusercontent.com/${Config.release.owner}/${Config.release.repo}/main/${Config.release.asset}`;
-      const spareSource = () => `https://github.com/${Config.release.owner}/${Config.release.repo}/releases/latest/download/${Config.release.asset}`;
+      // 检查更新不等同于下载脚本：主源读仓库里的 version.json（约 150 字节），
+      // 备源读 GitHub API 的 release 元数据（几 KB），最后才回退整包。
+      // 早期直接拉 738KB 脚本做检查，国内链路要 5~20 秒，很容易撞超时。
+      const defaultSource = () => `https://raw.githubusercontent.com/${Config.release.owner}/${Config.release.repo}/main/version.json`;
+      const spareSource = () => `https://api.github.com/repos/${Config.release.owner}/${Config.release.repo}/releases/latest`;
+      const assetSource = () => `https://github.com/${Config.release.owner}/${Config.release.repo}/releases/latest/download/${Config.release.asset}`;
       const sourceOf = () => conf().source || defaultSource();
       const pageOf = () => `https://github.com/${Config.release.owner}/${Config.release.repo}/releases/latest`;
 
@@ -4512,6 +4516,21 @@
         return (hit || '').replace(/^\/\/\s*/, '').trim().slice(0, 240);
       };
 
+      // 主源是 version.json、备源是 API 的 JSON；用户把更新源改成脚本地址时，
+      // 仍按头部 @version 解析，保持向后兼容
+      const parseReply = text => {
+        const raw = String(text || '');
+        try {
+          const o = JSON.parse(raw.trim());
+          if (o && typeof o === 'object') {
+            const v = String(o.version || o.tag_name || '').trim().replace(/^v/i, '');
+            if (v) return { version: v, notes: String(o.notes || o.body || '').replace(/\s+/g, ' ').trim().slice(0, 240) };
+          }
+        } catch (_) { /* 不是 JSON，按脚本头部解析 */ }
+        const v = versionIn(raw);
+        return v ? { version: v, notes: notesIn(raw, v) } : null;
+      };
+
       const check = () => new Promise(resolve => {
         if (busy) { resolve({ ok: false, reason: '正在检查中' }); return; }
         busy = true;
@@ -4523,36 +4542,42 @@
           resolve(result);
         };
         const first = sourceOf();
-        const spare = spareSource();
-        const urls = first === spare ? [first] : [first, spare];
+        const urls = [first];
+        for (const u of [spareSource(), assetSource()]) if (u !== first && !urls.includes(u)) urls.push(u);
+        const TAGS = ['主源', '备源', '整包'];
         let idx = 0;
-        let lastFail = '';
         let guard = 0;
+        const fails = [];
         const bust = u => u + (u.includes('?') ? '&' : '?') + 't=' + Date.now();  // 绕过 CDN 缓存
-        const arm = () => { clearTimeout(guard); guard = setTimeout(() => finish({ ok: false, reason: lastFail || '超时' }), TIMEOUT_MS + 3000); };
+        const limitOf = i => (i >= 2 ? TIMEOUT_HEAVY : TIMEOUT_LIGHT);
+        const arm = () => {
+          clearTimeout(guard);
+          guard = setTimeout(() => finish({ ok: false, reason: fails.join('；') || '超时' }), limitOf(idx) + 4000);
+        };
+        const note = msg => { fails.push(`${TAGS[idx] || ('源' + (idx + 1))} ${msg}`); };
         const attempt = () => {
-          if (idx >= urls.length) { finish({ ok: false, reason: lastFail || '取不到版本信息' }); return; }
+          if (idx >= urls.length) { finish({ ok: false, reason: fails.join('；') || '取不到版本信息' }); return; }
           arm();
           try {
             GM_xmlhttpRequest({
               method: 'GET',
               url: bust(urls[idx]),
-              timeout: TIMEOUT_MS,
+              timeout: limitOf(idx),
               onload: res => {
                 clearTimeout(guard);
-                if (!res || res.status !== 200) { lastFail = 'HTTP ' + (res ? res.status : '?'); idx++; attempt(); return; }
-                const text = res.responseText || '';
-                const latest = versionIn(text);
-                if (!latest) { lastFail = '远端没有 @version'; idx++; attempt(); return; }
-                const notes = notesIn(text, latest);
+                if (!res || res.status !== 200) { note('HTTP ' + (res ? res.status : '?')); idx++; attempt(); return; }
+                const got = parseReply(res.responseText);
+                if (!got) { note('没有版本信息'); idx++; attempt(); return; }
+                const latest = got.version;
+                const notes = got.notes || '';
                 try { Store.setUpdateConf({ latest, checkedAt: Date.now(), notes }); } catch (_) { /* ignore */ }
                 finish({ ok: true, latest, newer: cmpVer(latest, Config.version) > 0, notes });
               },
-              onerror: () => { clearTimeout(guard); lastFail = '网络不可达'; idx++; attempt(); },
-              ontimeout: () => { clearTimeout(guard); lastFail = '超时'; idx++; attempt(); }
+              onerror: () => { clearTimeout(guard); note('网络不可达'); idx++; attempt(); },
+              ontimeout: () => { clearTimeout(guard); note('超时'); idx++; attempt(); }
             });
           } catch (_) {
-            clearTimeout(guard); lastFail = '请求发起失败'; idx++; attempt();
+            clearTimeout(guard); note('请求发起失败'); idx++; attempt();
           }
         };
         attempt();
@@ -4561,9 +4586,9 @@
       // 打开安装页：管理器接管安装，配置按 namespace+name 保留
       const openDownload = () => {
         try {
-          if (typeof GM_openInTab === 'function') { GM_openInTab(sourceOf(), { active: true }); return true; }
+          if (typeof GM_openInTab === 'function') { GM_openInTab(assetSource(), { active: true }); return true; }
         } catch (_) { /* ignore */ }
-        try { window.open(sourceOf(), '_blank', 'noopener'); return true; } catch (_) { /* ignore */ }
+        try { window.open(assetSource(), '_blank', 'noopener'); return true; } catch (_) { /* ignore */ }
         return false;
       };
 
@@ -4580,7 +4605,7 @@
       };
       const stop = () => { if (timer) { clearInterval(timer); timer = 0; } };
 
-      return { check, cmpVer, sourceOf, defaultSource, spareSource, pageOf, openDownload, start, stop, conf };
+      return { check, cmpVer, sourceOf, defaultSource, spareSource, assetSource, pageOf, openDownload, start, stop, conf };
     })();
 
     LogCenter.load();
@@ -5413,7 +5438,7 @@
           if (!ui.updateStatus) return;
           ui.updateStatus.textContent = ok
             ? '已打开安装页：点「安装」即可，原有配置会保留'
-            : '打开安装页失败，手动访问 ' + Updater.sourceOf();
+            : '打开安装页失败，手动访问 ' + Updater.assetSource();
         });
       }
 

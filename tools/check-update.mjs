@@ -1,4 +1,4 @@
-// 更新检查模块回归：版本比较、远端头部解析、变更说明提取、请求成败分支
+// 更新检查模块回归：版本比较、三级更新源、JSON/脚本双解析、失败累加
 import { readFileSync } from 'node:fs';
 
 const src = readFileSync(new URL('../yuketang.user.js', import.meta.url), 'utf8');
@@ -13,19 +13,29 @@ const owner = (src.match(/owner: '([^']*)'/) || [])[1];
 const repo = (src.match(/repo: '([^']*)'/) || [])[1];
 const asset = (src.match(/asset: '([^']*)'/) || [])[1];
 
-const build = (confInit = {}) => {
+// replies：按请求顺序取用的应答函数；不给则请求挂起（并发用例需要）
+const build = (confInit = {}, replies = []) => {
   const store = {
     state: Object.assign({ auto: true, source: '', latest: '', checkedAt: 0, notes: '' }, confInit),
     getUpdateConf() { return Object.assign({}, this.state); },
     setUpdateConf(c) { Object.assign(this.state, c); }
   };
-  let last = null;
-  const GM_xmlhttpRequest = opts => { last = opts; };
+  const calls = [];
+  const GM_xmlhttpRequest = opts => {
+    calls.push(opts);
+    const r = replies.shift();
+    if (r) Promise.resolve().then(() => r(opts));
+  };
   const Config = { version, release: { owner, repo, asset } };
   const fn = new Function('Config', 'Store', 'GM_xmlhttpRequest',
     updaterSrc + '\nreturn Updater;');
   const Updater = fn(Config, store, GM_xmlhttpRequest);
-  return { Updater, store, req: () => last };
+  return {
+    Updater, store, calls,
+    first: () => calls[0],
+    last: () => calls[calls.length - 1],
+    count: () => calls.length
+  };
 };
 
 let pass = 0;
@@ -43,79 +53,104 @@ check('同级返回 0', Updater.cmpVer('4.18.1', '4.18.1') === 0);
 check('4.10.0 高于 4.9.9（按数字段而非字典序）', Updater.cmpVer('4.10.0', '4.9.9') === 1);
 check('带 v 前缀也能比', Updater.cmpVer('v4.19.0', '4.18.1') === 1);
 
-// ---- 默认更新源 ----
-const expect = `https://raw.githubusercontent.com/${owner}/${repo}/main/${asset}`;
-const expectSpare = `https://github.com/${owner}/${repo}/releases/latest/download/${asset}`;
-check('默认源指向 raw 直链', Updater.defaultSource() === expect, Updater.defaultSource());
-check('备用源指向 Release 附件', Updater.spareSource() === expectSpare, Updater.spareSource());
-check('未配置时 sourceOf 用默认源', Updater.sourceOf() === expect);
+// ---- 三级更新源 ----
+const expectMain = `https://raw.githubusercontent.com/${owner}/${repo}/main/version.json`;
+const expectSpare = `https://api.github.com/repos/${owner}/${repo}/releases/latest`;
+const expectAsset = `https://github.com/${owner}/${repo}/releases/latest/download/${asset}`;
+check('主源是 version.json（轻量清单）', Updater.defaultSource() === expectMain, Updater.defaultSource());
+check('备源是 GitHub API', Updater.spareSource() === expectSpare, Updater.spareSource());
+check('整包地址指向 Release 附件', Updater.assetSource() === expectAsset, Updater.assetSource());
+check('未配置时 sourceOf 用主源', Updater.sourceOf() === expectMain);
 
-// ---- 自定义源 ----
-const custom = build({ source: 'https://mirror.example.com/ykt.user.js' });
-check('正式版高于同号测试版', custom.Updater.cmpVer('4.20.0', '4.20.0-beta.1') === 1);
-check('同号测试版低于正式版', custom.Updater.cmpVer('4.20.0-beta.1', '4.20.0') === -1);
-check('测试版仍高于前一版正式版', custom.Updater.cmpVer('4.20.0-beta.1', '4.19.0') === 1);
-check('自定义更新源生效', custom.Updater.sourceOf() === 'https://mirror.example.com/ykt.user.js');
-
-// ---- 检查成功且远端更新 ----
-const a = build();
+// ---- 请求参数 ----
+const a = build({}, [o => o.onload({ status: 200, responseText: '{"version":"4.21.0","notes":"4.21.0 清单直读"}' })]);
 const p = a.Updater.check();
-const req = a.req();
+await Promise.resolve();
+const req = a.first();
 check('请求带时间戳绕缓存', /\?t=\d+$/.test(req.url), req.url);
-check('是 GET 且带超时', req.method === 'GET' && req.timeout === 15000);
+check('是 GET', req.method === 'GET');
+check('轻量源超时 10 秒', req.timeout === 10000, String(req.timeout));
 
-const remoteText = `// ==UserScript==
-// @name         雨课堂刷课助手
-// @version      4.21.0
-// ==/UserScript==
-  const Config = {
-    version: '4.21.0',  // 4.18.1 旧说明；4.19.0 更新通道落地到面板：可手动检查与一键安装；4.21.0 修小问题`;
-req.onload({ status: 200, responseText: remoteText });
 const r = await p;
-check('成功识别远端版本', r.ok && r.latest === '4.21.0', JSON.stringify(r));
+check('JSON 清单识别版本', r.ok && r.latest === '4.21.0', JSON.stringify(r));
 check('判定为有新版本', r.newer === true);
-check('变更说明取到 4.21.0 那段', r.notes.startsWith('4.21.0 '), r.notes);
+check('JSON 里的说明直接采用', r.notes === '4.21.0 清单直读', r.notes);
 check('检查结果写回存储', a.store.state.latest === '4.21.0' && a.store.state.checkedAt > 0);
 
-// ---- 远端同版本 ----
-const b = build();
-const p2 = b.Updater.check();
-b.req().onload({ status: 200, responseText: remoteText.replace('4.21.0', version).replace('4.21.0', version) });
-const r2 = await p2;
-check('同版本判定为已最新', r2.ok && r2.newer === false, JSON.stringify(r2));
+// ---- GitHub API 形态 ----
+const b = build({}, [o => o.onload({ status: 200, responseText: '{"tag_name":"v4.22.0","body":"4.22.0 API 说明"}' })]);
+const r2 = await b.Updater.check();
+check('API 的 tag_name 可用并剥掉 v', r2.ok && r2.latest === '4.22.0', JSON.stringify(r2));
+check('API 的 body 作为说明', r2.notes === '4.22.0 API 说明', r2.notes);
 
-// ---- 失败分支 ----
-const c = build();
-const p3 = c.Updater.check();
-c.req().onload({ status: 404, responseText: 'Not Found' });
-const r3 = await p3;
-check('404 报 HTTP 404', r3.ok === false && /404/.test(r3.reason), r3.reason);
+// ---- 脚本头部兼容（自定义源指向 .user.js）----
+const scriptText = `// ==UserScript==
+// @name         雨课堂刷课助手
+// @version      4.20.5
+// ==/UserScript==
+  const Config = {
+    version: '4.20.5',  // 4.18.1 旧说明；4.20.5 自定义源仍按头部解析`;
+const c = build({ source: 'https://mirror.example.com/ykt.user.js' }, [o => o.onload({ status: 200, responseText: scriptText })]);
+check('自定义更新源生效', c.Updater.sourceOf() === 'https://mirror.example.com/ykt.user.js');
+const r3 = await c.Updater.check();
+check('非 JSON 回退到 @version 解析', r3.ok && r3.latest === '4.20.5', JSON.stringify(r3));
+check('回退时仍能取到变更说明', /4\.20\.5/.test(r3.notes), r3.notes);
 
-const d = build();
-const p4 = d.Updater.check();
-d.req().onerror();
-const r4 = await p4;
-check('网络错误有中文原因', r4.ok === false && r4.reason === '网络不可达', r4.reason);
+// ---- 同版本 ----
+const d = build({}, [o => o.onload({ status: 200, responseText: `{"version":"${version}"}` })]);
+const r4 = await d.Updater.check();
+check('同版本判定为已最新', r4.ok && r4.newer === false, JSON.stringify(r4));
 
+// ---- 预发布比较 ----
 const e = build();
-const p5 = e.Updater.check();
-e.req().ontimeout();
-const r5 = await p5;
-check('超时分支可达', r5.ok === false && r5.reason === '超时', r5.reason);
+check('正式版高于同号测试版', e.Updater.cmpVer('4.20.0', '4.20.0-beta.1') === 1);
+check('同号测试版低于正式版', e.Updater.cmpVer('4.20.0-beta.1', '4.20.0') === -1);
 
-const f = build();
-const p6 = f.Updater.check();
-f.req().onload({ status: 200, responseText: '// @name x' });
-const r6 = await p6;
-check('远端缺 @version 不算成功', r6.ok === false && /@version/.test(r6.reason), r6.reason);
+// ---- 失败链路：三级全挂 ----
+const f = build({}, [
+  o => o.onload({ status: 404, responseText: 'Not Found' }),
+  o => o.onload({ status: 404, responseText: 'Not Found' }),
+  o => o.onload({ status: 503, responseText: '' })
+]);
+const r5 = await f.Updater.check();
+check('三级都试过', f.count() === 3, String(f.count()));
+check('失败原因按源累加', /主源 HTTP 404/.test(r5.reason) && /备源 HTTP 404/.test(r5.reason), r5.reason);
+check('最后一级错误也记下', /整包 HTTP 503/.test(r5.reason), r5.reason);
+
+// ---- 主源挂了、备源顶上 ----
+const g = build({}, [
+  o => o.onload({ status: 404, responseText: '' }),
+  o => o.onload({ status: 200, responseText: '{"version":"4.23.0"}' })
+]);
+const r6 = await g.Updater.check();
+check('主源失败后自动回退备源', r6.ok && r6.latest === '4.23.0', JSON.stringify(r6));
+check('回退时确实请求了 API', /api\.github\.com/.test(g.last().url), g.last().url);
+check('主源失败时只用了两级', g.count() === 2, String(g.count()));
+
+// ---- 网络错误 / 超时 / 无版本信息 ----
+const h = build({}, [o => o.onerror(), o => o.onerror(), o => o.onerror()]);
+const r7 = await h.Updater.check();
+check('网络错误有中文原因', /网络不可达/.test(r7.reason), r7.reason);
+
+const i = build({}, [o => o.ontimeout(), o => o.ontimeout(), o => o.ontimeout()]);
+const r8 = await i.Updater.check();
+check('超时分支可达', /超时/.test(r8.reason), r8.reason);
+
+const j = build({}, [
+  o => o.onload({ status: 200, responseText: '{"hello":1}' }),
+  o => o.onload({ status: 200, responseText: '{"hello":1}' }),
+  o => o.onload({ status: 200, responseText: '// @name x' })
+]);
+const r9 = await j.Updater.check();
+check('没有版本信息不算成功', r9.ok === false && /没有版本信息/.test(r9.reason), r9.reason);
 
 // ---- 并发保护 ----
-const g = build();
-const pg = g.Updater.check();
-const r7 = await g.Updater.check();
-g.req().onload({ status: 200, responseText: '// @version 9.9.9' });
-await pg;
-check('检查中重复点击被挡', r7.ok === false && /正在检查/.test(r7.reason), r7.reason);
+const k = build();
+const pk = k.Updater.check();
+const r10 = await k.Updater.check();
+k.first().onload({ status: 200, responseText: '{"version":"9.9.9"}' });
+await pk;
+check('检查中重复点击被挡', r10.ok === false && /正在检查/.test(r10.reason), r10.reason);
 
 console.log('\n' + pass + '/' + (pass + fail) + ' 通过');
 process.exit(fail ? 1 : 0);

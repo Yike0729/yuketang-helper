@@ -41,7 +41,9 @@ https://raw.githubusercontent.com/Yike0729/yuketang-helper/main/yuketang.user.js
 
 ## 更新
 
-脚本内置更新检查，面板「版本与更新」区可以手动检查、查看新版说明、一键跳转安装页。自动检查每 24 小时一次，可关闭。更新源可在面板内改成自己的镜像，不必改代码。
+脚本内置更新检查，面板「版本与更新」区可以手动检查、查看新版说明、一键跳转安装页。自动检查每 24 小时一次，可关闭。
+
+检查本身很轻：先读仓库里的 [`version.json`](https://raw.githubusercontent.com/Yike0729/yuketang-helper/main/version.json)（约 150 字节），取不到再走 GitHub API，两级都失败才下载整包脚本。所以国内网络下也是秒回，不再卡在下载上。更新源可在面板内改成自己的镜像，不必改代码；填脚本地址也能识别。
 
 同时声明了 `@updateURL` / `@downloadURL`，所以不装订阅也会收到管理器侧的更新提示。
 
@@ -56,6 +58,7 @@ https://raw.githubusercontent.com/Yike0729/yuketang-helper/main/yuketang.user.js
 ```
 yuketang.user.js      主脚本（单文件，含面板与全部逻辑）
 yuketang.sub.js       订阅脚本，用于静默更新
+version.json          版本清单，检查更新时只读它（发版需同步）
 LICENSE               专有版权声明
 tools/                回归测试，纯 Node，无需构建
 preview/              面板渲染截图
@@ -70,6 +73,7 @@ preview/              面板渲染截图
 node tools/check-pure-modules.mjs
 node tools/check-sub.mjs
 node tools/check-update.mjs
+node tools/check-version-json.mjs
 
 # 涉及 DOM 的用例需要 jsdom
 npm i jsdom

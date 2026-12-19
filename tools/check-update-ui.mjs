@@ -76,20 +76,29 @@ await sleep(30);
 check('打开了下载地址', opened.length === 1 && /yuketang\.user\.js$/.test(opened[0]), JSON.stringify(opened));
 check('提示会保留配置', /配置会保留/.test(q('#update_status')?.textContent || ''), q('#update_status')?.textContent);
 
-// ---- 检查失败 ----
+// ---- 检查失败：三级依次回退 ----
 pendingReq = null;
 q('#btn-check-update').click();
 const req1 = pendingReq;
+check('首个请求是轻量清单', !!req1 && /version\.json/.test(req1.url), req1 && req1.url);
 req1.onload({ status: 404, responseText: '' });
 await sleep(30);
 const req2 = pendingReq;
-check('主源失败后自动回退备用源',
-  !!req2 && req2 !== req1 && /releases\/latest\/download\/yuketang\.user\.js/.test(req2.url),
+check('主源失败后回退到 GitHub API',
+  !!req2 && req2 !== req1 && /api\.github\.com\/repos\/.+\/releases\/latest/.test(req2.url),
   req2 && req2.url);
 if (req2) req2.onload({ status: 404, responseText: '' });
+await sleep(30);
+const req3 = pendingReq;
+check('备源也失败才回退整包',
+  !!req3 && req3 !== req2 && /releases\/latest\/download\/yuketang\.user\.js/.test(req3.url),
+  req3 && req3.url);
+check('整包兜底超时放宽到 20 秒', req3 && req3.timeout === 20000, req3 && String(req3.timeout));
+if (req3) req3.onload({ status: 404, responseText: '' });
 await sleep(60);
 const text2 = q('#update_status')?.textContent || '';
 check('404 显示检查失败', /检查失败/.test(text2) && /404/.test(text2), text2);
+check('失败时列出多源原因', /主源/.test(text2) && /整包/.test(text2), text2);
 check('失败时隐藏「立即更新」', q('#btn-do-update')?.hidden === true);
 
 // ---- 改更新源 ----
