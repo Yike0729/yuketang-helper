@@ -60,7 +60,11 @@ ok('预演模式不进正常作答循环', /if \(exerciseMode === 'preview'\) re
 ok('回填模式先读清单', /planList = Preflight\.read\(window\.sessionStorage\)/.test(once));
 ok('没有清单时说明会现场作答', /没有可用的预演清单/.test(once));
 ok('每题按题干认领清单条目', /Preflight\.find\(planList, fingerprint\)/.test(once));
-ok('题干对不上时明确说这题重算', /题干和预演时不一致/.test(once));
+ok('题干对不上时明确说这题重算', /Preflight\.why\('missing'\)/.test(once) && /这一题现场重算/.test(once));
+ok('选项数对不上也拒绝回填', /Preflight\.check\(planned, \{ fingerprint, optionCount: liveOptions \}\)/.test(once));
+ok('不吃回填的题计入「改现场重算」', /RunStats\.recomputed\+\+/.test(once));
+ok('吃掉回填的题计入「回填」', /RunStats\.backfilled\+\+/.test(once));
+ok('回填开场报出清单年龄与剩余有效期', /还能用 \$\{left\} 分钟/.test(once));
 ok('认领到的条目传进单题函数', /plan: planned/.test(once));
 
 // ---------- 预演执行器 ----------

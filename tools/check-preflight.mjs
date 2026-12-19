@@ -87,11 +87,30 @@ ok('写入被浏览器拒绝时不抛错', P.write(brokenStore, list) === false)
 ok('读取被拒绝时给空清单', P.read(brokenStore).length === 0);
 
 // ---------- 日志/清单文案 ----------
-ok('选择题描出答案字母', /（选择）：A/.test(P.describe({ kind: 'choice', no: '第 3 题', answer: 'A' })), P.describe({ kind: 'choice', no: '第 3 题', answer: 'A' }));
+ok('选择题描出答案字母', /（选择[^）]*）：A/.test(P.describe({ kind: 'choice', no: '3', answer: 'A' })), P.describe({ kind: 'choice', no: '3', answer: 'A' }));
+ok('选择题带上选项个数', P.describe({ kind: 'choice', no: '3', answer: 'A', optionCount: 4 }).includes('4 选 1'));
 ok('填空题把各空串起来', P.describe({ kind: 'fill', no: '第 4 题', answer: ['revitalization', 'cherish'] }).includes('revitalization / cherish'));
 ok('主观题标出字数', /主观 \d+ 字/.test(P.describe({ kind: 'subjective', no: '第 9 题', answer: '因为先设计 Schema' })));
 ok('摘要按题型分类计数', P.summary([...list, P.make({ fingerprint: 'x', kind: 'fill', answer: ['a'] })]) === '3 题（选择 1、填空 1、主观 1）', P.summary([...list, P.make({ fingerprint: 'x', kind: 'fill', answer: ['a'] })]));
 ok('空清单摘要也不炸', P.summary([]) === '0 题（选择 0、填空 0、主观 0）');
+
+// ---------- 回填前的核对 ----------
+const fpNow = '请简述在创建学生成绩管理数据库时，为什么要先设计好 Schema';
+const made = P.make({ fingerprint: fpNow, kind: 'choice', answer: 'A', optionCount: 4 });
+ok('题干与选项都没变 → 可以回填', P.check(made, { fingerprint: fpNow, optionCount: 4 }) === 'match');
+ok('题干变了 → 不能照填', P.check(made, { fingerprint: '另一道题', optionCount: 4 }) === 'fingerprint-changed');
+ok('选项从 4 个变 5 个 → 不能照填', P.check(made, { fingerprint: fpNow, optionCount: 5 }) === 'options-changed');
+ok('没记录选项数时只看题干', P.check(P.make({ fingerprint: fpNow, answer: 'A' }), { fingerprint: fpNow, optionCount: 5 }) === 'match');
+ok('当前页面读不到选项数时也只看题干', P.check(made, { fingerprint: fpNow, optionCount: 0 }) === 'match');
+ok('清单里没这题 → missing', P.check(null, { fingerprint: fpNow }) === 'missing');
+ok('每种拒绝都有说人话的原因', ['options-changed', 'fingerprint-changed', 'missing'].every(code => P.why(code).length > 4));
+ok('可以回填时不再多话', P.why('match') === '');
+
+// ---------- 清单年龄 ----------
+const now2 = Date.now();
+ok('刚算的清单年龄接近 0', P.age([{ at: now2 }]) < 1000);
+ok('10 分钟前算的清单按时算', Math.round(P.age([{ at: now2 - 10 * 60 * 1000 }]) / 60000) === 10);
+ok('空清单年龄是 0', P.age([]) === 0);
 
 console.log(`\n${fail ? '❌' : '✅'} check-preflight：${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);

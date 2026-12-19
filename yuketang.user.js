@@ -2723,6 +2723,10 @@
     }
     .item:hover { border-color: var(--line-strong); }
     .item > .label { display: block; margin-bottom: 5px; color: var(--soft); font-size: 11.5px; font-weight: 650; }
+    /* 标题右侧挂一个小动作（如「清空」），省一行高度，长设置页里少滚一次 */
+    .item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+    .item-head > .label { display: block; color: var(--soft); font-size: 11.5px; font-weight: 650; }
+    .item-head > .mini-btn { flex: 0 0 auto; }
     .item input[type="text"], .item input[type="password"], .item input[type="number"], .item select {
       width: 100%; height: 31px; padding: 0 9px; border-radius: 8px;
       border: 1px solid transparent; background: var(--fill); color: var(--text);
@@ -3403,7 +3407,14 @@
                 <label class="check"><input type="radio" name="ex_mode" id="ex_mode_answer" value="answer">直接作答</label>
                 <label class="check"><input type="radio" name="ex_mode" id="ex_mode_preview" value="preview">先预演：只算答案，不填写不提交</label>
                 <label class="check"><input type="radio" name="ex_mode" id="ex_mode_backfill" value="backfill">用上次预演回填</label>
-                <div class="hint">「先预演」会逐题算一遍答案，把每题的答案写进日志和清单，但不点选项、不写入、不提交，也不占作答配额；算完切到「用上次预演回填」再点开始，脚本按题干逐题核对后填进去（30 分钟内有效，题干改过的那题会现场重算）。预演同样消耗模型额度，一笔钱还是两笔，取决于你预演后是否真的回填。</div>
+                <div class="hint">「先预演」会逐题算一遍答案，把每题的答案写进日志和清单，但不点选项、不写入、不提交，也不占作答配额；算完切到「用上次预演回填」再点开始，脚本按题干逐题核对后填进去（30 分钟内有效，题干或选项改过的那题会现场重算）。预演同样消耗模型额度，一笔钱还是两笔，取决于你预演后是否真的回填。</div>
+              </div>
+              <div class="item">
+                <div class="item-head">
+                  <span class="label">手上的预演清单</span>
+                  <button type="button" class="mini-btn" id="btn-clear-preflight">清空</button>
+                </div>
+                <div class="hint" id="preflight_status">还没有预演记录：跑到作业页点开始就会按当前作答方式处理</div>
               </div>
             </div>
           </section>
@@ -3806,6 +3817,8 @@
       cwScrollSeconds: q('#cw_scroll_seconds'),
       examAutoSubmit: q('#exam_auto_submit'),
       exModeAnswer: q('#ex_mode_answer'),
+      preflightStatus: q('#preflight_status'),
+      btnClearPreflight: q('#btn-clear-preflight'),
       exModePreview: q('#ex_mode_preview'),
       exModeBackfill: q('#ex_mode_backfill'),
       examFillSubjective: q('#exam_fill_subjective'),
@@ -5226,6 +5239,21 @@
         [ui.exModeAnswer, ui.exModePreview, ui.exModeBackfill].forEach(el => { if (el) el.checked = el === pick; });
       };
       const readExamMode = () => (ui.exModePreview?.checked ? 'preview' : ui.exModeBackfill?.checked ? 'backfill' : 'answer');
+      // 手上的预演清单：只显示规模和年龄，不在这里展开答案（答案全文在日志里，过长不适合塞进设置页）
+      const syncPreflightStatus = () => {
+        if (!ui.preflightStatus) return;
+        let items = [];
+        try { items = Preflight.read(window.sessionStorage); } catch (_) { items = []; }
+        if (!items.length) {
+          ui.preflightStatus.textContent = '还没有预演记录：跑到作业页点开始就会按当前作答方式处理';
+        } else {
+          const ageMin = Math.round(Preflight.age(items) / 60000);
+          const when = ageMin < 1 ? '刚刚' : `${ageMin} 分钟前`;
+          const left = Math.max(0, Math.round((Preflight.TTL - Preflight.age(items)) / 60000));
+          ui.preflightStatus.textContent = `${when}算的 ${Preflight.summary(items)}，还能用 ${left} 分钟 · 答案全文在日志里`;
+        }
+        if (ui.btnClearPreflight) ui.btnClearPreflight.disabled = !items.length;
+      };
       const loadExam = () => {
         const saved = Store.getExamConf();
         ui.examAutoSubmit.checked = saved.autoSubmit;
@@ -5235,6 +5263,7 @@
         if (ui.examBatch) ui.examBatch.checked = saved.batchPrefetch === true;
         if (ui.examStrongModel) ui.examStrongModel.value = saved.strongModel || '';
         applyExamMode(saved.exerciseMode);
+        syncPreflightStatus();
       };
       const loadStealth = () => {
         const saved = Store.getStealthConf();
@@ -6313,6 +6342,21 @@
       ui.stealthDailyQuota.value = '220';
       toast('已填入保守参数，点「保存」后生效', 'ok');
     };
+    // 清空预演清单：换了一份作业、或上一份答案你不想用了，直接清掉，避免回填时撞上旧题
+    if (ui.btnClearPreflight) {
+      ui.btnClearPreflight.onclick = () => {
+        let had = 0;
+        try { had = Preflight.read(window.sessionStorage).length; } catch (_) { had = 0; }
+        Preflight.write(window.sessionStorage, []);
+        if (ui.preflightStatus) {
+          ui.preflightStatus.textContent = had
+            ? `已清空 ${had} 题的预演清单；想再预演就在作业页重新点「开始刷课」`
+            : '还没有预演记录：跑到作业页点开始就会按当前作答方式处理';
+        }
+        ui.btnClearPreflight.disabled = true;
+        toast(had ? `已清空 ${had} 题的预演清单` : '本来就没有预演清单', 'ok');
+      };
+    }
     ui.exportConf.onclick = () => Settings.exportConf();
     ui.importConf.onclick = () => ui.confFile.click();
     ui.confFile.addEventListener('change', () => Settings.importConf(ui.confFile.files?.[0]));
@@ -8654,9 +8698,40 @@
       }
       return (hash >>> 0).toString(16).padStart(8, '0');
     },
-    make({ fingerprint = '', index = 0, no = '', kind = 'choice', answer = null } = {}) {
+    make({ fingerprint = '', index = 0, no = '', kind = 'choice', answer = null, optionCount = 0 } = {}) {
       const sample = String(fingerprint || '').slice(0, 24);
-      return { fp: Preflight.hash(fingerprint), index: Number(index) || 0, no: String(no || ''), kind, answer, at: Date.now(), sample };
+      // 记下题干指纹之外的两个特征：选项个数（选择题）和第几题。
+      // 选项从 4 个变成 5 个、或顺序被改过时，原来的字母答案就不能照填了。
+      return {
+        fp: Preflight.hash(fingerprint),
+        index: Number(index) || 0,
+        no: String(no || ''),
+        kind,
+        answer,
+        optionCount: Number(optionCount) || 0,
+        at: Date.now(),
+        sample
+      };
+    },
+    // 回填前的核对：题干变了、选项数变了，都不该照旧填。
+    check(entry, { fingerprint = '', optionCount = 0 } = {}) {
+      if (!entry) return 'missing';
+      if (entry.fp !== Preflight.hash(fingerprint)) return 'fingerprint-changed';
+      const planned = Number(entry.optionCount) || 0;
+      if (planned && Number(optionCount) && planned !== Number(optionCount)) return 'options-changed';
+      return 'match';
+    },
+    why(code) {
+      if (code === 'options-changed') return '选项个数和预演时不一样（页面改过题），照旧填会点错项';
+      if (code === 'fingerprint-changed') return '题干和预演时不一致';
+      if (code === 'missing') return '预演清单里没有这一题';
+      return '';
+    },
+    age(items) {
+      const list = Array.isArray(items) ? items : [];
+      if (!list.length) return 0;
+      const newest = Math.max(...list.map(item => Number(item?.at) || 0));
+      return newest ? Math.max(0, Date.now() - newest) : 0;
     },
     find(list, fingerprint) {
       const fp = Preflight.hash(fingerprint);
@@ -8695,7 +8770,10 @@
         const values = Array.isArray(item.answer) ? item.answer : [];
         return `${no}（填空 ${values.length} 空）：${values.join(' / ').slice(0, 120)}`;
       }
-      if (item.kind === 'choice') return `${no}（选择）：${String(item.answer || '').slice(0, 60)}`;
+      if (item.kind === 'choice') {
+        const tag = item.optionCount ? `选择 ${item.optionCount} 选 1` : '选择';
+        return `${no}（${tag}）：${String(item.answer || '').slice(0, 60)}`;
+      }
       return `${no}（主观 ${String(item.answer || '').length} 字）：${String(item.answer || '').replace(/\s+/g, ' ').slice(0, 80)}`;
     },
     summary(items) {
@@ -12069,9 +12147,13 @@ ${ocrText}
       let planList = [];
       if (exerciseMode === 'backfill') {
         try { planList = Preflight.read(window.sessionStorage); } catch (_) { planList = []; }
-        panel.log(planList.length
-          ? `♻️ 回填模式：手上有 ${Preflight.summary(planList)} 的预演清单，逐题按题干核对后填写`
-          : '⚠️ 回填模式：没有可用的预演清单（没跑过预演、超过 30 分钟或标签页被关过），本次按现场作答处理');
+        if (planList.length) {
+          const ageMin = Math.round(Preflight.age(planList) / 60000);
+          const left = Math.max(0, Math.round((Preflight.TTL - Preflight.age(planList)) / 60000));
+          panel.log(`♻️ 回填模式：手上有 ${Preflight.summary(planList)} 的预演清单（${ageMin < 1 ? '刚刚' : ageMin + ' 分钟前'}算的，还能用 ${left} 分钟）；逐题按题干与选项数核对后填写，对不上的现场重算`);
+        } else {
+          panel.log('⚠️ 回填模式：没有可用的预演清单（没跑过预演、超过 30 分钟或标签页被关过），本次按现场作答处理');
+        }
       }
       panel.log(`开始处理作业：${AiWorkspace.getActiveLeafTitle() || route.leafId}`);
       // 本次作业内的答案缓存：页面回退或重新进入同一题时不再重复请求 AI
@@ -12146,9 +12228,23 @@ ${ocrText}
           }
           break;
         }
-        const planned = exerciseMode === 'backfill' ? Preflight.find(planList, fingerprint) : null;
-        if (exerciseMode === 'backfill' && !planned && planList.length) {
-          panel.log(`📝 ${label} 的题干和预演时不一致（页面改过或题目顺序变了），这一题现场重算`);
+        let planned = exerciseMode === 'backfill' ? Preflight.find(planList, fingerprint) : null;
+        if (exerciseMode === 'backfill') {
+          if (planned) {
+            // 题干对上了还不够：选项从 4 个变成 5 个，原来那个字母指的就未必是同一个选项了
+            const liveOptions = AiWorkspace.getExerciseOptions(AiWorkspace.getExerciseQuestionBody(currentRoot) || currentRoot).length;
+            const verdict = Preflight.check(planned, { fingerprint, optionCount: liveOptions });
+            if (verdict !== 'match') {
+              panel.log(`🔄 ${label} 不吃回填：${Preflight.why(verdict)}，这一题按现场作答处理`);
+              planned = null;
+              RunStats.recomputed++;
+            } else {
+              RunStats.backfilled++;
+            }
+          } else if (planList.length) {
+            panel.log(`🔄 ${label} 不吃回填：${Preflight.why('missing')}（页面改过或题目顺序变了），这一题现场重算`);
+            RunStats.recomputed++;
+          }
         }
         const result = await this.solveExerciseQuestion(currentRoot, label, { fingerprint, cache: answerCache, plan: planned });
         if (Session.isStopped()) return true;
@@ -12317,7 +12413,7 @@ ${ocrText}
               if (!questionInput) throw new Error(mode === 'vision' ? '截图失败' : 'OCR 结果过短');
               const answer = await Solver.askAIWithLadder(questionInput, options.length);
               if (!answer) throw new Error('模型没有返回答案');
-              entry = Preflight.make({ fingerprint, index: i, no: label, kind: 'choice', answer: String(answer) });
+              entry = Preflight.make({ fingerprint, index: i, no: label, kind: 'choice', answer: String(answer), optionCount: options.length });
             } else {
               const filler = new XuetangxExamRunner();
               const blanks = await filler.findOrActivateBlankInputs(questionRoot);
@@ -12344,6 +12440,7 @@ ${ocrText}
 
           items.push(entry);
           doneIdx.add(i);
+          RunStats.previewed++;
           panel.log(`🧪 ${Preflight.describe(entry)}`);
           drawMap();
           // 预演不占作答配额，但请求节奏照旧按题间间隔走，别把一串请求打到同一天同一秒
@@ -15122,6 +15219,10 @@ ${draftText}`;
     ladderAdjusts: 0,
     quotaSkips: 0,
     logFolded: 0,
+    // 预演链路三项：算出来的、真回填的、因为题干/选项对不上改现场重算的
+    previewed: 0,
+    backfilled: 0,
+    recomputed: 0,
     reset() { Object.keys(this).forEach(key => { if (typeof this[key] === 'number') this[key] = 0; }); },
     summary() {
       const extra = [];
@@ -15129,6 +15230,9 @@ ${draftText}`;
       if (this.ladderAdjusts) extra.push(`阶梯调整 ${this.ladderAdjusts} 次`);
       if (this.quotaSkips) extra.push(`低分让位 ${this.quotaSkips} 题`);
       if (this.logFolded) extra.push(`日志折叠 ${this.logFolded} 行`);
+      if (this.previewed) extra.push(`预演 ${this.previewed} 题`);
+      if (this.backfilled) extra.push(`回填 ${this.backfilled} 题`);
+      if (this.recomputed) extra.push(`改现场重算 ${this.recomputed} 题`);
       const tail = extra.length ? `；${extra.join('、')}` : '';
       return `API ${this.apiCalls} 次（强模型 ${this.strongCalls}）、缓存命中 ${this.cacheHits}、点错纠正 ${this.clickFixes}、复核分歧 ${this.disputes} / 裁决 ${this.verdicts}、需人工确认 ${this.manualFlags}${tail}`;
     },

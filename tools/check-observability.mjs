@@ -45,6 +45,21 @@ ok('老指标没丢', /API 0 次|缓存命中 0/.test(full), full);
 RunStats.reset();
 ok('reset 把这四项清零', RunStats.cacheMigrations === 0 && RunStats.logFolded === 0);
 
+// ---------- ① 预演链路三项 ----------
+for (const key of ['previewed', 'backfilled', 'recomputed']) {
+  ok(`统计里有 ${key}`, RunStats[key] === 0, String(RunStats[key]));
+}
+RunStats.previewed = 9;
+RunStats.backfilled = 7;
+RunStats.recomputed = 2;
+const preview = RunStats.summary();
+ok('预演题数进摘要', /预演 9 题/.test(preview), preview);
+ok('回填题数进摘要', /回填 7 题/.test(preview), preview);
+ok('改现场重算的题数进摘要', /改现场重算 2 题/.test(preview), preview);
+RunStats.reset();
+ok('reset 也清这三项', RunStats.previewed === 0 && RunStats.backfilled === 0 && RunStats.recomputed === 0);
+ok('预演算出一题记一次', /RunStats\.previewed\+\+;/.test(src));
+
 // ---------- ① 上报体征 ----------
 ok('体征行带阶梯调整', /if \(RunStats\.ladderAdjusts\) ctx\.push\(`阶梯调整/.test(src));
 ok('体征行带低分让位', /if \(RunStats\.quotaSkips\) ctx\.push\(`低分让位/.test(src));
