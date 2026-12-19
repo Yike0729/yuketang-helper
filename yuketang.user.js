@@ -3,7 +3,7 @@
 // @name:zh-CN   雨课堂刷课助手
 // @name:en      Yuketang Course Helper
 // @namespace    https://github.com/Yike0729
-// @version      4.20.16
+// @version      4.20.17
 // @description  雨课堂/学堂在线刷课助手 v4：自动播放、倍速解锁、任务点切换、AI 答题、课件翻阅、考试辅助，macOS 风格悬浮面板
 // @description:zh-CN 雨课堂/学堂在线刷课助手 v4：自动播放、倍速解锁、任务点切换、AI 答题、课件翻阅、考试辅助，macOS 风格悬浮面板
 // @description:en Yuketang/XuetangX course helper v4: auto-play, playback-rate unlock, task-point switching, AI answering, courseware paging and exam assist, in a macOS-style floating panel.
@@ -62,7 +62,7 @@
 
   // ---- 脚本配置，用户可修改 ----
   const Config = {
-    version: '4.20.16',  // 4.20.16 主观题答案瘦身：10 分的简述题此前被写成 1500 字九段式（定义 → 九条编号 → 结论），复核阶段还会继续加长（实测 1297 → 1864 字）；现在按分值与题干给字数区间，简述题压到 300 字内、论述题才允许展开，编号只在真需要时用，并点明术语以本题所用数据库产品的定义为准（MySQL 里 SCHEMA 与 DATABASE 同义）；复核改为只纠错压缩、最多比初稿长 5%，超了就保留初稿；输出预算按区间给，不再诱导模型写满；4.20.15 修讨论区发帖跑题：站点把「考核截止时间：2027-01-31/23:59」和真题目排在同一行，字数还更长，旧逻辑按「离输入框最近的文本块」取，把截止时间当成了题目，于是生成一篇「我会提前几天把帖子发完」；现在先取页面标题、剥掉这类元信息，11 字的短题目也不再被丢弃；发言里出现截止 / 刷课 / 卡顿等词会重新生成一次，仍跑题就不发并记为待办；4.20.14 模型框收敛到官方两档：主模型与强模型输入框都加了提示列表，只列 deepseek-flash 与 deepseek-v4-pro，点一下即填；面板文案去掉旧名与历史沿革，只写两档各自的能力（flash 能识图、v4-pro 必须开 OCR），其它服务商仍可自由填；4.20.13 文案纠偏：deepseek-chat / deepseek-reasoner 的视觉能力官方从未写过，它们只是早期把请求指向 v4-flash 非思考 / 思考模式的旧名，且官方公告的停用日期 2026-07-24 已过、定价表与首页都已移除，面板不再说「同样能识图」，改为「官方未说明，且已停用，建议直接填 deepseek-flash」；识别它们的截图请求若被 400 拒绝，仍按 4.20.12 的兜底给出换模型提示；4.20.12 修模型能力误判：deepseek-chat / deepseek-reasoner 是 deepseek-flash 的非思考 / 思考模式别名，官方定价表里 flash 的图像理解是支持，过去把它们和 v4-pro 一起当纯文本拦截图，现在只拦 v4-pro；带图被 400 拒绝时点明「该模型或中转不收图」，并给出开 OCR 或换 flash 的路径；补 gh-proxy.org、gh.monlor.com 的 @connect；4.20.11 上报内容加厚：摘要行之外补一行运行体征（模型、强模型次数、缓存命中、点错纠正、复核分歧、需人工、已跑时长、待补推条数），只带非零项，空转心跳仍是一行，不会每 5 分钟刷一遍同样的零；4.20.10 检查更新参考社区改成分级打：先同时问 GitHub 直连与上次最好用的镜像，不通再换池子里其他镜像，最后才用带缓存的 CDN 兜底，单一镜像下线不再导致整条更新链全灭；镜像池换成实测还活着的三家（gh-proxy.com / gh-proxy.org / gh.monlor.com，社区流传的 ghfast.top、ghproxy.net、gh.llkk.cc、ghp.ci 已集体 503 或连不上），成功的镜像记下来下次直接排第一；CDN 兜底的结果会标注「可能滞后一版」，不会把缓存当最新；任意一轮答出来就立刻收工，正常 1–3 秒、被墙时约 1 秒；4.20.9 修「检查更新三源全超时」：四条通道（raw / Release，各再挂一层 gh-proxy 镜像）并发竞速，谁先返回用谁、其余立即掐断，最坏从 40 秒压到 8 秒；国内直连被墙时镜像兜住（实测直连全断、仅镜像可用时 845ms 拿到结果）；安装页与管理器自动更新（@updateURL、订阅 @scriptUrl）也改走镜像，不再卡在被墙的 raw；检查失败时仍保留「手动下载」入口，并按通道列出失败原因；4.20.8 文案统一：设置页签更名「AI 与答题」，全脚本五处「设置 → AI 与功能」的过期指引一并修正（照旧名找会找不到入口）；面板与教程约 30 处重写，术语、区间与单位、按钮与提示句式统一，去掉「刷完啦~」这类口语；关于页副标题改为显示真实版本；更新源说明按实测体积改写；4.20.7 继续修同类的模型能力假设：①音频按 wav / mp3 白名单过滤，站点给 m4a / ogg / aac 时不再上传后被 400 拒绝，直接走题干与字幕推断；②关掉 OCR 但当前模型是纯文本（v4-pro / chat / reasoner）时自动落回 OCR，不再发一次注定 400 的截图请求；③推理档模型默认输出预算给到 3072，避免思考吃光预算后正文为空、整题白跑，普通模型维持不传上限、不收紧；4.20.6 按模型真实能力分流：deepseek-flash（V4.1-Flash 起）原生支持图片，不该和 deepseek-v4-pro 一起被拦住；现在只对纯文本模型（v4-pro / deepseek-chat / deepseek-reasoner）拦截图，flash 的视觉题照旧交给强模型；音频仍然一律拦，DeepSeek 没有音频输入；4.20.5 修强模型收到图片/音频：deepseek-v4-pro、deepseek-flash 都是纯文本模型，过去关掉 OCR 用截图直传、或听力题带音频时，强模型会连图片/音频一起收到并被服务商拒绝，这一题直接判失败；现在含截图或音频的题默认仍走当前模型，只有新增的「强模型支持图片 / 音频输入」开关打开后才交给强模型（OCR 后的文字题不受影响，照旧走强模型）；4.20.4 macOS 窗口化：顶栏加红黄绿三点，红点收起为悬浮球、黄点折叠到只剩标题栏、绿点加宽到 600px 再点还原，三个都是真实动作；面板改毛玻璃材质（半透明 + backdrop-filter 26px，不支持时回退不透明渐变）并加顶部内高光，过渡曲线统一为 Apple 的 cubic-bezier(.32,.72,0,1)；4.20.3 面板精修：设置按用途重分页（模型 AI / 播放 / 考试 / 反检测 / 队列 / 上报与更新），上报与版本更新不再挤在模型页；修掉更新说明里「换 GitHub API」「读脚本头部 @version」两处过期文案；「更多」菜单按进度与数据 / 排查与帮助分组；待机指引新增「环境自检」入口；设置搜索命中后清空可回到原页签；4.20.2 上报新增「立即推送状态」：手动发一次自动推送那份摘要，不再只能发测试消息；4.20.1 检查更新改轻量清单：主源只读 version.json（约 150 字节），失败换 Release 清单，再失败才下载整包，修国内网络下检查更新报 404 / 超时；4.20.0 正式版：运行视图待机指引填满空闲区、更新检查改 raw 主源 + Release 兜底、面板与文档一致性整理；4.20.0-beta.4 更新源改用 raw 主源 + Release 兜底（Release 下载链在国内时通时断）；4.20.0-beta.3 修正版权声明表述；4.20.0-beta.1 Aurora Dock：UI/交互重写、日志批处理与筛选、运行概览与统计、设置搜索/校验/导入导出、快捷键与布局记忆；4.0.1 起支持 T/F 判断题；4.0.2 增强懒加载/页面级编辑器识别；4.0.3 修复写入后未确认提交仍切节；4.0.4 识别安全核验并暂停等待人工验证；4.1.0 贝塞尔鼠标轨迹、点击节流、自适应风控降速；4.1.1 讨论区自动发帖；4.1.2 主观题内嵌选择题短答 + 提交确认增强；4.1.3 选择题识别放宽 + 主观题结构诊断；4.1.4 截图像素预算防渲染进程崩溃；4.1.5 讨论区诊断/手动重试/失败不跳过；4.1.6 考试须知约束（仅一次提交、每空一词）；4.1.7 考试须知页识别与进入试卷；4.1.8 日志容量与异常堆栈增强；4.1.9 API 请求/用量明细日志；4.2.0 考试须知跨页记忆（每空一词真正生效）；4.2.1 ASR 重试 + 填空语法/原文用词约束 + 选择题反干扰提示；4.2.2 ASR 失败定位日志；4.2.3 跨域音频三级降级读取（修 Failed to fetch）；4.2.4 长题截图降压与主线程让出（修页面无响应）；4.2.5 已作答判断加稳定窗口（修重复作答）；4.2.6 选项选中态识别不再被隐藏 input 误导；4.2.7 以站点“答案保存成功”标记判定已作答；4.3.0 选择题复核/裁决 + 图片填空照抄词形；4.4.0 内测版：环境自检 + 使用教程 + 首次引导、版本号与日志容量统一常量化、清理死代码；4.4.1 交卷后的结果/阅卷页不再继续作答（此前会重复答题并白烧 API 额度）；4.5.0 分层模型：普通题走当前模型，只有复核分歧裁决、解析失败重试、中文/图片填空才调用强模型，兼顾价格、速度与正确率；4.5.1 强模型示例名改为官方现行 deepseek-v4-pro（deepseek-chat/reasoner 为旧命名）；4.5.2 修请求悬挂：加入与 GM 超时无关的硬性截止，强模型 165s / 普通模型 75s 无响应即放弃本题继续往下，不再整卷卡死；大题填空输出上限放宽；4.6.0 选择题改为按“选项原文”定位后点击，修选项 DOM 顺序与显示字母不一致导致的点错题（AI 答对却被判错）；4.7.0 新增：运行统计与结束报告（API 次数/缓存命中/点错纠正/复核分歧）、结束提示音、未作答日志带完整题干、选项核对失败改为明确告警；4.7.1 课件新标签接管失败自动重试一次（扩展 API 直开），未识别控件的课件改为滚动停留兜底并明确提示；4.7.2 听力音频读取上限 20→45 MiB（长音频此前直接放弃转写），ASR 全失败时明确标注该题建议人工复核；4.8.0 新增节奏档位（快速/标准/稳妥），一键把思考、节流、长休、题间间隔整体缩放到 0.18×，35 题从约 15 分钟压到 4 分钟上下；4.8.1 修“看完一个视频后站点退回未完成清单页就不动了”：识别该页并点回去继续，找不到入口就按课堂号跳回 lms-graph 续跑；4.8.2 修“捕获地址=无”：课件链接在祖先 <a> 上时也能取到直开地址，并输出候选链接诊断；4.8.3 课件打不开时不再整门课停工：记为需人工、跳到下一节继续，结束时集中列出；4.9.0 新增「答案沉淀」：交卷后在阅卷页本地提取错题与正确答案，存成本地错题本可复制，不联网不外发；4.9.1 修“未完成清单页 ↔ 课程根页 来回跳、课程根显示未找到知识图谱”：改用上次小节地址回跳，并加防循环守卫；4.10.0 重做选项点选：只用“当前 DOM 上的目标项是否真被选中”做终检，必要时用原生 input 事件强制选中，并把原文改动限制为「唯一完全相等」才采纳；4.11.0 修“填空字面与正确答案一致却判 0 分”（Z2 Q4、C2 Q21 同型）：填空统一定在清洗+回读，另补课本量词搭配表与中文翻译优先课本原词；4.11.1 把听力/多空填空也纳入强模型，并要求答案代回原句自检；4.12.0 新增「批量预答」（Batch Prompting）：整页渲染的考试里，把后面 2 道短题干选择题合成一次请求预取答案，默认关闭；4.13.0 刷课可按任务类型过滤（只刷视频/图文、不碰作业），课程队列显示每门课上次的未完成明细并默认跳过已全部完成的课；4.13.1 修“日志搜索框被浏览器自动填充成 API 地址导致日志被过滤成空”，并给搜索框加一键清空；4.13.2 修 C3 里 7 道单选“AI 答对却点到别的选项”：选项文字带字母标签导致原文核对永远失败、退回按 DOM 序号推的字母盲点，改为剥字母后精确比对 + 字母可信度判定 + 可信才按字母、否则留空待人工；4.15.0 设置页新增「测试连接」：用最小请求实测地址/Key/模型名（含强模型），直接显示 HTTP 状态与耗时；4.15.1 修两个模型都报 404：API 地址只填域名或 /v1、末尾带斜杠时自动补全为 /chat/completions，404/401/400 改为中文定位提示并回显实际请求地址；4.15.2 修「HTTP 200 但回复为空」：测试连接跳过 Anthropic 的 thinking 块、把 max_tokens 从 8 提到 32 防止推理烧光预算，并在选了 Anthropic 格式连 DeepSeek 时提示改用 OpenAI 格式；4.15.3 日志可读性：未处理异常不再打成 [object Object]（解析 code/msg/嵌套 message），课件项判定“需人工”后不再紧接着打印“已完成”自相矛盾（改报站点已标记完成）；4.15.4 讨论区未开启自动发帖/未配 Key 时不再整晚停在本节，改为记入待办并跳过后续继续推进；4.15.5 不再把“目录处理完但有课件没打开”报成“课程刷完啦”，改为明确列出待人工项并提示到课程页核对进度；4.16.0 新增阅卷记忆：把阅卷页的正确答案按题干相似度（≥0.82）回灌到填空提示词，作为“课本用词参考”，只在本机保存不外发；错题本的多空答案改为整行保留；4.16.1 修英语主观题/阅读配对题整题失败（“Solver.examNotice is not a function”：须知读取提为顶层 readExamNotice，类内方法只做委托），并把阅读配对/判断题输出上限 400→1600、重试 600→2000，避免模型思考烧光上限后 finish_reason=length 被判定截断；4.17.0 新增运行日志上报：进度/当前任务/停滞时长/错误聚类推送到自建 webhook（默认关闭，地址留空则不发任何请求）；状态变化才推 + 5 分钟兜底心跳，error 立即推，失败入本地队列下次启动补推；4.17.1 显式声明 @connect open.feishu.cn（ScriptCat 的权限模型会校验具体域名，仅靠 @connect * 在部分版本会被拦）；4.18.0 上报健壮性：正文统一补「雨课堂」前缀（飞书自定义关键词校验只看字面，漏带会被静默拒收 19024），改按 UTF-8 字节截断到 15KB（原按字符截 18000，中文实际超 20KB 上限报 9499），整点/半点前后 20 秒内不发心跳（避开飞书 11232 批量限流）；4.18.1 上报信息量放开，以“是否影响使用体验”为界，不再用截断控噪音：任务标题 30→200 字、明细 40→200 字、错误正文 200→2000 字（保留完整堆栈与请求参数），离线队列 20→200 条；错误改为指纹聚合（同指纹 60 秒内只详报一条，心跳附带「高频 xxx×N」），取代原来的整句去重；新增出站脱敏，命中 sk-/Bearer/data:image/超长 base64 时打码后再发，避免放开的字数把题干图片或密钥带出去，并修复停滞告警被心跳刷新后失效的死代码；4.19.0 更新通道落地到面板：新增「版本与更新」区，可手动检查更新、看新版说明、一键打开安装页，自动检查每 24 小时一次且可关；更新源可在面板改（默认 GitHub Release，换成自己的镜像不用改代码）；补 @updateURL/@downloadURL 供管理器自动更新，并新增配套订阅脚本走静默更新（订阅模式更新不弹确认）；4.20.0-beta.1 第二版测试版：运行/日志双视图切换、设置未保存提示与搜索空态、弹层焦点管理与 Esc 分层关闭、开关改为 macOS 38×22 规格、青紫渐变收敛为系统蓝单色，版本比较支持预发布号；4.20.0-beta.3 十个核心模块按契约测试完全重写（242 条断言）：修「单项选择题（多选、错选均不得分）」被误判成多选、填空答案双层包装未剥、短语取最长实词在同长度时结果不确定，并统一题号剥离与注释口径
+    version: '4.20.17',  // 4.20.17 讨论区发帖改成先确认再发：帖子发出去删不掉，之前自动提交了跑题帖只能人工删；现在生成后先填进输入框，面板弹出「待发送」条（显示题目与正文、60 秒倒计时），点「发送」才提交，点「放弃」或超时就跳过并记待办；设置里可关掉该确认恢复全自动；4.20.16 主观题答案瘦身：10 分的简述题此前被写成 1500 字九段式（定义 → 九条编号 → 结论），复核阶段还会继续加长（实测 1297 → 1864 字）；现在按分值与题干给字数区间，简述题压到 300 字内、论述题才允许展开，编号只在真需要时用，并点明术语以本题所用数据库产品的定义为准（MySQL 里 SCHEMA 与 DATABASE 同义）；复核改为只纠错压缩、最多比初稿长 5%，超了就保留初稿；输出预算按区间给，不再诱导模型写满；4.20.15 修讨论区发帖跑题：站点把「考核截止时间：2027-01-31/23:59」和真题目排在同一行，字数还更长，旧逻辑按「离输入框最近的文本块」取，把截止时间当成了题目，于是生成一篇「我会提前几天把帖子发完」；现在先取页面标题、剥掉这类元信息，11 字的短题目也不再被丢弃；发言里出现截止 / 刷课 / 卡顿等词会重新生成一次，仍跑题就不发并记为待办；4.20.14 模型框收敛到官方两档：主模型与强模型输入框都加了提示列表，只列 deepseek-flash 与 deepseek-v4-pro，点一下即填；面板文案去掉旧名与历史沿革，只写两档各自的能力（flash 能识图、v4-pro 必须开 OCR），其它服务商仍可自由填；4.20.13 文案纠偏：deepseek-chat / deepseek-reasoner 的视觉能力官方从未写过，它们只是早期把请求指向 v4-flash 非思考 / 思考模式的旧名，且官方公告的停用日期 2026-07-24 已过、定价表与首页都已移除，面板不再说「同样能识图」，改为「官方未说明，且已停用，建议直接填 deepseek-flash」；识别它们的截图请求若被 400 拒绝，仍按 4.20.12 的兜底给出换模型提示；4.20.12 修模型能力误判：deepseek-chat / deepseek-reasoner 是 deepseek-flash 的非思考 / 思考模式别名，官方定价表里 flash 的图像理解是支持，过去把它们和 v4-pro 一起当纯文本拦截图，现在只拦 v4-pro；带图被 400 拒绝时点明「该模型或中转不收图」，并给出开 OCR 或换 flash 的路径；补 gh-proxy.org、gh.monlor.com 的 @connect；4.20.11 上报内容加厚：摘要行之外补一行运行体征（模型、强模型次数、缓存命中、点错纠正、复核分歧、需人工、已跑时长、待补推条数），只带非零项，空转心跳仍是一行，不会每 5 分钟刷一遍同样的零；4.20.10 检查更新参考社区改成分级打：先同时问 GitHub 直连与上次最好用的镜像，不通再换池子里其他镜像，最后才用带缓存的 CDN 兜底，单一镜像下线不再导致整条更新链全灭；镜像池换成实测还活着的三家（gh-proxy.com / gh-proxy.org / gh.monlor.com，社区流传的 ghfast.top、ghproxy.net、gh.llkk.cc、ghp.ci 已集体 503 或连不上），成功的镜像记下来下次直接排第一；CDN 兜底的结果会标注「可能滞后一版」，不会把缓存当最新；任意一轮答出来就立刻收工，正常 1–3 秒、被墙时约 1 秒；4.20.9 修「检查更新三源全超时」：四条通道（raw / Release，各再挂一层 gh-proxy 镜像）并发竞速，谁先返回用谁、其余立即掐断，最坏从 40 秒压到 8 秒；国内直连被墙时镜像兜住（实测直连全断、仅镜像可用时 845ms 拿到结果）；安装页与管理器自动更新（@updateURL、订阅 @scriptUrl）也改走镜像，不再卡在被墙的 raw；检查失败时仍保留「手动下载」入口，并按通道列出失败原因；4.20.8 文案统一：设置页签更名「AI 与答题」，全脚本五处「设置 → AI 与功能」的过期指引一并修正（照旧名找会找不到入口）；面板与教程约 30 处重写，术语、区间与单位、按钮与提示句式统一，去掉「刷完啦~」这类口语；关于页副标题改为显示真实版本；更新源说明按实测体积改写；4.20.7 继续修同类的模型能力假设：①音频按 wav / mp3 白名单过滤，站点给 m4a / ogg / aac 时不再上传后被 400 拒绝，直接走题干与字幕推断；②关掉 OCR 但当前模型是纯文本（v4-pro / chat / reasoner）时自动落回 OCR，不再发一次注定 400 的截图请求；③推理档模型默认输出预算给到 3072，避免思考吃光预算后正文为空、整题白跑，普通模型维持不传上限、不收紧；4.20.6 按模型真实能力分流：deepseek-flash（V4.1-Flash 起）原生支持图片，不该和 deepseek-v4-pro 一起被拦住；现在只对纯文本模型（v4-pro / deepseek-chat / deepseek-reasoner）拦截图，flash 的视觉题照旧交给强模型；音频仍然一律拦，DeepSeek 没有音频输入；4.20.5 修强模型收到图片/音频：deepseek-v4-pro、deepseek-flash 都是纯文本模型，过去关掉 OCR 用截图直传、或听力题带音频时，强模型会连图片/音频一起收到并被服务商拒绝，这一题直接判失败；现在含截图或音频的题默认仍走当前模型，只有新增的「强模型支持图片 / 音频输入」开关打开后才交给强模型（OCR 后的文字题不受影响，照旧走强模型）；4.20.4 macOS 窗口化：顶栏加红黄绿三点，红点收起为悬浮球、黄点折叠到只剩标题栏、绿点加宽到 600px 再点还原，三个都是真实动作；面板改毛玻璃材质（半透明 + backdrop-filter 26px，不支持时回退不透明渐变）并加顶部内高光，过渡曲线统一为 Apple 的 cubic-bezier(.32,.72,0,1)；4.20.3 面板精修：设置按用途重分页（模型 AI / 播放 / 考试 / 反检测 / 队列 / 上报与更新），上报与版本更新不再挤在模型页；修掉更新说明里「换 GitHub API」「读脚本头部 @version」两处过期文案；「更多」菜单按进度与数据 / 排查与帮助分组；待机指引新增「环境自检」入口；设置搜索命中后清空可回到原页签；4.20.2 上报新增「立即推送状态」：手动发一次自动推送那份摘要，不再只能发测试消息；4.20.1 检查更新改轻量清单：主源只读 version.json（约 150 字节），失败换 Release 清单，再失败才下载整包，修国内网络下检查更新报 404 / 超时；4.20.0 正式版：运行视图待机指引填满空闲区、更新检查改 raw 主源 + Release 兜底、面板与文档一致性整理；4.20.0-beta.4 更新源改用 raw 主源 + Release 兜底（Release 下载链在国内时通时断）；4.20.0-beta.3 修正版权声明表述；4.20.0-beta.1 Aurora Dock：UI/交互重写、日志批处理与筛选、运行概览与统计、设置搜索/校验/导入导出、快捷键与布局记忆；4.0.1 起支持 T/F 判断题；4.0.2 增强懒加载/页面级编辑器识别；4.0.3 修复写入后未确认提交仍切节；4.0.4 识别安全核验并暂停等待人工验证；4.1.0 贝塞尔鼠标轨迹、点击节流、自适应风控降速；4.1.1 讨论区自动发帖；4.1.2 主观题内嵌选择题短答 + 提交确认增强；4.1.3 选择题识别放宽 + 主观题结构诊断；4.1.4 截图像素预算防渲染进程崩溃；4.1.5 讨论区诊断/手动重试/失败不跳过；4.1.6 考试须知约束（仅一次提交、每空一词）；4.1.7 考试须知页识别与进入试卷；4.1.8 日志容量与异常堆栈增强；4.1.9 API 请求/用量明细日志；4.2.0 考试须知跨页记忆（每空一词真正生效）；4.2.1 ASR 重试 + 填空语法/原文用词约束 + 选择题反干扰提示；4.2.2 ASR 失败定位日志；4.2.3 跨域音频三级降级读取（修 Failed to fetch）；4.2.4 长题截图降压与主线程让出（修页面无响应）；4.2.5 已作答判断加稳定窗口（修重复作答）；4.2.6 选项选中态识别不再被隐藏 input 误导；4.2.7 以站点“答案保存成功”标记判定已作答；4.3.0 选择题复核/裁决 + 图片填空照抄词形；4.4.0 内测版：环境自检 + 使用教程 + 首次引导、版本号与日志容量统一常量化、清理死代码；4.4.1 交卷后的结果/阅卷页不再继续作答（此前会重复答题并白烧 API 额度）；4.5.0 分层模型：普通题走当前模型，只有复核分歧裁决、解析失败重试、中文/图片填空才调用强模型，兼顾价格、速度与正确率；4.5.1 强模型示例名改为官方现行 deepseek-v4-pro（deepseek-chat/reasoner 为旧命名）；4.5.2 修请求悬挂：加入与 GM 超时无关的硬性截止，强模型 165s / 普通模型 75s 无响应即放弃本题继续往下，不再整卷卡死；大题填空输出上限放宽；4.6.0 选择题改为按“选项原文”定位后点击，修选项 DOM 顺序与显示字母不一致导致的点错题（AI 答对却被判错）；4.7.0 新增：运行统计与结束报告（API 次数/缓存命中/点错纠正/复核分歧）、结束提示音、未作答日志带完整题干、选项核对失败改为明确告警；4.7.1 课件新标签接管失败自动重试一次（扩展 API 直开），未识别控件的课件改为滚动停留兜底并明确提示；4.7.2 听力音频读取上限 20→45 MiB（长音频此前直接放弃转写），ASR 全失败时明确标注该题建议人工复核；4.8.0 新增节奏档位（快速/标准/稳妥），一键把思考、节流、长休、题间间隔整体缩放到 0.18×，35 题从约 15 分钟压到 4 分钟上下；4.8.1 修“看完一个视频后站点退回未完成清单页就不动了”：识别该页并点回去继续，找不到入口就按课堂号跳回 lms-graph 续跑；4.8.2 修“捕获地址=无”：课件链接在祖先 <a> 上时也能取到直开地址，并输出候选链接诊断；4.8.3 课件打不开时不再整门课停工：记为需人工、跳到下一节继续，结束时集中列出；4.9.0 新增「答案沉淀」：交卷后在阅卷页本地提取错题与正确答案，存成本地错题本可复制，不联网不外发；4.9.1 修“未完成清单页 ↔ 课程根页 来回跳、课程根显示未找到知识图谱”：改用上次小节地址回跳，并加防循环守卫；4.10.0 重做选项点选：只用“当前 DOM 上的目标项是否真被选中”做终检，必要时用原生 input 事件强制选中，并把原文改动限制为「唯一完全相等」才采纳；4.11.0 修“填空字面与正确答案一致却判 0 分”（Z2 Q4、C2 Q21 同型）：填空统一定在清洗+回读，另补课本量词搭配表与中文翻译优先课本原词；4.11.1 把听力/多空填空也纳入强模型，并要求答案代回原句自检；4.12.0 新增「批量预答」（Batch Prompting）：整页渲染的考试里，把后面 2 道短题干选择题合成一次请求预取答案，默认关闭；4.13.0 刷课可按任务类型过滤（只刷视频/图文、不碰作业），课程队列显示每门课上次的未完成明细并默认跳过已全部完成的课；4.13.1 修“日志搜索框被浏览器自动填充成 API 地址导致日志被过滤成空”，并给搜索框加一键清空；4.13.2 修 C3 里 7 道单选“AI 答对却点到别的选项”：选项文字带字母标签导致原文核对永远失败、退回按 DOM 序号推的字母盲点，改为剥字母后精确比对 + 字母可信度判定 + 可信才按字母、否则留空待人工；4.15.0 设置页新增「测试连接」：用最小请求实测地址/Key/模型名（含强模型），直接显示 HTTP 状态与耗时；4.15.1 修两个模型都报 404：API 地址只填域名或 /v1、末尾带斜杠时自动补全为 /chat/completions，404/401/400 改为中文定位提示并回显实际请求地址；4.15.2 修「HTTP 200 但回复为空」：测试连接跳过 Anthropic 的 thinking 块、把 max_tokens 从 8 提到 32 防止推理烧光预算，并在选了 Anthropic 格式连 DeepSeek 时提示改用 OpenAI 格式；4.15.3 日志可读性：未处理异常不再打成 [object Object]（解析 code/msg/嵌套 message），课件项判定“需人工”后不再紧接着打印“已完成”自相矛盾（改报站点已标记完成）；4.15.4 讨论区未开启自动发帖/未配 Key 时不再整晚停在本节，改为记入待办并跳过后续继续推进；4.15.5 不再把“目录处理完但有课件没打开”报成“课程刷完啦”，改为明确列出待人工项并提示到课程页核对进度；4.16.0 新增阅卷记忆：把阅卷页的正确答案按题干相似度（≥0.82）回灌到填空提示词，作为“课本用词参考”，只在本机保存不外发；错题本的多空答案改为整行保留；4.16.1 修英语主观题/阅读配对题整题失败（“Solver.examNotice is not a function”：须知读取提为顶层 readExamNotice，类内方法只做委托），并把阅读配对/判断题输出上限 400→1600、重试 600→2000，避免模型思考烧光上限后 finish_reason=length 被判定截断；4.17.0 新增运行日志上报：进度/当前任务/停滞时长/错误聚类推送到自建 webhook（默认关闭，地址留空则不发任何请求）；状态变化才推 + 5 分钟兜底心跳，error 立即推，失败入本地队列下次启动补推；4.17.1 显式声明 @connect open.feishu.cn（ScriptCat 的权限模型会校验具体域名，仅靠 @connect * 在部分版本会被拦）；4.18.0 上报健壮性：正文统一补「雨课堂」前缀（飞书自定义关键词校验只看字面，漏带会被静默拒收 19024），改按 UTF-8 字节截断到 15KB（原按字符截 18000，中文实际超 20KB 上限报 9499），整点/半点前后 20 秒内不发心跳（避开飞书 11232 批量限流）；4.18.1 上报信息量放开，以“是否影响使用体验”为界，不再用截断控噪音：任务标题 30→200 字、明细 40→200 字、错误正文 200→2000 字（保留完整堆栈与请求参数），离线队列 20→200 条；错误改为指纹聚合（同指纹 60 秒内只详报一条，心跳附带「高频 xxx×N」），取代原来的整句去重；新增出站脱敏，命中 sk-/Bearer/data:image/超长 base64 时打码后再发，避免放开的字数把题干图片或密钥带出去，并修复停滞告警被心跳刷新后失效的死代码；4.19.0 更新通道落地到面板：新增「版本与更新」区，可手动检查更新、看新版说明、一键打开安装页，自动检查每 24 小时一次且可关；更新源可在面板改（默认 GitHub Release，换成自己的镜像不用改代码）；补 @updateURL/@downloadURL 供管理器自动更新，并新增配套订阅脚本走静默更新（订阅模式更新不弹确认）；4.20.0-beta.1 第二版测试版：运行/日志双视图切换、设置未保存提示与搜索空态、弹层焦点管理与 Esc 分层关闭、开关改为 macOS 38×22 规格、青紫渐变收敛为系统蓝单色，版本比较支持预发布号；4.20.0-beta.3 十个核心模块按契约测试完全重写（242 条断言）：修「单项选择题（多选、错选均不得分）」被误判成多选、填空答案双层包装未剥、短语取最长实词在同长度时结果不确定，并统一题号剥离与注释口径
     release: {            // 更新通道：改仓库就改这里（订阅脚本与面板默认值同源）
       owner: 'Yike0729',
       repo: 'yuketang-helper',
@@ -1160,6 +1160,7 @@
       const conf = {
         autoAI: saved.autoAI ?? false,
         autoComment: saved.autoComment ?? false,
+        forumConfirm: saved.forumConfirm ?? true,
         useOCR: saved.useOCR ?? false, // 新用户默认多模态截图直传（实践反馈：OCR 误识别会显著拉低 AI 正确率）；旧用户已保存的值保持不变
         autoSign: saved.autoSign ?? false, // 仅雨课堂网页版：检测到可见签到按钮自动点击
         audioDirect: saved.audioDirect ?? false, // 英语听力：OpenAI 兼容 input_audio 直传（需选用支持音频输入的模型）
@@ -2767,6 +2768,18 @@
     .mini .m-pct { font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; opacity: .85; }
 
     /* ---------- 提示 / 弹窗 ---------- */
+    .forum-confirm { position: absolute; left: 12px; right: 12px; bottom: 150px; z-index: 95; padding: 10px 12px 9px; border-radius: 12px; background: rgba(28, 28, 30, .97); border: 1px solid var(--line-strong); box-shadow: 0 18px 40px -20px rgba(0, 0, 0, .9); color: #f5f5f7; font-size: 11.5px; }
+    .dock[data-theme="light"] .forum-confirm { background: #fff; border-color: rgba(0, 0, 0, .10); color: #1d1d1f; box-shadow: 0 18px 40px -20px rgba(0, 0, 0, .35); }
+    .forum-confirm[hidden] { display: none; }
+    .fc-head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 6px; }
+    .fc-tag { flex: none; padding: 1px 6px; border-radius: 6px; background: rgba(10, 132, 255, .22); color: #7cb7ff; font-size: 10px; }
+    .dock[data-theme="light"] .fc-tag { color: #0a6fd6; }
+    .fc-topic { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .fc-body { max-height: 118px; overflow: auto; line-height: 1.55; white-space: pre-wrap; opacity: .92; }
+    .fc-actions { display: flex; align-items: center; gap: 7px; margin-top: 8px; }
+    .fc-btn { padding: 4px 11px; border-radius: 7px; border: 1px solid var(--line-strong); background: transparent; color: inherit; font-size: 11px; cursor: pointer; }
+    .fc-primary { background: #0a84ff; border-color: #0a84ff; color: #fff; }
+    .fc-count { margin-left: auto; font-size: 10.5px; opacity: .6; font-variant-numeric: tabular-nums; }
     .toasts { position: absolute; left: 12px; right: 12px; bottom: 104px; z-index: 90; display: flex; flex-direction: column; align-items: center; gap: 5px; pointer-events: none; }
     .toast { max-width: 100%; padding: 7px 11px; border-radius: 9px; background: rgba(28, 28, 30, .94); border: 1px solid var(--line-strong); color: #f5f5f7; font-size: 11px; box-shadow: 0 10px 26px -14px rgba(0, 0, 0, .9); animation: toastIn .18s ease-out; }
     .dock[data-theme="light"] .toast { background: #fff; border-color: rgba(0, 0, 0, .10); color: #1d1d1f; box-shadow: 0 10px 26px -14px rgba(0, 0, 0, .35); }
@@ -3124,6 +3137,10 @@
                 <label class="check"><input type="checkbox" id="feature_auto_comment">讨论区自动发帖 / 图文自动回复</label>
               </div>
               <div class="item">
+                <label class="check"><input type="checkbox" id="feature_forum_confirm">发帖前等我确认（建议保持勾选）</label>
+                <div class="hint">勾选后只把发言填进输入框，在面板上点「发送」才真正发出；60 秒不点就放弃这条、记入待办继续下一节。帖子发出去删不掉，自动发错会留痕，所以默认勾选。</div>
+              </div>
+              <div class="item">
                 <label class="check"><input type="checkbox" id="feature_auto_sign">自动签到（仅雨课堂网页版）</label>
                 <div class="hint">只在刷课运行中生效：每 3 秒检查一次，点击间隔不少于 15 秒。不处理扫码、密码和定位签到。</div>
               </div>
@@ -3403,6 +3420,15 @@
         </div>
       </div>
 
+      <div class="forum-confirm" id="forum_confirm" hidden role="dialog" aria-label="发送讨论发言？">
+        <div class="fc-head"><span class="fc-tag">待发送</span><span class="fc-topic" id="forum_confirm_topic"></span></div>
+        <div class="fc-body" id="forum_confirm_text"></div>
+        <div class="fc-actions">
+          <button type="button" class="fc-btn fc-primary" id="forum_confirm_send">发送</button>
+          <button type="button" class="fc-btn" id="forum_confirm_drop">放弃</button>
+          <span class="fc-count" id="forum_confirm_count"></span>
+        </div>
+      </div>
       <div class="toasts" id="toasts" aria-live="polite"></div>
       <div class="resizer" id="resizer" title="拖动缩放面板" aria-hidden="true"></div>
       <div class="mini" id="mini-basic" role="button" tabindex="0" aria-label="展开助手">
@@ -3598,6 +3624,13 @@
       featureAutoAI: q('#feature_auto_ai'),
       featureUseOCR: q('#feature_use_ocr'),
       featureAutoComment: q('#feature_auto_comment'),
+      featureForumConfirm: q('#feature_forum_confirm'),
+      forumConfirmBar: q('#forum_confirm'),
+      forumConfirmTopic: q('#forum_confirm_topic'),
+      forumConfirmText: q('#forum_confirm_text'),
+      forumConfirmSend: q('#forum_confirm_send'),
+      forumConfirmDrop: q('#forum_confirm_drop'),
+      forumConfirmCount: q('#forum_confirm_count'),
       featureAutoSign: q('#feature_auto_sign'),
       featureAudioDirect: q('#feature_audio_direct'),
       ttVideo: q('#tt_video'),
@@ -4791,7 +4824,7 @@
       const DEFAULTS = {
         ai: { url: 'https://api.deepseek.com/chat/completions', key: 'sk-xxxxxxx', model: 'deepseek-flash', apiFormat: 'openai', authMethod: 'bearer' },
         feature: {
-          autoAI: false, autoComment: false, useOCR: false, autoSign: false, audioDirect: false,
+          autoAI: false, autoComment: false, forumConfirm: true, useOCR: false, autoSign: false, audioDirect: false,
           taskTypes: { video: true, courseware: true, quiz: true, homework: true, discussion: true, exam: true },
         },
         rate: { targetRate: 2, buttonSetEnabled: true, directSetEnabled: true, keepAliveEnabled: true, ratechangeBlockEnabled: true },
@@ -5021,6 +5054,7 @@
         const featureConf = {
           autoAI: ui.featureAutoAI.checked,
           autoComment: ui.featureAutoComment.checked,
+          forumConfirm: ui.featureForumConfirm.checked,
           useOCR: ui.featureUseOCR.checked,
           autoSign: ui.featureAutoSign.checked,
           audioDirect: ui.featureAudioDirect.checked,
@@ -5142,6 +5176,7 @@
           if (conf.feature) {
             ui.featureAutoAI.checked = Boolean(conf.feature.autoAI);
             ui.featureAutoComment.checked = Boolean(conf.feature.autoComment);
+            ui.featureForumConfirm.checked = conf.feature.forumConfirm !== false;
             ui.featureUseOCR.checked = Boolean(conf.feature.useOCR);
             ui.featureAutoSign.checked = Boolean(conf.feature.autoSign);
             ui.featureAudioDirect.checked = Boolean(conf.feature.audioDirect);
@@ -5252,6 +5287,7 @@
         ui.authMethodSelect.value = DEFAULTS.ai.authMethod;
         ui.featureAutoAI.checked = DEFAULTS.feature.autoAI;
         ui.featureAutoComment.checked = DEFAULTS.feature.autoComment;
+        ui.featureForumConfirm.checked = DEFAULTS.feature.forumConfirm;
         ui.featureUseOCR.checked = DEFAULTS.feature.useOCR;
         ui.featureAutoSign.checked = DEFAULTS.feature.autoSign;
         ui.featureAudioDirect.checked = DEFAULTS.feature.audioDirect;
@@ -6271,6 +6307,44 @@
         ui.btnStart.onclick = invokeStart;
       },
       setStopHandler(fn) { stopHandler = fn; },
+      // 讨论区发帖前确认：帖子发出去删不掉，宁可慢一步。
+      // 返回 true 才真正提交；点「放弃」或超时都当放弃，调用方记待办后继续下一节，不卡住整门课。
+      confirmForum(topic, text, timeoutMs = 60000) {
+        if (!ui.forumConfirmBar) return Promise.resolve(true);
+        const bar = ui.forumConfirmBar;
+        const label = String(topic || '').replace(/\s+/g, ' ').trim();
+        if (ui.forumConfirmTopic) ui.forumConfirmTopic.textContent = label ? `「${label.slice(0, 40)}」` : '讨论区发言';
+        if (ui.forumConfirmText) ui.forumConfirmText.textContent = String(text || '');
+        bar.hidden = false;
+        return new Promise(resolve => {
+          let left = Math.max(10, Math.round(timeoutMs / 1000));
+          const finish = ok => {
+            clearInterval(timer);
+            bar.hidden = true;
+            bar.removeEventListener('click', onClick);
+            document.removeEventListener('keydown', onKey, true);
+            if (ui.forumConfirmCount) ui.forumConfirmCount.textContent = '';
+            resolve(ok);
+          };
+          const onClick = ev => {
+            const id = ev.target?.id;
+            if (id === 'forum_confirm_send') finish(true);
+            else if (id === 'forum_confirm_drop') finish(false);
+          };
+          const onKey = ev => {
+            if (ev.key === 'Escape') { ev.stopPropagation(); finish(false); }
+          };
+          const paint = () => { if (ui.forumConfirmCount) ui.forumConfirmCount.textContent = `${left}s 后自动放弃`; };
+          paint();
+          const timer = setInterval(() => {
+            left -= 1;
+            if (left <= 0) { finish(false); return; }
+            paint();
+          }, 1000);
+          bar.addEventListener('click', onClick);
+          document.addEventListener('keydown', onKey, true);
+        });
+      },
       start() { invokeStart(); },
       resetStartButton(text = '开始刷课') { setStatusFromText(text); },
       updateRuntimeStats() { Runtime.renderMeta(); }
@@ -10822,6 +10896,18 @@ ${ocrText}
       }
       await this.fillForumComposer(composer, answer);
       if (Session.isStopped()) return true;
+      // 帖子发出去删不掉：默认先填进输入框，等人在面板上点「发送」再提交。
+      if (Store.getFeatureConf().forumConfirm !== false) {
+        panel.log(`📝 已填写发言（${answer.length} 字），等你在面板上确认后发送（60 秒不点就放弃）`);
+        const approved = await panel.confirmForum(topic, answer);
+        if (Session.isStopped()) return true;
+        if (!approved) {
+          const title = AiWorkspace.getActiveLeafTitle() || `第 ${this.activateIndex + 1} 项`;
+          panel.log('⏭️ 未确认，这条不发；草稿已留在输入框里，还停在页面上可自行点发送');
+          this.manualItems.push(`${title}：讨论发言未确认未发送（草稿已填入输入框，需人工决定）`);
+          return true;
+        }
+      }
       panel.log(`📝 已填写发言（${answer.length} 字），准备发送`);
       const sent = await this.submitForumPost(composer);
       if (!sent) {

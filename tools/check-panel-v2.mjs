@@ -195,6 +195,9 @@ check('更新失败时也留手动下载入口', /\(r\.checked && r\.newer\) \|\
 check('自动更新地址走镜像', /@updateURL\s+https:\/\/gh-proxy\.com\//.test(src));
 check('讨论题目优先从页面标题取，并剥掉截止时间这类元信息', /getForumTopic\(composer\)/.test(src) && /h1, h2, h3, h4, \[role="heading"\]/.test(src) && /ForumText\.isMeta\(text\)/.test(src));
 check('发言跑题时重新生成一次，仍跑题就不发', /ForumText\.offTopic\(answer, topic\)/.test(src) && /两次都没能对准题目/.test(src));
+check('讨论区发帖默认先确认再发，不直接自动提交', /forumConfirm: saved\.forumConfirm \?\? true/.test(src) && /if \(Store\.getFeatureConf\(\)\.forumConfirm !== false\) \{/.test(src) && /await panel\.confirmForum\(topic, answer\)/.test(src));
+check('确认条有发送与放弃两个出口，并有倒计时兜底', /id="forum_confirm_send"/.test(src) && /id="forum_confirm_drop"/.test(src) && /后自动放弃/.test(src));
+check('确认超时按放弃处理并记入待办，不卡住整门课', /if \(!approved\) \{/.test(src) && /讨论发言未确认未发送/.test(src) && /return true;/.test(src));
 check('无未捕获异常', errors.length === 0, errors.join(' | '));
 console.log(`\n${pass}/${pass + fail} 通过`);
 process.exit(fail ? 1 : 0);
