@@ -144,6 +144,7 @@ if (root) {
     check('摘要不是测试文案', !/webhook 测试/.test(t), t.slice(0, 60));
     check('摘要带完成数', /完成 \d+ 个/.test(t), t.slice(0, 80));
     check('摘要仍带飞书关键词', /雨课堂/.test(t), t.slice(0, 40));
+    check('摘要第二行给出运行体征', /\n/.test(t) && /模型 \S+/.test(t), t.replace(/\n/g, ' ⏎ ').slice(0, 90));
   }
 
   // 5. 关闭开关后不再发

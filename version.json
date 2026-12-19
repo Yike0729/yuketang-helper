@@ -1,5 +1,5 @@
 {
-  "version": "4.20.10",
-  "notes": "4.20.10 检查更新参考社区改成分级打：直连与上次最好用的镜像先问，不通再换池子里其他镜像，最后才用带缓存的 CDN 兜底，单一镜像下线不再让整条更新链全灭；镜像池换成实测还活着的 gh-proxy.com / gh-proxy.org / gh.monlor.com，社区流传的 ghfast.top、ghproxy.net、gh.llkk.cc 已集体 503；成功的镜像记下来下次排第一；CDN 结果会标注可能滞后一版",
+  "version": "4.20.11",
+  "notes": "4.20.11 上报内容加厚：摘要行之外补一行运行体征（模型、强模型次数、缓存命中、点错纠正、复核分歧、需人工、已跑时长、待补推条数），只带非零项，空转心跳仍是一行，不会每 5 分钟刷一遍同样的零",
   "page": "https://github.com/Yike0729/yuketang-helper/releases/latest"
 }

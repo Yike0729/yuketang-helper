@@ -38,6 +38,13 @@ check('错误按指纹聚合计数', /const fingerprintOf = message =>/.test(src
 check('心跳附带高频错误', /const hotErrors = n =>/.test(src) && /bits\.push\(`高频 \$\{hot\.join/.test(src));
 check('字数放开（标题200 / 明细200 / 错误2000）', /const TITLE_MAX = 200/.test(src) && /const DETAIL_MAX = 200/.test(src) && /const ERROR_MAX = 2000/.test(src));
 
+// 6b. 正文信息量：摘要行 + 运行体征行，空转时不硬塞零
+check('摘要之外多一行运行体征', /const ctx = \[\];/.test(src) && /return ctx\.length \? `\$\{head\}\\n\$\{ctx\.join/.test(src));
+check('体征行带模型名', /ctx\.push\(`模型 \$\{ai\.model\}`\)/.test(src));
+check('体征行只在非零时才带统计', /if \(RunStats\.strongCalls\) ctx\.push/.test(src) && /if \(RunStats\.cacheHits\) ctx\.push/.test(src) && /if \(RunStats\.clickFixes\) ctx\.push/.test(src));
+check('体征行带已跑时长与待补推', /已跑 \$\{fmtSpan\(ran\)\}/.test(src) && /待补推 \$\{backlog\} 条/.test(src));
+check('读配置失败不拖垮上报', /catch \(_\) \{ \/\* 配置没读到就跳过/.test(src));
+
 // 7. 不得带出题干/截图/Key 字段
 const forbidden = ['question.dataUrl', 'base64', 'screenshot', 'apiKey', 'Cookie'];
 const leaked = forbidden.filter((k) => {
