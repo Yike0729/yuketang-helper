@@ -1,3 +1,10 @@
+## 4.20.12
+
+- 修模型能力误判：`deepseek-chat` / `deepseek-reasoner` 是 `deepseek-flash` 的非思考 / 思考模式别名，官方定价表里 flash 的「图像理解」一栏是**支持**。脚本此前把它们和 `deepseek-v4-pro` 一起当成纯文本，关掉 OCR 时强行回落 OCR、强模型带图时强行降级。现在只拦 `v4-pro`。
+- 带图请求被 400 拒绝且服务端提到图片相关字样时，不再只报「请求失败 HTTP 400」，而是直接说明「该模型或中转后端不收图」，并给出开 OCR 或换 `deepseek-flash` 的具体路径（第三方中转常把 reasoner / chat 路由到别的后端，这条兜底专治这种情况）。
+- 面板三处模型说明按官方口径改写：纯文本只有 `deepseek-v4-pro`；`chat` / `reasoner` 属视觉模型但已过弃用日期（2026-07-24），建议填 `deepseek-flash`。
+- 补 `@connect gh-proxy.org`、`@connect gh.monlor.com`，与 4.20.10 的镜像池对齐（ScriptCat 会校验具体域名）。
+
 # 更新日志
 
 本文件记录用户可见的变化。版本号遵循 `主.次.修补`，带 `-beta.N` 为预发布，正式版发布后预发布版可正常收到更新。

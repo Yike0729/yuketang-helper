@@ -178,9 +178,11 @@ check('绿点还原原宽度', host.style.width === '424px');
 check('面板使用毛玻璃材质', /backdrop-filter:\s*blur/.test(src) && /@supports not \(\(backdrop-filter/.test(src));
 check('强模型默认按纯文本处理', q('#exam_strong_vision') !== null && q('#exam_strong_vision').checked === false);
 check('多模态负载会绕开纯文本强模型', /if \(overrides\.model && \(isImage \|\| audioAssets\.length > 0\)\)/.test(src) && /allowStrongVision = Store\.getExamConf\(\)\.strongVision === true/.test(src) && /overrides = \{ \.\.\.overrides, model: '' \}/.test(src));
-check('图片能力按模型名分档，flash 可收图', /strongTextOnly = \/v4-pro\|deepseek-chat\|deepseek-reasoner\/i\.test\(strongName\)/.test(src) && /const imageBlocked = isImage && strongTextOnly/.test(src) && /const audioBlocked = audioAssets\.length > 0/.test(src));
+check('图片能力只按 v4-pro 拦，flash 与 chat/reasoner 别名都放行', /strongTextOnly = \/v4-pro\/i\.test\(strongName\)/.test(src) && !/strongTextOnly = \/v4-pro\|deepseek-chat/.test(src) && /const imageBlocked = isImage && strongTextOnly/.test(src) && /const audioBlocked = audioAssets\.length > 0/.test(src));
 check('音频按 wav/mp3 白名单过滤', /const audioCandidates = API_FORMAT === 'openai'/.test(src) && /const audioAssets = audioCandidates\.filter\(asset => \/\^\(wav\|mp3\)\$\/i\.test\(String\(asset\.format\)\)\)/.test(src));
-check('纯文本模型关闭 OCR 时自动回落 OCR', /const model = String\(Store\.getAIConf\(\)\.model \|\| ''\)/.test(src) && /if \(\/v4-pro\|deepseek-chat\|deepseek-reasoner\/i\.test\(model\)\) \{/.test(src) && /return 'ocr';/.test(src));
+check('纯文本模型关闭 OCR 时自动回落 OCR', /const model = String\(Store\.getAIConf\(\)\.model \|\| ''\)/.test(src) && /if \(\/v4-pro\/i\.test\(model\)\) \{/.test(src) && /return 'ocr';/.test(src));
+check('chat/reasoner 不再被当纯文本拦住', !/if \(\/v4-pro\|deepseek-chat\|deepseek-reasoner\/i\.test\(model\)\)/.test(src));
+check('带图被 400 拒绝时给出换模型 / 开 OCR 的指引', /visionHint/.test(src) && /不接受图片输入/.test(src));
 check('推理档模型给足输出预算且不收紧普通模型', /const slowMaxTokens = 3072;/.test(src) && /\(slowModel \? \{ max_tokens: slowMaxTokens \} : \{\}\)/.test(src));
 // 文案一致性：页面改了名，所有指向它的文字都得跟着改
 check('设置页签为「AI 与答题」', [...(q('.tabs')?.querySelectorAll('.tab') || [])].some(t => t.textContent.trim() === 'AI 与答题'));
