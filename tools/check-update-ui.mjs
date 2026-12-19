@@ -101,13 +101,19 @@ check('404 显示检查失败', /检查失败/.test(text2) && /404/.test(text2),
 check('失败时列出多源原因', /主源/.test(text2) && /整包/.test(text2), text2);
 check('失败时隐藏「立即更新」', q('#btn-do-update')?.hidden === true);
 
-// ---- 改更新源 ----
+// ---- 改更新源，且该源失效 ----
 const input = q('#update_source');
 input.value = 'https://mirror.example.com/ykt.user.js';
 input.dispatchEvent(new window.Event('change'));
 pendingReq = null;
 q('#btn-check-update').click();
 check('改用自定义更新源', pendingReq && pendingReq.url.startsWith('https://mirror.example.com/ykt.user.js'), pendingReq && pendingReq.url);
+pendingReq.onload({ status: 404, responseText: '' });
+await sleep(30);
+pendingReq.onload({ status: 200, responseText: '{"version":"4.24.0","notes":"假版本"}' });
+await sleep(60);
+check('自定义源失效时自动恢复默认', input.value === '', input.value);
+check('状态说明已回退内置源', /已恢复默认/.test(q('#update_status')?.textContent || ''), q('#update_status')?.textContent);
 
 check('无未捕获异常', errors.length === 0, errors.join(' | '));
 console.log('\n' + pass + '/' + (pass + fail) + ' 通过');

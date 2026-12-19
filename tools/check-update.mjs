@@ -127,6 +127,17 @@ check('主源失败后自动回退备源', r6.ok && r6.latest === '4.23.0', JSON
 check('回退时请求了 Release 清单', /releases\/latest\/download\/version\.json/.test(g.last().url), g.last().url);
 check('主源失败时只用了两级', g.count() === 2, String(g.count()));
 
+// ---- 自定义源失效自动恢复默认 ----
+const g2 = build({ source: 'https://dead.example.com/ykt.user.js' }, [
+  o => o.onload({ status: 404, responseText: '' }),
+  o => o.onload({ status: 200, responseText: '{"version":"4.24.0"}' })
+]);
+const r11 = await g2.Updater.check();
+check('自定义源失效仍能出结果', r11.ok && r11.latest === '4.24.0', JSON.stringify(r11));
+check('记住失效的自定义源', r11.droppedSource === 'https://dead.example.com/ykt.user.js', r11.droppedSource);
+check('失效配置被清空', g2.store.state.source === '', JSON.stringify(g2.store.state));
+check('内置源成功时不误清配置', !r6.droppedSource);
+
 // ---- 网络错误 / 超时 / 无版本信息 ----
 const h = build({}, [o => o.onerror(), o => o.onerror(), o => o.onerror()]);
 const r7 = await h.Updater.check();
