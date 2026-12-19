@@ -179,6 +179,9 @@ check('面板使用毛玻璃材质', /backdrop-filter:\s*blur/.test(src) && /@su
 check('强模型默认按纯文本处理', q('#exam_strong_vision') !== null && q('#exam_strong_vision').checked === false);
 check('多模态负载会绕开纯文本强模型', /if \(overrides\.model && \(isImage \|\| audioAssets\.length > 0\)\)/.test(src) && /allowStrongVision = Store\.getExamConf\(\)\.strongVision === true/.test(src) && /overrides = \{ \.\.\.overrides, model: '' \}/.test(src));
 check('图片能力按模型名分档，flash 可收图', /strongTextOnly = \/v4-pro\|deepseek-chat\|deepseek-reasoner\/i\.test\(strongName\)/.test(src) && /const imageBlocked = isImage && strongTextOnly/.test(src) && /const audioBlocked = audioAssets\.length > 0/.test(src));
+check('音频按 wav/mp3 白名单过滤', /const audioCandidates = API_FORMAT === 'openai'/.test(src) && /const audioAssets = audioCandidates\.filter\(asset => \/\^\(wav\|mp3\)\$\/i\.test\(String\(asset\.format\)\)\)/.test(src));
+check('纯文本模型关闭 OCR 时自动回落 OCR', /const model = String\(Store\.getAIConf\(\)\.model \|\| ''\)/.test(src) && /if \(\/v4-pro\|deepseek-chat\|deepseek-reasoner\/i\.test\(model\)\) \{/.test(src) && /return 'ocr';/.test(src));
+check('推理档模型给足输出预算且不收紧普通模型', /const slowMaxTokens = 3072;/.test(src) && /\(slowModel \? \{ max_tokens: slowMaxTokens \} : \{\}\)/.test(src));
 check('无未捕获异常', errors.length === 0, errors.join(' | '));
 console.log(`\n${pass}/${pass + fail} 通过`);
 process.exit(fail ? 1 : 0);

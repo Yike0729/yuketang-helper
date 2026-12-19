@@ -1,5 +1,5 @@
 {
-  "version": "4.20.6",
-  "notes": "4.20.6 按模型真实能力分流：deepseek-flash（V4.1-Flash 起）原生支持图片，之前和 deepseek-v4-pro 一起被拦住是错的；现在只对纯文本模型（v4-pro / deepseek-chat / deepseek-reasoner）拦截图，flash 的视觉题照旧交给强模型；音频仍一律拦，DeepSeek 不提供音频输入",
+  "version": "4.20.7",
+  "notes": "4.20.7 继续修模型能力假设：音频只上传 wav / mp3（m4a、ogg、aac 会被服务商 400，改为本地过滤走文本推断）；关掉 OCR 但模型是纯文本时自动落回 OCR，不再白发一次截图请求；推理档模型输出预算给到 3072，避免思考吃光后正文为空",
   "page": "https://github.com/Yike0729/yuketang-helper/releases/latest"
 }
