@@ -3,7 +3,7 @@
 // @name:zh-CN   雨课堂刷课助手
 // @name:en      Yuketang Course Helper
 // @namespace    https://github.com/Yike0729
-// @version      4.20.21
+// @version      4.20.22
 // @description  雨课堂/学堂在线刷课助手 v4：自动播放、倍速解锁、任务点切换、AI 答题、课件翻阅、考试辅助，macOS 风格悬浮面板
 // @description:zh-CN 雨课堂/学堂在线刷课助手 v4：自动播放、倍速解锁、任务点切换、AI 答题、课件翻阅、考试辅助，macOS 风格悬浮面板
 // @description:en Yuketang/XuetangX course helper v4: auto-play, playback-rate unlock, task-point switching, AI answering, courseware paging and exam assist, in a macOS-style floating panel.
@@ -62,7 +62,7 @@
 
   // ---- 脚本配置，用户可修改 ----
   const Config = {
-    version: '4.20.21',  // 4.20.21 修英语课作业主观题被静默跳过：页面「提交/保存」在空答案时本来就是 el-button--info is-disabled is-plain 的禁用态，旧判定把它当「已提交」，整道翻译/写作题只打一行「已完成，跳过」，现在要按钮文案是已完成类、或页面出现参考答案/得分/待批阅才算已作答；作业路径不再读考试设置里的「自动填写主观题」（那是考试系统的开关）；认不出作答区时先点一下作答区再找一次编辑器；实在认不出就记进待办而不是当完成；选项按字数过滤正文列表，少于两个不算有选项。 上版 4.20.20 整体逻辑整理：①新增 StepPolicy 结局表，失败后是继续/记待办/停工统一查表，不再各写一份 break/return；②作业里一道题卡住（提交没确认、提交成功但页面没切题）不再让整份作业剩下全不做——已答的题进 processed 不重复写，先多等 6 秒，仍不动就换下一道未作答题，卡住的题记进待办并在结尾汇总；③课件新标签没接管时先复查点击后的完成态，不再出现「记为需人工」下一行紧跟「已完成，跳过」自相矛盾；④停在未确认的作业上时说明其余题目已答完。 上版 4.20.19 修 4.20.18 真机日志里翻出来的四处问题：词汇配对题的输出上限按 expectedRows*40+400 算，5 个编号只有 600 tokens，模型光思考就要三百多（实测 14 字 / 出 359 tokens），一天 5 次里 4 次撞上限被截断、整题判失败或复核白跑，现在下限 1600（按行数 80+1200 递增、封顶 4000），初答与复核撞上限都自动放宽一倍重试一次；同一份作业被主循环与页面观察器并发跑两遍（同一题连发两次请求、可能重复写入），加作业互斥锁并提示跳过重复启动；一次提交失败原本打 5 条日志（提交诊断 / 已点击未确认 / 有按钮未确认 / 未提交成功 / 已停住），压到 3 条、只留各自不同的信息；quiz 课件每节固定空等 15 秒 PhotoSwipe，改先探 6 秒、页面确有 .pswp 节点才续等 9 秒；结束自动上传没触发时也留一行原因，便于区分「没勾选」与「没触发」；4.20.18 自动上报改成跟手动导出一样能看逐条日志：摘要后面按时间接最近 10 条原始日志（条数可在设置里选 0/10/20/40/80），群里直接看到跑到哪道题、哪一步失败，不用再等人导 jsonl；运行结束（已完成 / 已停止）自动把本次全部日志按 12KB 分片推上去，内容与导出那份一致（已脱敏），过去 phase 不是 running 就直接 return，跑完整门课群里没有任何结束信号；面板新增「上传完整日志」按钮可随时手动推一次；4.20.17 讨论区发帖改成先确认再发：帖子发出去删不掉，之前自动提交了跑题帖只能人工删；现在生成后先填进输入框，面板弹出「待发送」条（显示题目与正文、60 秒倒计时），点「发送」才提交，点「放弃」或超时就跳过并记待办；设置里可关掉该确认恢复全自动；4.20.16 主观题答案瘦身：10 分的简述题此前被写成 1500 字九段式（定义 → 九条编号 → 结论），复核阶段还会继续加长（实测 1297 → 1864 字）；现在按分值与题干给字数区间，简述题压到 300 字内、论述题才允许展开，编号只在真需要时用，并点明术语以本题所用数据库产品的定义为准（MySQL 里 SCHEMA 与 DATABASE 同义）；复核改为只纠错压缩、最多比初稿长 5%，超了就保留初稿；输出预算按区间给，不再诱导模型写满；4.20.15 修讨论区发帖跑题：站点把「考核截止时间：2027-01-31/23:59」和真题目排在同一行，字数还更长，旧逻辑按「离输入框最近的文本块」取，把截止时间当成了题目，于是生成一篇「我会提前几天把帖子发完」；现在先取页面标题、剥掉这类元信息，11 字的短题目也不再被丢弃；发言里出现截止 / 刷课 / 卡顿等词会重新生成一次，仍跑题就不发并记为待办；4.20.14 模型框收敛到官方两档：主模型与强模型输入框都加了提示列表，只列 deepseek-flash 与 deepseek-v4-pro，点一下即填；面板文案去掉旧名与历史沿革，只写两档各自的能力（flash 能识图、v4-pro 必须开 OCR），其它服务商仍可自由填；4.20.13 文案纠偏：deepseek-chat / deepseek-reasoner 的视觉能力官方从未写过，它们只是早期把请求指向 v4-flash 非思考 / 思考模式的旧名，且官方公告的停用日期 2026-07-24 已过、定价表与首页都已移除，面板不再说「同样能识图」，改为「官方未说明，且已停用，建议直接填 deepseek-flash」；识别它们的截图请求若被 400 拒绝，仍按 4.20.12 的兜底给出换模型提示；4.20.12 修模型能力误判：deepseek-chat / deepseek-reasoner 是 deepseek-flash 的非思考 / 思考模式别名，官方定价表里 flash 的图像理解是支持，过去把它们和 v4-pro 一起当纯文本拦截图，现在只拦 v4-pro；带图被 400 拒绝时点明「该模型或中转不收图」，并给出开 OCR 或换 flash 的路径；补 gh-proxy.org、gh.monlor.com 的 @connect；4.20.11 上报内容加厚：摘要行之外补一行运行体征（模型、强模型次数、缓存命中、点错纠正、复核分歧、需人工、已跑时长、待补推条数），只带非零项，空转心跳仍是一行，不会每 5 分钟刷一遍同样的零；4.20.10 检查更新参考社区改成分级打：先同时问 GitHub 直连与上次最好用的镜像，不通再换池子里其他镜像，最后才用带缓存的 CDN 兜底，单一镜像下线不再导致整条更新链全灭；镜像池换成实测还活着的三家（gh-proxy.com / gh-proxy.org / gh.monlor.com，社区流传的 ghfast.top、ghproxy.net、gh.llkk.cc、ghp.ci 已集体 503 或连不上），成功的镜像记下来下次直接排第一；CDN 兜底的结果会标注「可能滞后一版」，不会把缓存当最新；任意一轮答出来就立刻收工，正常 1–3 秒、被墙时约 1 秒；4.20.9 修「检查更新三源全超时」：四条通道（raw / Release，各再挂一层 gh-proxy 镜像）并发竞速，谁先返回用谁、其余立即掐断，最坏从 40 秒压到 8 秒；国内直连被墙时镜像兜住（实测直连全断、仅镜像可用时 845ms 拿到结果）；安装页与管理器自动更新（@updateURL、订阅 @scriptUrl）也改走镜像，不再卡在被墙的 raw；检查失败时仍保留「手动下载」入口，并按通道列出失败原因；4.20.8 文案统一：设置页签更名「AI 与答题」，全脚本五处「设置 → AI 与功能」的过期指引一并修正（照旧名找会找不到入口）；面板与教程约 30 处重写，术语、区间与单位、按钮与提示句式统一，去掉「刷完啦~」这类口语；关于页副标题改为显示真实版本；更新源说明按实测体积改写；4.20.7 继续修同类的模型能力假设：①音频按 wav / mp3 白名单过滤，站点给 m4a / ogg / aac 时不再上传后被 400 拒绝，直接走题干与字幕推断；②关掉 OCR 但当前模型是纯文本（v4-pro / chat / reasoner）时自动落回 OCR，不再发一次注定 400 的截图请求；③推理档模型默认输出预算给到 3072，避免思考吃光预算后正文为空、整题白跑，普通模型维持不传上限、不收紧；4.20.6 按模型真实能力分流：deepseek-flash（V4.1-Flash 起）原生支持图片，不该和 deepseek-v4-pro 一起被拦住；现在只对纯文本模型（v4-pro / deepseek-chat / deepseek-reasoner）拦截图，flash 的视觉题照旧交给强模型；音频仍然一律拦，DeepSeek 没有音频输入；4.20.5 修强模型收到图片/音频：deepseek-v4-pro、deepseek-flash 都是纯文本模型，过去关掉 OCR 用截图直传、或听力题带音频时，强模型会连图片/音频一起收到并被服务商拒绝，这一题直接判失败；现在含截图或音频的题默认仍走当前模型，只有新增的「强模型支持图片 / 音频输入」开关打开后才交给强模型（OCR 后的文字题不受影响，照旧走强模型）；4.20.4 macOS 窗口化：顶栏加红黄绿三点，红点收起为悬浮球、黄点折叠到只剩标题栏、绿点加宽到 600px 再点还原，三个都是真实动作；面板改毛玻璃材质（半透明 + backdrop-filter 26px，不支持时回退不透明渐变）并加顶部内高光，过渡曲线统一为 Apple 的 cubic-bezier(.32,.72,0,1)；4.20.3 面板精修：设置按用途重分页（模型 AI / 播放 / 考试 / 反检测 / 队列 / 上报与更新），上报与版本更新不再挤在模型页；修掉更新说明里「换 GitHub API」「读脚本头部 @version」两处过期文案；「更多」菜单按进度与数据 / 排查与帮助分组；待机指引新增「环境自检」入口；设置搜索命中后清空可回到原页签；4.20.2 上报新增「立即推送状态」：手动发一次自动推送那份摘要，不再只能发测试消息；4.20.1 检查更新改轻量清单：主源只读 version.json（约 150 字节），失败换 Release 清单，再失败才下载整包，修国内网络下检查更新报 404 / 超时；4.20.0 正式版：运行视图待机指引填满空闲区、更新检查改 raw 主源 + Release 兜底、面板与文档一致性整理；4.20.0-beta.4 更新源改用 raw 主源 + Release 兜底（Release 下载链在国内时通时断）；4.20.0-beta.3 修正版权声明表述；4.20.0-beta.1 Aurora Dock：UI/交互重写、日志批处理与筛选、运行概览与统计、设置搜索/校验/导入导出、快捷键与布局记忆；4.0.1 起支持 T/F 判断题；4.0.2 增强懒加载/页面级编辑器识别；4.0.3 修复写入后未确认提交仍切节；4.0.4 识别安全核验并暂停等待人工验证；4.1.0 贝塞尔鼠标轨迹、点击节流、自适应风控降速；4.1.1 讨论区自动发帖；4.1.2 主观题内嵌选择题短答 + 提交确认增强；4.1.3 选择题识别放宽 + 主观题结构诊断；4.1.4 截图像素预算防渲染进程崩溃；4.1.5 讨论区诊断/手动重试/失败不跳过；4.1.6 考试须知约束（仅一次提交、每空一词）；4.1.7 考试须知页识别与进入试卷；4.1.8 日志容量与异常堆栈增强；4.1.9 API 请求/用量明细日志；4.2.0 考试须知跨页记忆（每空一词真正生效）；4.2.1 ASR 重试 + 填空语法/原文用词约束 + 选择题反干扰提示；4.2.2 ASR 失败定位日志；4.2.3 跨域音频三级降级读取（修 Failed to fetch）；4.2.4 长题截图降压与主线程让出（修页面无响应）；4.2.5 已作答判断加稳定窗口（修重复作答）；4.2.6 选项选中态识别不再被隐藏 input 误导；4.2.7 以站点“答案保存成功”标记判定已作答；4.3.0 选择题复核/裁决 + 图片填空照抄词形；4.4.0 内测版：环境自检 + 使用教程 + 首次引导、版本号与日志容量统一常量化、清理死代码；4.4.1 交卷后的结果/阅卷页不再继续作答（此前会重复答题并白烧 API 额度）；4.5.0 分层模型：普通题走当前模型，只有复核分歧裁决、解析失败重试、中文/图片填空才调用强模型，兼顾价格、速度与正确率；4.5.1 强模型示例名改为官方现行 deepseek-v4-pro（deepseek-chat/reasoner 为旧命名）；4.5.2 修请求悬挂：加入与 GM 超时无关的硬性截止，强模型 165s / 普通模型 75s 无响应即放弃本题继续往下，不再整卷卡死；大题填空输出上限放宽；4.6.0 选择题改为按“选项原文”定位后点击，修选项 DOM 顺序与显示字母不一致导致的点错题（AI 答对却被判错）；4.7.0 新增：运行统计与结束报告（API 次数/缓存命中/点错纠正/复核分歧）、结束提示音、未作答日志带完整题干、选项核对失败改为明确告警；4.7.1 课件新标签接管失败自动重试一次（扩展 API 直开），未识别控件的课件改为滚动停留兜底并明确提示；4.7.2 听力音频读取上限 20→45 MiB（长音频此前直接放弃转写），ASR 全失败时明确标注该题建议人工复核；4.8.0 新增节奏档位（快速/标准/稳妥），一键把思考、节流、长休、题间间隔整体缩放到 0.18×，35 题从约 15 分钟压到 4 分钟上下；4.8.1 修“看完一个视频后站点退回未完成清单页就不动了”：识别该页并点回去继续，找不到入口就按课堂号跳回 lms-graph 续跑；4.8.2 修“捕获地址=无”：课件链接在祖先 <a> 上时也能取到直开地址，并输出候选链接诊断；4.8.3 课件打不开时不再整门课停工：记为需人工、跳到下一节继续，结束时集中列出；4.9.0 新增「答案沉淀」：交卷后在阅卷页本地提取错题与正确答案，存成本地错题本可复制，不联网不外发；4.9.1 修“未完成清单页 ↔ 课程根页 来回跳、课程根显示未找到知识图谱”：改用上次小节地址回跳，并加防循环守卫；4.10.0 重做选项点选：只用“当前 DOM 上的目标项是否真被选中”做终检，必要时用原生 input 事件强制选中，并把原文改动限制为「唯一完全相等」才采纳；4.11.0 修“填空字面与正确答案一致却判 0 分”（Z2 Q4、C2 Q21 同型）：填空统一定在清洗+回读，另补课本量词搭配表与中文翻译优先课本原词；4.11.1 把听力/多空填空也纳入强模型，并要求答案代回原句自检；4.12.0 新增「批量预答」（Batch Prompting）：整页渲染的考试里，把后面 2 道短题干选择题合成一次请求预取答案，默认关闭；4.13.0 刷课可按任务类型过滤（只刷视频/图文、不碰作业），课程队列显示每门课上次的未完成明细并默认跳过已全部完成的课；4.13.1 修“日志搜索框被浏览器自动填充成 API 地址导致日志被过滤成空”，并给搜索框加一键清空；4.13.2 修 C3 里 7 道单选“AI 答对却点到别的选项”：选项文字带字母标签导致原文核对永远失败、退回按 DOM 序号推的字母盲点，改为剥字母后精确比对 + 字母可信度判定 + 可信才按字母、否则留空待人工；4.15.0 设置页新增「测试连接」：用最小请求实测地址/Key/模型名（含强模型），直接显示 HTTP 状态与耗时；4.15.1 修两个模型都报 404：API 地址只填域名或 /v1、末尾带斜杠时自动补全为 /chat/completions，404/401/400 改为中文定位提示并回显实际请求地址；4.15.2 修「HTTP 200 但回复为空」：测试连接跳过 Anthropic 的 thinking 块、把 max_tokens 从 8 提到 32 防止推理烧光预算，并在选了 Anthropic 格式连 DeepSeek 时提示改用 OpenAI 格式；4.15.3 日志可读性：未处理异常不再打成 [object Object]（解析 code/msg/嵌套 message），课件项判定“需人工”后不再紧接着打印“已完成”自相矛盾（改报站点已标记完成）；4.15.4 讨论区未开启自动发帖/未配 Key 时不再整晚停在本节，改为记入待办并跳过后续继续推进；4.15.5 不再把“目录处理完但有课件没打开”报成“课程刷完啦”，改为明确列出待人工项并提示到课程页核对进度；4.16.0 新增阅卷记忆：把阅卷页的正确答案按题干相似度（≥0.82）回灌到填空提示词，作为“课本用词参考”，只在本机保存不外发；错题本的多空答案改为整行保留；4.16.1 修英语主观题/阅读配对题整题失败（“Solver.examNotice is not a function”：须知读取提为顶层 readExamNotice，类内方法只做委托），并把阅读配对/判断题输出上限 400→1600、重试 600→2000，避免模型思考烧光上限后 finish_reason=length 被判定截断；4.17.0 新增运行日志上报：进度/当前任务/停滞时长/错误聚类推送到自建 webhook（默认关闭，地址留空则不发任何请求）；状态变化才推 + 5 分钟兜底心跳，error 立即推，失败入本地队列下次启动补推；4.17.1 显式声明 @connect open.feishu.cn（ScriptCat 的权限模型会校验具体域名，仅靠 @connect * 在部分版本会被拦）；4.18.0 上报健壮性：正文统一补「雨课堂」前缀（飞书自定义关键词校验只看字面，漏带会被静默拒收 19024），改按 UTF-8 字节截断到 15KB（原按字符截 18000，中文实际超 20KB 上限报 9499），整点/半点前后 20 秒内不发心跳（避开飞书 11232 批量限流）；4.18.1 上报信息量放开，以“是否影响使用体验”为界，不再用截断控噪音：任务标题 30→200 字、明细 40→200 字、错误正文 200→2000 字（保留完整堆栈与请求参数），离线队列 20→200 条；错误改为指纹聚合（同指纹 60 秒内只详报一条，心跳附带「高频 xxx×N」），取代原来的整句去重；新增出站脱敏，命中 sk-/Bearer/data:image/超长 base64 时打码后再发，避免放开的字数把题干图片或密钥带出去，并修复停滞告警被心跳刷新后失效的死代码；4.19.0 更新通道落地到面板：新增「版本与更新」区，可手动检查更新、看新版说明、一键打开安装页，自动检查每 24 小时一次且可关；更新源可在面板改（默认 GitHub Release，换成自己的镜像不用改代码）；补 @updateURL/@downloadURL 供管理器自动更新，并新增配套订阅脚本走静默更新（订阅模式更新不弹确认）；4.20.0-beta.1 第二版测试版：运行/日志双视图切换、设置未保存提示与搜索空态、弹层焦点管理与 Esc 分层关闭、开关改为 macOS 38×22 规格、青紫渐变收敛为系统蓝单色，版本比较支持预发布号；4.20.0-beta.3 十个核心模块按契约测试完全重写（242 条断言）：修「单项选择题（多选、错选均不得分）」被误判成多选、填空答案双层包装未剥、短语取最长实词在同长度时结果不确定，并统一题号剥离与注释口径
+    version: '4.20.22',  // 4.20.22 加规范化条款：新增 Legal 模块统一存放「用户守则 / 隐私协议 / 免责协议」三份文书（v1.0，2026-12-20），设置里新增「守则与隐私」只读页签，三份用折叠面板展示、打开即写阅读回执（只记版本号），首次使用会提示读一遍；仓库同名 TERMS.md / PRIVACY.md / DISCLAIMER.md 由 tools/gen-legal.mjs 从同一份文案生成，测试逐字比对防漂移。文案按脚本实际行为写：明确更新检查访问 GitHub、题干会发到你自己填的 AI 接口、可选飞书 webhook 会上报含题干的日志，删掉「全部数据不出本机」这类做不到的承诺；免责协议挂到 LICENSE 第 4 条。 上版 4.20.21 修英语课作业主观题被静默跳过：页面「提交/保存」在空答案时本来就是 el-button--info is-disabled is-plain 的禁用态，旧判定把它当「已提交」，整道翻译/写作题只打一行「已完成，跳过」，现在要按钮文案是已完成类、或页面出现参考答案/得分/待批阅才算已作答；作业路径不再读考试设置里的「自动填写主观题」（那是考试系统的开关）；认不出作答区时先点一下作答区再找一次编辑器；实在认不出就记进待办而不是当完成；选项按字数过滤正文列表，少于两个不算有选项。 上版 4.20.20 整体逻辑整理：①新增 StepPolicy 结局表，失败后是继续/记待办/停工统一查表，不再各写一份 break/return；②作业里一道题卡住（提交没确认、提交成功但页面没切题）不再让整份作业剩下全不做——已答的题进 processed 不重复写，先多等 6 秒，仍不动就换下一道未作答题，卡住的题记进待办并在结尾汇总；③课件新标签没接管时先复查点击后的完成态，不再出现「记为需人工」下一行紧跟「已完成，跳过」自相矛盾；④停在未确认的作业上时说明其余题目已答完。 上版 4.20.19 修 4.20.18 真机日志里翻出来的四处问题：词汇配对题的输出上限按 expectedRows*40+400 算，5 个编号只有 600 tokens，模型光思考就要三百多（实测 14 字 / 出 359 tokens），一天 5 次里 4 次撞上限被截断、整题判失败或复核白跑，现在下限 1600（按行数 80+1200 递增、封顶 4000），初答与复核撞上限都自动放宽一倍重试一次；同一份作业被主循环与页面观察器并发跑两遍（同一题连发两次请求、可能重复写入），加作业互斥锁并提示跳过重复启动；一次提交失败原本打 5 条日志（提交诊断 / 已点击未确认 / 有按钮未确认 / 未提交成功 / 已停住），压到 3 条、只留各自不同的信息；quiz 课件每节固定空等 15 秒 PhotoSwipe，改先探 6 秒、页面确有 .pswp 节点才续等 9 秒；结束自动上传没触发时也留一行原因，便于区分「没勾选」与「没触发」；4.20.18 自动上报改成跟手动导出一样能看逐条日志：摘要后面按时间接最近 10 条原始日志（条数可在设置里选 0/10/20/40/80），群里直接看到跑到哪道题、哪一步失败，不用再等人导 jsonl；运行结束（已完成 / 已停止）自动把本次全部日志按 12KB 分片推上去，内容与导出那份一致（已脱敏），过去 phase 不是 running 就直接 return，跑完整门课群里没有任何结束信号；面板新增「上传完整日志」按钮可随时手动推一次；4.20.17 讨论区发帖改成先确认再发：帖子发出去删不掉，之前自动提交了跑题帖只能人工删；现在生成后先填进输入框，面板弹出「待发送」条（显示题目与正文、60 秒倒计时），点「发送」才提交，点「放弃」或超时就跳过并记待办；设置里可关掉该确认恢复全自动；4.20.16 主观题答案瘦身：10 分的简述题此前被写成 1500 字九段式（定义 → 九条编号 → 结论），复核阶段还会继续加长（实测 1297 → 1864 字）；现在按分值与题干给字数区间，简述题压到 300 字内、论述题才允许展开，编号只在真需要时用，并点明术语以本题所用数据库产品的定义为准（MySQL 里 SCHEMA 与 DATABASE 同义）；复核改为只纠错压缩、最多比初稿长 5%，超了就保留初稿；输出预算按区间给，不再诱导模型写满；4.20.15 修讨论区发帖跑题：站点把「考核截止时间：2027-01-31/23:59」和真题目排在同一行，字数还更长，旧逻辑按「离输入框最近的文本块」取，把截止时间当成了题目，于是生成一篇「我会提前几天把帖子发完」；现在先取页面标题、剥掉这类元信息，11 字的短题目也不再被丢弃；发言里出现截止 / 刷课 / 卡顿等词会重新生成一次，仍跑题就不发并记为待办；4.20.14 模型框收敛到官方两档：主模型与强模型输入框都加了提示列表，只列 deepseek-flash 与 deepseek-v4-pro，点一下即填；面板文案去掉旧名与历史沿革，只写两档各自的能力（flash 能识图、v4-pro 必须开 OCR），其它服务商仍可自由填；4.20.13 文案纠偏：deepseek-chat / deepseek-reasoner 的视觉能力官方从未写过，它们只是早期把请求指向 v4-flash 非思考 / 思考模式的旧名，且官方公告的停用日期 2026-07-24 已过、定价表与首页都已移除，面板不再说「同样能识图」，改为「官方未说明，且已停用，建议直接填 deepseek-flash」；识别它们的截图请求若被 400 拒绝，仍按 4.20.12 的兜底给出换模型提示；4.20.12 修模型能力误判：deepseek-chat / deepseek-reasoner 是 deepseek-flash 的非思考 / 思考模式别名，官方定价表里 flash 的图像理解是支持，过去把它们和 v4-pro 一起当纯文本拦截图，现在只拦 v4-pro；带图被 400 拒绝时点明「该模型或中转不收图」，并给出开 OCR 或换 flash 的路径；补 gh-proxy.org、gh.monlor.com 的 @connect；4.20.11 上报内容加厚：摘要行之外补一行运行体征（模型、强模型次数、缓存命中、点错纠正、复核分歧、需人工、已跑时长、待补推条数），只带非零项，空转心跳仍是一行，不会每 5 分钟刷一遍同样的零；4.20.10 检查更新参考社区改成分级打：先同时问 GitHub 直连与上次最好用的镜像，不通再换池子里其他镜像，最后才用带缓存的 CDN 兜底，单一镜像下线不再导致整条更新链全灭；镜像池换成实测还活着的三家（gh-proxy.com / gh-proxy.org / gh.monlor.com，社区流传的 ghfast.top、ghproxy.net、gh.llkk.cc、ghp.ci 已集体 503 或连不上），成功的镜像记下来下次直接排第一；CDN 兜底的结果会标注「可能滞后一版」，不会把缓存当最新；任意一轮答出来就立刻收工，正常 1–3 秒、被墙时约 1 秒；4.20.9 修「检查更新三源全超时」：四条通道（raw / Release，各再挂一层 gh-proxy 镜像）并发竞速，谁先返回用谁、其余立即掐断，最坏从 40 秒压到 8 秒；国内直连被墙时镜像兜住（实测直连全断、仅镜像可用时 845ms 拿到结果）；安装页与管理器自动更新（@updateURL、订阅 @scriptUrl）也改走镜像，不再卡在被墙的 raw；检查失败时仍保留「手动下载」入口，并按通道列出失败原因；4.20.8 文案统一：设置页签更名「AI 与答题」，全脚本五处「设置 → AI 与功能」的过期指引一并修正（照旧名找会找不到入口）；面板与教程约 30 处重写，术语、区间与单位、按钮与提示句式统一，去掉「刷完啦~」这类口语；关于页副标题改为显示真实版本；更新源说明按实测体积改写；4.20.7 继续修同类的模型能力假设：①音频按 wav / mp3 白名单过滤，站点给 m4a / ogg / aac 时不再上传后被 400 拒绝，直接走题干与字幕推断；②关掉 OCR 但当前模型是纯文本（v4-pro / chat / reasoner）时自动落回 OCR，不再发一次注定 400 的截图请求；③推理档模型默认输出预算给到 3072，避免思考吃光预算后正文为空、整题白跑，普通模型维持不传上限、不收紧；4.20.6 按模型真实能力分流：deepseek-flash（V4.1-Flash 起）原生支持图片，不该和 deepseek-v4-pro 一起被拦住；现在只对纯文本模型（v4-pro / deepseek-chat / deepseek-reasoner）拦截图，flash 的视觉题照旧交给强模型；音频仍然一律拦，DeepSeek 没有音频输入；4.20.5 修强模型收到图片/音频：deepseek-v4-pro、deepseek-flash 都是纯文本模型，过去关掉 OCR 用截图直传、或听力题带音频时，强模型会连图片/音频一起收到并被服务商拒绝，这一题直接判失败；现在含截图或音频的题默认仍走当前模型，只有新增的「强模型支持图片 / 音频输入」开关打开后才交给强模型（OCR 后的文字题不受影响，照旧走强模型）；4.20.4 macOS 窗口化：顶栏加红黄绿三点，红点收起为悬浮球、黄点折叠到只剩标题栏、绿点加宽到 600px 再点还原，三个都是真实动作；面板改毛玻璃材质（半透明 + backdrop-filter 26px，不支持时回退不透明渐变）并加顶部内高光，过渡曲线统一为 Apple 的 cubic-bezier(.32,.72,0,1)；4.20.3 面板精修：设置按用途重分页（模型 AI / 播放 / 考试 / 反检测 / 队列 / 上报与更新），上报与版本更新不再挤在模型页；修掉更新说明里「换 GitHub API」「读脚本头部 @version」两处过期文案；「更多」菜单按进度与数据 / 排查与帮助分组；待机指引新增「环境自检」入口；设置搜索命中后清空可回到原页签；4.20.2 上报新增「立即推送状态」：手动发一次自动推送那份摘要，不再只能发测试消息；4.20.1 检查更新改轻量清单：主源只读 version.json（约 150 字节），失败换 Release 清单，再失败才下载整包，修国内网络下检查更新报 404 / 超时；4.20.0 正式版：运行视图待机指引填满空闲区、更新检查改 raw 主源 + Release 兜底、面板与文档一致性整理；4.20.0-beta.4 更新源改用 raw 主源 + Release 兜底（Release 下载链在国内时通时断）；4.20.0-beta.3 修正版权声明表述；4.20.0-beta.1 Aurora Dock：UI/交互重写、日志批处理与筛选、运行概览与统计、设置搜索/校验/导入导出、快捷键与布局记忆；4.0.1 起支持 T/F 判断题；4.0.2 增强懒加载/页面级编辑器识别；4.0.3 修复写入后未确认提交仍切节；4.0.4 识别安全核验并暂停等待人工验证；4.1.0 贝塞尔鼠标轨迹、点击节流、自适应风控降速；4.1.1 讨论区自动发帖；4.1.2 主观题内嵌选择题短答 + 提交确认增强；4.1.3 选择题识别放宽 + 主观题结构诊断；4.1.4 截图像素预算防渲染进程崩溃；4.1.5 讨论区诊断/手动重试/失败不跳过；4.1.6 考试须知约束（仅一次提交、每空一词）；4.1.7 考试须知页识别与进入试卷；4.1.8 日志容量与异常堆栈增强；4.1.9 API 请求/用量明细日志；4.2.0 考试须知跨页记忆（每空一词真正生效）；4.2.1 ASR 重试 + 填空语法/原文用词约束 + 选择题反干扰提示；4.2.2 ASR 失败定位日志；4.2.3 跨域音频三级降级读取（修 Failed to fetch）；4.2.4 长题截图降压与主线程让出（修页面无响应）；4.2.5 已作答判断加稳定窗口（修重复作答）；4.2.6 选项选中态识别不再被隐藏 input 误导；4.2.7 以站点“答案保存成功”标记判定已作答；4.3.0 选择题复核/裁决 + 图片填空照抄词形；4.4.0 内测版：环境自检 + 使用教程 + 首次引导、版本号与日志容量统一常量化、清理死代码；4.4.1 交卷后的结果/阅卷页不再继续作答（此前会重复答题并白烧 API 额度）；4.5.0 分层模型：普通题走当前模型，只有复核分歧裁决、解析失败重试、中文/图片填空才调用强模型，兼顾价格、速度与正确率；4.5.1 强模型示例名改为官方现行 deepseek-v4-pro（deepseek-chat/reasoner 为旧命名）；4.5.2 修请求悬挂：加入与 GM 超时无关的硬性截止，强模型 165s / 普通模型 75s 无响应即放弃本题继续往下，不再整卷卡死；大题填空输出上限放宽；4.6.0 选择题改为按“选项原文”定位后点击，修选项 DOM 顺序与显示字母不一致导致的点错题（AI 答对却被判错）；4.7.0 新增：运行统计与结束报告（API 次数/缓存命中/点错纠正/复核分歧）、结束提示音、未作答日志带完整题干、选项核对失败改为明确告警；4.7.1 课件新标签接管失败自动重试一次（扩展 API 直开），未识别控件的课件改为滚动停留兜底并明确提示；4.7.2 听力音频读取上限 20→45 MiB（长音频此前直接放弃转写），ASR 全失败时明确标注该题建议人工复核；4.8.0 新增节奏档位（快速/标准/稳妥），一键把思考、节流、长休、题间间隔整体缩放到 0.18×，35 题从约 15 分钟压到 4 分钟上下；4.8.1 修“看完一个视频后站点退回未完成清单页就不动了”：识别该页并点回去继续，找不到入口就按课堂号跳回 lms-graph 续跑；4.8.2 修“捕获地址=无”：课件链接在祖先 <a> 上时也能取到直开地址，并输出候选链接诊断；4.8.3 课件打不开时不再整门课停工：记为需人工、跳到下一节继续，结束时集中列出；4.9.0 新增「答案沉淀」：交卷后在阅卷页本地提取错题与正确答案，存成本地错题本可复制，不联网不外发；4.9.1 修“未完成清单页 ↔ 课程根页 来回跳、课程根显示未找到知识图谱”：改用上次小节地址回跳，并加防循环守卫；4.10.0 重做选项点选：只用“当前 DOM 上的目标项是否真被选中”做终检，必要时用原生 input 事件强制选中，并把原文改动限制为「唯一完全相等」才采纳；4.11.0 修“填空字面与正确答案一致却判 0 分”（Z2 Q4、C2 Q21 同型）：填空统一定在清洗+回读，另补课本量词搭配表与中文翻译优先课本原词；4.11.1 把听力/多空填空也纳入强模型，并要求答案代回原句自检；4.12.0 新增「批量预答」（Batch Prompting）：整页渲染的考试里，把后面 2 道短题干选择题合成一次请求预取答案，默认关闭；4.13.0 刷课可按任务类型过滤（只刷视频/图文、不碰作业），课程队列显示每门课上次的未完成明细并默认跳过已全部完成的课；4.13.1 修“日志搜索框被浏览器自动填充成 API 地址导致日志被过滤成空”，并给搜索框加一键清空；4.13.2 修 C3 里 7 道单选“AI 答对却点到别的选项”：选项文字带字母标签导致原文核对永远失败、退回按 DOM 序号推的字母盲点，改为剥字母后精确比对 + 字母可信度判定 + 可信才按字母、否则留空待人工；4.15.0 设置页新增「测试连接」：用最小请求实测地址/Key/模型名（含强模型），直接显示 HTTP 状态与耗时；4.15.1 修两个模型都报 404：API 地址只填域名或 /v1、末尾带斜杠时自动补全为 /chat/completions，404/401/400 改为中文定位提示并回显实际请求地址；4.15.2 修「HTTP 200 但回复为空」：测试连接跳过 Anthropic 的 thinking 块、把 max_tokens 从 8 提到 32 防止推理烧光预算，并在选了 Anthropic 格式连 DeepSeek 时提示改用 OpenAI 格式；4.15.3 日志可读性：未处理异常不再打成 [object Object]（解析 code/msg/嵌套 message），课件项判定“需人工”后不再紧接着打印“已完成”自相矛盾（改报站点已标记完成）；4.15.4 讨论区未开启自动发帖/未配 Key 时不再整晚停在本节，改为记入待办并跳过后续继续推进；4.15.5 不再把“目录处理完但有课件没打开”报成“课程刷完啦”，改为明确列出待人工项并提示到课程页核对进度；4.16.0 新增阅卷记忆：把阅卷页的正确答案按题干相似度（≥0.82）回灌到填空提示词，作为“课本用词参考”，只在本机保存不外发；错题本的多空答案改为整行保留；4.16.1 修英语主观题/阅读配对题整题失败（“Solver.examNotice is not a function”：须知读取提为顶层 readExamNotice，类内方法只做委托），并把阅读配对/判断题输出上限 400→1600、重试 600→2000，避免模型思考烧光上限后 finish_reason=length 被判定截断；4.17.0 新增运行日志上报：进度/当前任务/停滞时长/错误聚类推送到自建 webhook（默认关闭，地址留空则不发任何请求）；状态变化才推 + 5 分钟兜底心跳，error 立即推，失败入本地队列下次启动补推；4.17.1 显式声明 @connect open.feishu.cn（ScriptCat 的权限模型会校验具体域名，仅靠 @connect * 在部分版本会被拦）；4.18.0 上报健壮性：正文统一补「雨课堂」前缀（飞书自定义关键词校验只看字面，漏带会被静默拒收 19024），改按 UTF-8 字节截断到 15KB（原按字符截 18000，中文实际超 20KB 上限报 9499），整点/半点前后 20 秒内不发心跳（避开飞书 11232 批量限流）；4.18.1 上报信息量放开，以“是否影响使用体验”为界，不再用截断控噪音：任务标题 30→200 字、明细 40→200 字、错误正文 200→2000 字（保留完整堆栈与请求参数），离线队列 20→200 条；错误改为指纹聚合（同指纹 60 秒内只详报一条，心跳附带「高频 xxx×N」），取代原来的整句去重；新增出站脱敏，命中 sk-/Bearer/data:image/超长 base64 时打码后再发，避免放开的字数把题干图片或密钥带出去，并修复停滞告警被心跳刷新后失效的死代码；4.19.0 更新通道落地到面板：新增「版本与更新」区，可手动检查更新、看新版说明、一键打开安装页，自动检查每 24 小时一次且可关；更新源可在面板改（默认 GitHub Release，换成自己的镜像不用改代码）；补 @updateURL/@downloadURL 供管理器自动更新，并新增配套订阅脚本走静默更新（订阅模式更新不弹确认）；4.20.0-beta.1 第二版测试版：运行/日志双视图切换、设置未保存提示与搜索空态、弹层焦点管理与 Esc 分层关闭、开关改为 macOS 38×22 规格、青紫渐变收敛为系统蓝单色，版本比较支持预发布号；4.20.0-beta.3 十个核心模块按契约测试完全重写（242 条断言）：修「单项选择题（多选、错选均不得分）」被误判成多选、填空答案双层包装未剥、短语取最长实词在同长度时结果不确定，并统一题号剥离与注释口径
     release: {            // 更新通道：改仓库就改这里（订阅脚本与面板默认值同源）
       owner: 'Yike0729',
       repo: 'yuketang-helper',
@@ -96,7 +96,8 @@
       courseQueue: 'ykt_course_queue_v1', // 跨课程队列：状态、当前 classroomId、各项结果
       courseProgress: 'ykt_course_progress_v1', // 每门课上次看到的目录快照（未完成明细），用于队列预筛与展开查看
       userStopped: 'ykt_user_stopped', // 用户已点击停止刷课（持久化，防止重新加载后自动恢复）
-      onboard: 'ykt_onboarded_v1' // 新手引导是否已看过（只自动弹一次，之后可在「更多 → 使用教程」打开）
+      onboard: 'ykt_onboarded_v1', // 新手引导是否已看过（只自动弹一次，之后可在「更多 → 使用教程」打开）
+      legalAck: 'ykt_legal_ack_v1' // 已阅读的条款版本（只存文档版本号，不含时间戳以外的信息）
     }
   };
 
@@ -1374,6 +1375,16 @@
       try { localStorage.setItem(Config.storageKeys.courseProgress, JSON.stringify(next)); } catch (_) { /* ignore */ }
     },
 
+    // 条款阅读回执：只记文档版本，用来决定首次使用时要不要提示去读一遍
+    getLegalAck() {
+      const raw = localStorage.getItem(Config.storageKeys.legalAck);
+      const saved = Utils.safeJSONParse(raw, null);
+      return saved && typeof saved === 'object' ? String(saved.version || '') : '';
+    },
+    setLegalAck(version) {
+      try { localStorage.setItem(Config.storageKeys.legalAck, JSON.stringify({ version: String(version || '') })); } catch (_) { /* 存储满时忽略 */ }
+      return String(version || '');
+    },
     getPendingAutoStart() {
       const raw = localStorage.getItem(Config.storageKeys.pendingAutoStart);
       const saved = Utils.safeJSONParse(raw, null);
@@ -2635,7 +2646,7 @@
     .sheet-search input { width: 100%; height: 30px; padding: 0 28px; border-radius: 9px; border: 1px solid transparent; background: var(--fill); color: var(--text); font-size: 11.5px; }
     .sheet-search input:focus { outline: none; border-color: transparent; box-shadow: 0 0 0 3px var(--focus); }
     .sheet-search svg { position: absolute; left: 9px; top: 50%; width: 13px; height: 13px; transform: translateY(-50%); color: var(--faint); }
-    .tabs { flex: 0 0 auto; display: flex; gap: 2px; padding: 7px 10px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); }
+    .tabs { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 2px; row-gap: 3px; padding: 7px 10px; overflow: visible; border-bottom: 1px solid var(--line); }
     .tabs::-webkit-scrollbar { display: none; }
     .tab { flex: 0 0 auto; padding: 6px 10px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 650; white-space: nowrap; }
     .tab:hover { color: var(--text); background: rgba(148, 163, 184, .1); }
@@ -2674,7 +2685,32 @@
     .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
     .field-error { margin-top: 4px; color: var(--err); font-size: 10.5px; font-weight: 600; }
     .item.invalid { border-color: rgba(251, 113, 133, .5); background: rgba(127, 29, 29, .12); }
-    .sheet-foot { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 9px 12px 11px; border-top: 1px solid var(--line); background: var(--bg-soft); }
+    /* 条款页是只读页：没有可保存的东西，把底部写入类按钮收起来，避免误以为要保存 */
+  #settings.on-legal .sheet-foot #save_settings,
+  #settings.on-legal .sheet-foot #btn-reset-settings,
+  #settings.on-legal .sheet-foot #btn-export-conf,
+  #settings.on-legal .sheet-foot #btn-import-conf,
+  #settings.on-legal .sheet-foot #settings-dirty { display: none; }
+  /* 条款页：三份文档用 details 折叠，正文按小节排，长文本保持可读行高 */
+  .legal-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .legal-head .hint { margin: 0; padding: 0; background: none; font-size: 10.5px; }
+  .legal-body { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+  .legal-doc { border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
+  .legal-doc summary { display: flex; align-items: center; gap: 8px; padding: 10px 12px; cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--fg, #eaeaef); list-style: none; }
+  .legal-doc summary::-webkit-details-marker { display: none; }
+  .legal-doc summary::before { content: '▸'; font-size: 10px; color: var(--muted, #8e8e93); transition: transform .16s ease; }
+  .legal-doc[open] summary::before { transform: rotate(90deg); }
+  .legal-doc summary:hover { background: rgba(255, 255, 255, .03); }
+  .legal-name { flex: 1; min-width: 0; }
+  .legal-ver { font-size: 10px; font-weight: 500; color: var(--muted, #8e8e93); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; }
+  .legal-lead { padding: 0 12px 8px; font-size: 11.5px; line-height: 1.65; color: var(--muted, #8e8e93); }
+  .legal-sec { padding: 2px 12px 6px; }
+  .legal-h { font-size: 11.5px; font-weight: 600; margin: 6px 0 4px; }
+  .legal-sec ul { margin: 0; padding-left: 16px; }
+  .legal-sec li { font-size: 11.5px; line-height: 1.7; color: var(--muted, #8e8e93); margin-bottom: 3px; }
+  .legal-sec li::marker { color: rgba(94, 234, 212, .75); }
+  .legal-foot { margin-top: 10px; line-height: 1.6; }
+  .sheet-foot { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 9px 12px 11px; border-top: 1px solid var(--line); background: var(--bg-soft); }
     .sheet-foot .grow { flex: 1 1 auto; }
     .sheet-foot button { height: 32px; padding: 0 11px; border-radius: 9px; border: 1px solid transparent; background: var(--fill); color: var(--soft); font-size: 11.5px; font-weight: 600; }
     .sheet-foot button:hover { color: var(--text); background: rgba(120, 120, 128, .30); }
@@ -3095,6 +3131,7 @@
           <button type="button" class="tab" data-tab="stealth" role="tab" aria-selected="false" aria-controls="pane-stealth">反检测</button>
           <button type="button" class="tab" data-tab="queue" role="tab" aria-selected="false" aria-controls="pane-queue">队列</button>
           <button type="button" class="tab" data-tab="data" role="tab" aria-selected="false" aria-controls="pane-data">上报与更新</button>
+          <button type="button" class="tab" data-tab="legal" role="tab" aria-selected="false" aria-controls="pane-legal">守则与隐私</button>
         </div>
         <div class="panes" id="settings-panes">
           <section class="pane on" id="pane-ai" data-pane="ai" role="tabpanel">
@@ -3377,6 +3414,14 @@
             <div id="queue_list" class="queue-list" role="list"></div>
             <div class="hint" style="margin-top:9px">只读取当前雨课堂域名下你可见的课程（优先走同源 courses/list 接口，失败回退页面目录），不会选课，也不上传信息。一门课确认完成后才进入下一门，运行期间受多标签租约保护。</div>
           </section>
+          <section class="pane" id="pane-legal" data-pane="legal" role="tabpanel">
+            <div class="legal-head">
+              <div class="group-title">用户守则 · 隐私协议 · 免责协议</div>
+              <div class="hint" id="legal-meta">文档版本 --，更新于 --</div>
+            </div>
+            <div id="legal-body" class="legal-body"></div>
+            <div class="hint legal-foot">仓库里另有同名的 <b>TERMS.md</b> / <b>PRIVACY.md</b> / <b>DISCLAIMER.md</b>，与本页由同一份文案生成；与 LICENSE 冲突时以 LICENSE 为准。</div>
+          </section>
         </div>
         <div class="sheet-foot">
           <button type="button" class="ghost" id="btn-reset-settings">恢复默认</button>
@@ -3394,7 +3439,7 @@
           <div class="modal-title" id="about-title">雨课堂刷课助手</div>
           <div class="modal-ver" id="about-ver">Aurora Dock</div>
           <div class="modal-body">
-            <div>面板可拖动，右下角可缩放。全部在本机运行，日志与配置只存在浏览器 localStorage，不会上传。</div>
+            <div>面板可拖动，右下角可缩放。配置、日志与答案只存在本机 localStorage；只有更新检查会访问 GitHub，若你填了 AI 接口或飞书 webhook，对应内容会发给你自己配置的服务。条款见「设置 → 守则与隐私」。</div>
             <ul class="modal-list">
               <li><span>展开 / 收起面板</span><span class="keys"><kbd>Alt</kbd><i>+</i><kbd>Y</kbd></span></li>
               <li><span>开始 / 停止刷课</span><span class="keys"><kbd>Alt</kbd><i>+</i><kbd>S</kbd></span></li>
@@ -3635,6 +3680,8 @@
       settings: q('#settings'),
       settingsSearch: q('#settings-search'),
       panes: q('#settings-panes'),
+      legalBody: q('#legal-body'),
+      legalMeta: q('#legal-meta'),
       saveSettings: q('#save_settings'),
       closeSettings: q('#close_settings'),
       closeSettings2: q('#close_settings2'),
@@ -5059,6 +5106,21 @@
         safely('加载上报设置', loadReport);
       };
 
+      // 条款页：内容来自 Legal 模块，只在第一次打开时渲染一次；打开即写阅读回执（只记版本号）
+      let legalRendered = false;
+      const renderLegal = () => {
+        if (!ui.legalBody) return;
+        if (!legalRendered) {
+          ui.legalBody.innerHTML = Legal.render();
+          legalRendered = true;
+        }
+        if (ui.legalMeta) ui.legalMeta.textContent = `文档版本 ${Legal.DOC_VERSION}，更新于 ${Legal.UPDATED}`;
+        if (Store.getLegalAck() !== Legal.DOC_VERSION) {
+          Store.setLegalAck(Legal.DOC_VERSION);
+          panel.event('info', '系统', `已阅读条款 v${Legal.DOC_VERSION}（用户守则 / 隐私协议 / 免责协议）`, { meta: { doc: Legal.DOC_VERSION } });
+        }
+      };
+
       const activateTab = (name, fromSearch) => {
         if (!ui.settingTabs.some(tab => tab.dataset.tab === name)) name = 'ai';
         activeTab = name;
@@ -5071,6 +5133,10 @@
         }
         for (const pane of ui.settingPanes) pane.classList.toggle('on', pane.dataset.pane === name);
         ui.panes.scrollTop = 0;
+        ui.settings.classList.toggle('on-legal', name === 'legal');
+        // 只读页里「取消」没有可取消的改动，文案改成「关闭」
+        if (ui.closeSettings2) ui.closeSettings2.textContent = name === 'legal' ? '关闭' : '取消';
+        if (name === 'legal') { try { renderLegal(); } catch (err) { console.warn('条款页渲染失败:', err); } }
       };
 
       const open = (tab) => {
@@ -7635,6 +7701,168 @@
     return { RULES, decide };
   })();
   // __STEP_POLICY_END__
+
+  // 用户守则 / 隐私协议 / 免责协议。
+  // 面板「设置 → 条款」里原样展示，仓库里的 TERMS.md / PRIVACY.md / DISCLAIMER.md
+  // 由同一份文案生成（tools/gen-legal.mjs），避免两处说法不一致。
+  // 写这三份文档的硬规则：只写脚本实际做得到的事 —— 有一句“全部数据不出本机”是假的，
+  // 更新检查会访问 GitHub，用户填了 AI 接口或飞书 webhook 时题干与日志会发到那里去。
+  const Legal = (() => {
+    const DOC_VERSION = '1.0';
+    const UPDATED = '2026-12-20';
+    const CONTACT = 'https://github.com/Yike0729/yuketang-helper/issues';
+
+    const DOCS = [
+      {
+        id: 'terms',
+        file: 'TERMS.md',
+        title: '用户守则',
+        lead: '本守则约定你能用它做什么、不能做什么。安装或使用本脚本，即视为已阅读并同意本守则。',
+        sections: [
+          { h: '适用范围', items: [
+            '本脚本是运行在浏览器用户脚本管理器（ScriptCat / Tampermonkey 等）里的辅助工具，只在你自己已合法登录的雨课堂 / 学堂在线页面上工作，用于播放、翻页、整理与作答辅助。',
+            '仅限个人学习辅助。它不提供任何课程内容、不破解付费内容、不绕过平台的登录与权限。'
+          ] },
+          { h: '你可以做的', items: [
+            '在自己账号下加速播放已购买或已获得权限的课程、自动翻阅课件、自动切换任务点。',
+            '用自己申请的 AI 接口密钥辅助作答，并把结果当作草稿自行核对后再提交。',
+            '在自己或经授权的设备上安装、备份、修改本地配置。'
+          ] },
+          { h: '你不可以做的', items: [
+            '代刷、代考、代课、账号出租或买卖；把本脚本用于他人账号或多人共用账号。',
+            '在明确禁止使用自动化工具的考试、测验、监考场景中使用；考试系统的辅助功能也一样受此限制。',
+            '商业用途：收费代刷、集成进付费服务、作为引流工具分发。',
+            '移除、篡改软件中的版权声明与权利标识；对本软件做反向工程、反编译或再分发（详见 LICENSE）。'
+          ] },
+          { h: 'AI 答案的性质', items: [
+            '答案由你配置的第三方大模型生成，可能出错、可能过时，也可能被页面改动影响。',
+            '它是一份草稿，不是学术成果。把未经核对的 AI 答案作为作业、论文或考试成绩提交，后果由你承担。'
+          ] },
+          { h: '账号与行为责任', items: [
+            '脚本不读取、不保存、不上传你的账号密码与登录凭据。',
+            '使用本脚本产生的全部行为（播放记录、提交记录、发言、成绩）都发生在你的账号下，由你负责。'
+          ] },
+          { h: '授权与终止', items: [
+            '本软件为专有软件，未经著作权人书面许可不得复制、分发、修改或商用（见 LICENSE）。',
+            '违反本守则即自动终止你对本软件的使用授权，你应当立即卸载并删除全部副本。'
+          ] },
+          { h: '守则的变更', items: [
+            '守则会随版本更新调整，最新版本与更新日期在本页顶部与仓库同名文件中同步。',
+            '变更后继续使用视为接受新版本；不接受请停止使用并卸载。'
+          ] }
+        ]
+      },
+      {
+        id: 'privacy',
+        file: 'PRIVACY.md',
+        title: '隐私协议',
+        lead: '这一页只写事实：数据存在哪、什么时候会离开你的电脑、发给谁。作者没有服务器，也没有任何接收你数据的地方。',
+        sections: [
+          { h: '数据存在哪里', items: [
+            '全部配置、进度、答案缓存、错题本、运行日志都写在你这台电脑的浏览器 localStorage 里（键名以 ykt_ 开头）。',
+            '作者不运营后端，没有数据库，也没有埋点统计服务；卸载脚本或清除站点数据即可全部删除。'
+          ] },
+          { h: '本机保存了哪些内容', items: [
+            'AI 接口地址、API Key、模型名。',
+            '功能开关、倍速与节奏、课件与考试设置、反检测设置、课程队列与进度快照。',
+            'AI 答案缓存（按题目与模型哈希）、错题与正确答案、考试须知识别结果。',
+            '运行日志（条数上限在设置里可调）与待补推的上报队列。',
+            '已阅读的条款版本号（只记版本，不记时间以外的任何内容）。'
+          ] },
+          { h: '什么情况下数据会离开本机', items: [
+            '雨课堂 / 学堂在线自身：脚本在你已登录的页面里操作，页面自身与平台服务器的通信不受本脚本控制，按平台隐私政策处理。',
+            '你配置的 AI 接口：题干文本、选项、必要时包括题目截图，会发送到你自己填写的接口地址（例如 DeepSeek）。这些内容受该服务商的隐私政策约束，作者看不到。',
+            '更新检查：访问 GitHub raw / Release 与镜像站获取版本号，只带走一个普通的 HTTP 请求，不携带你的任何本地数据。',
+            '你配置的飞书群机器人（可选，默认关闭）：开启后会上报状态摘要、最近若干条日志，以及运行结束时按 12 KB 分片上传的完整日志。日志里包含题干原文与作答过程，请自行评估这个群还有谁能看到。'
+          ] },
+          { h: '不会做的事', items: [
+            '不收集账号密码、Cookie、通讯录、设备指纹；不做用户画像；不向任何第三方出售或共享数据。',
+            '不在你未配置的情况下主动外发任何请求（除更新检查本身，可在设置里关闭）。'
+          ] },
+          { h: '日志脱敏', items: [
+            '日志写入时即做脱敏：API Key、token、手机号、邮箱等会被替换成掩码，导出与上报用的是同一份已脱敏内容。',
+            '脱敏是尽力而为：题干本身无法脱敏，这也是「附带日志」默认只带 10 条、且需要你主动填 webhook 的原因。'
+          ] },
+          { h: '你的控制权', items: [
+            '随时关闭上报开关、关闭运行结束自动上传、把附带日志条数调成 0。',
+            '在设置里恢复默认、清空日志、清空队列；或在浏览器里清除本站点数据，等同于删除全部本地记录。',
+            '已发到你配置的群里的内容由你自行删除，作者无权也无法访问。'
+          ] },
+          { h: '留存与未成年人', items: [
+            '本地数据一直保留到你清除为止；上报数据的留存取决于你配置的群与服务商。',
+            '未成年人应在监护人知情同意下使用本脚本。'
+          ] },
+          { h: '联系', items: [`隐私相关问题请走仓库 Issues：${CONTACT}`] }
+        ]
+      },
+      {
+        id: 'disclaimer',
+        file: 'DISCLAIMER.md',
+        title: '免责协议',
+        lead: '本协议是 LICENSE 第 4 条「无担保与责任限制」的具体化。与 LICENSE 冲突时，以 LICENSE 为准。',
+        sections: [
+          { h: '按现状提供', items: [
+            '本软件按「现状」与「现有」提供，不附带任何明示或默示担保，包括适销性、特定用途适用性与不侵权担保。',
+            '不承诺无缺陷、不承诺长期可用、不承诺适配任何一次平台改版。'
+          ] },
+          { h: '结果不作保证', items: [
+            '不保证课程一定刷完、任务点一定被平台记为完成、答案一定正确、提交一定成功。',
+            '平台判定以服务端为准：本地显示完成而平台未落账的情况可能发生，脚本会把不确定的项记进待办而不是假装成功。'
+          ] },
+          { h: '风险由使用者承担', items: [
+            '使用本软件可能导致成绩、学分、作业评定受影响，或触发平台风控、限流、账号处罚，以及学校纪律处理。这些后果由使用者自行承担。',
+            '若你所在学校或课程明确禁止自动化工具，请立即停止使用并卸载。'
+          ] },
+          { h: '第三方服务', items: [
+            'AI 接口服务商、GitHub、镜像站、飞书等第三方服务的中断、限流、计费与数据处理政策，与本软件作者无关，作者不承担由此产生的任何责任。'
+          ] },
+          { h: '责任限制', items: [
+            '在法律允许的最大范围内，作者不对因使用或无法使用本软件产生的任何直接、间接、偶然、特殊或后果性损害承担责任，包括利润损失、数据丢失与学业损失。',
+            '本软件免费提供，作者对你承担的全部责任上限为 0 元。'
+          ] },
+          { h: '协议更新与法律适用', items: [
+            '本协议随版本更新，最新版本与日期见本页顶部与仓库 DISCLAIMER.md。',
+            '本协议适用中华人民共和国法律。'
+          ] }
+        ]
+      }
+    ];
+
+    const esc = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+    const render = () => DOCS.map((doc, index) => `
+        <details class="legal-doc"${index === 0 ? ' open' : ''}>
+          <summary><span class="legal-name">${esc(doc.title)}</span><span class="legal-ver">v${DOC_VERSION}</span></summary>
+          <div class="legal-lead">${esc(doc.lead)}</div>
+          ${doc.sections.map((sec, si) => `
+          <div class="legal-sec">
+            <div class="legal-h">${si + 1}. ${esc(sec.h)}</div>
+            <ul>${sec.items.map(item => `<li>${esc(item)}</li>`).join('')}</ul>
+          </div>`).join('')}
+        </details>`).join('');
+
+    const markdown = doc => [
+      `# ${doc.title} · 雨课堂刷课助手`,
+      '',
+      `文档版本 ${DOC_VERSION} · 更新于 ${UPDATED}`,
+      '',
+      `> 本文件与脚本面板「设置 → 条款」中的内容由同一份文案生成（\`tools/gen-legal.mjs\`），请勿只改一处。`,
+      '',
+      doc.lead,
+      '',
+      ...doc.sections.flatMap((sec, si) => [`## ${si + 1}. ${sec.h}`, '', ...sec.items.map(item => `- ${item}`), '']),
+      `---`,
+      '',
+      `Copyright (c) 2026 Yike. All rights reserved. 条款总目录见 [README.md](README.md)。`,
+      ''
+    ].join('\n');
+
+    const headings = () => DOCS.map(doc => ({ id: doc.id, title: doc.title, sections: doc.sections.map(sec => sec.h) }));
+    const digest = () => [DOC_VERSION, UPDATED, DOCS.length, DOCS.reduce((n, d) => n + d.sections.length, 0), DOCS.reduce((n, d) => n + d.sections.reduce((m, s) => m + s.items.length, 0), 0)].join('|');
+
+    return { DOC_VERSION, UPDATED, DOCS, render, markdown, headings, digest, esc };
+  })();
+  // __LEGAL_END__
 
   // 主观题答案长度预算：分值 + 题型关键词决定「这题该写多少字」。
   // 旧逻辑只写了「宁可分点写全也不要只写一两句」，10 分的简述题被写成 1500 字九段式，
@@ -14462,6 +14690,11 @@ ${draftText}`;
     try {
       panel = createPanel();
       panel.log(`雨课堂刷课助手 v${Config.version} 已加载`);
+      try {
+        if (Store.getLegalAck() !== Legal.DOC_VERSION) {
+          panel.log(`📄 建议先读一遍「设置 → 守则与隐私」：用户守则 / 隐私协议 / 免责协议（v${Legal.DOC_VERSION}，${Legal.UPDATED}）。填了 AI 接口或飞书 webhook 时，题干与日志会发到那些地方，隐私协议第 3 节写清了。`);
+        }
+      } catch (_) { /* 读不到就不提示，不影响运行 */ }
       try {
         const f = Store.getFeatureConf();
         const on = ['autoAI', 'autoComment', 'useOCR', 'autoSign', 'audioDirect'].filter(k => f[k]);

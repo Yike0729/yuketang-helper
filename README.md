@@ -59,7 +59,17 @@ https://raw.githubusercontent.com/Yike0729/yuketang-helper/main/yuketang.user.js
 
 模型能力按官方口径分流：纯文本模型（`deepseek-v4-pro`、`deepseek-chat`、`deepseek-reasoner`）收不了图片，会自动改走 OCR；`deepseek-flash` 支持图片，可以关掉 OCR 直接识图；音频一律先本地转写再交文字。
 
-配置只存本机浏览器，不上传。远程上报默认关闭，地址留空就不发任何请求。
+配置只存本机浏览器。会离开这台电脑的只有三类，[隐私协议](PRIVACY.md)第 3 节逐条写清了：更新检查（只取版本号）、你自己填的 AI 接口（题干文本与必要时的题目截图）、可选的飞书群机器人（状态摘要与日志）。远程上报默认关闭，地址留空就不发任何请求。
+
+## 条款与隐私
+
+三份文档既是面板页面（设置 → 守则与隐私），也是仓库文件，由同一份文案生成（`node tools/gen-legal.mjs`），不会出现「面板说一套、仓库写另一套」：
+
+| 文档 | 写的是什么 |
+|---|---|
+| [用户守则](TERMS.md) | 能做什么、不能做什么：代刷代考代课、商业分发、考试作弊一律禁止；AI 答案只是草稿，交之前自己核对 |
+| [隐私协议](PRIVACY.md) | 数据存在哪、哪几种情况会离开本机、日志怎么脱敏、你能怎么一键清掉 |
+| [免责协议](DISCLAIMER.md) | 按现状提供、结果不作保证、风险自担；是 [LICENSE](LICENSE) 第 4 条的具体化，冲突时以 LICENSE 为准 |
 
 ## 项目结构
 
@@ -68,6 +78,9 @@ yuketang.user.js      主脚本（单文件，含面板与全部逻辑）
 yuketang.sub.js       订阅脚本，用于静默更新
 version.json          版本清单，检查更新时只读它（发版需同步）
 LICENSE               专有版权声明
+TERMS.md              用户守则（与面板「守则与隐私」同源）
+PRIVACY.md            隐私协议
+DISCLAIMER.md         免责协议
 tools/                回归测试，纯 Node，无需构建
 preview/              面板渲染截图
 ```

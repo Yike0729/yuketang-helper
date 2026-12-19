@@ -62,7 +62,20 @@ q('#view-run')?.click();
 q('#btn-setting').focus(); q('#btn-setting').click();
 check('设置是对话框并管理焦点', q('#settings')?.classList.contains('open') && q('#settings')?.contains(root.activeElement));
 const tabs = [...root.querySelectorAll('.tab')].map(t => t.dataset.tab);
-check('设置分六个页签且上报独立成页', tabs.join(',') === 'ai,play,exam,stealth,queue,data', tabs.join(','));
+check('设置七页签：上报独立成页、条款独占一页', tabs.join(',') === 'ai,play,exam,stealth,queue,data,legal', tabs.join(','));
+check('条款页渲染三份文书', (() => {
+  root.querySelector('.tab[data-tab="legal"]')?.click();
+  const body = q('#legal-body');
+  const text = body?.innerText || body?.textContent || '';
+  return ['用户守则', '隐私协议', '免责协议'].every(name => text.includes(name)) && body.querySelectorAll('details.legal-doc').length === 3;
+})());
+check('条款页写清会外发的三类请求', (() => {
+  const text = q('#legal-body')?.innerText || q('#legal-body')?.textContent || '';
+  return text.includes('GitHub') && text.includes('AI 接口') && text.includes('飞书');
+})());
+check('打开条款页即写阅读回执', (() => {
+  try { return localStorage.getItem('ykt_legal_ack_v1') !== null; } catch (_) { return true; }
+})());
 check('模型页不再混入上报与更新',
   !q('#pane-ai')?.contains(q('#report_hook')) && !q('#pane-ai')?.contains(q('#update_source')) && !q('#pane-ai')?.contains(q('#btn-check-update')));
 root.querySelector('.tab[data-tab="data"]')?.click();
