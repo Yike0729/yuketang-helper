@@ -1244,6 +1244,8 @@
         fillSubjective: saved.fillSubjective !== false,
         perQuestionDelayMs: Number.isFinite(Number(saved.perQuestionDelayMs)) ? Math.min(15000, Math.max(0, Number(saved.perQuestionDelayMs))) : 800,
         batchPrefetch: saved.batchPrefetch === true,
+        // 作业作答方式：answer 直接作答 / preview 只算答案不填写 / backfill 用上次预演回填
+        exerciseMode: ['preview', 'backfill'].includes(saved.exerciseMode) ? saved.exerciseMode : 'answer',
         // 分层模型：默认关闭（避免给没预期的用户悄悄加钱）；开启后只有难题才调用强模型。
         tieredModel: saved.tieredModel === true,
         strongModel: String(saved.strongModel || '').trim(),
@@ -1259,6 +1261,7 @@
         fillSubjective: conf?.fillSubjective !== false,
         perQuestionDelayMs: Number.isFinite(delay) ? Math.min(15000, Math.max(0, delay)) : 800,
         batchPrefetch: conf?.batchPrefetch === true,
+        exerciseMode: ['preview', 'backfill'].includes(conf?.exerciseMode) ? conf.exerciseMode : 'answer',
         tieredModel: conf?.tieredModel === true,
         strongModel: String(conf?.strongModel || '').trim(),
         strongVision: conf?.strongVision === true,
@@ -3393,6 +3396,16 @@
                 <div class="hint">把本道与后面 2 道题干短、选项清晰的选择题合成一次请求，省 2 次网络往返。只在题目一次性全部渲染的页面生效，长材料题、听力题、填空题不参与。代价：同包内一题判断失误可能带偏其他题，默认关闭。</div>
               </div>
             </div>
+            <div class="group">
+              <div class="group-title">作业与随堂测验</div>
+              <div class="item">
+                <span class="label">作答方式</span>
+                <label class="check"><input type="radio" name="ex_mode" id="ex_mode_answer" value="answer">直接作答</label>
+                <label class="check"><input type="radio" name="ex_mode" id="ex_mode_preview" value="preview">先预演：只算答案，不填写不提交</label>
+                <label class="check"><input type="radio" name="ex_mode" id="ex_mode_backfill" value="backfill">用上次预演回填</label>
+                <div class="hint">「先预演」会逐题算一遍答案，把每题的答案写进日志和清单，但不点选项、不写入、不提交，也不占作答配额；算完切到「用上次预演回填」再点开始，脚本按题干逐题核对后填进去（30 分钟内有效，题干改过的那题会现场重算）。预演同样消耗模型额度，一笔钱还是两笔，取决于你预演后是否真的回填。</div>
+              </div>
+            </div>
           </section>
 
           <section class="pane" id="pane-stealth" data-pane="stealth" role="tabpanel">
@@ -3792,6 +3805,9 @@
       cwSlideSeconds: q('#cw_slide_seconds'),
       cwScrollSeconds: q('#cw_scroll_seconds'),
       examAutoSubmit: q('#exam_auto_submit'),
+      exModeAnswer: q('#ex_mode_answer'),
+      exModePreview: q('#ex_mode_preview'),
+      exModeBackfill: q('#ex_mode_backfill'),
       examFillSubjective: q('#exam_fill_subjective'),
       examTiered: q('#exam_tiered'),
       examBatch: q('#exam_batch'),
@@ -5151,7 +5167,7 @@
         rate: { targetRate: 2, buttonSetEnabled: true, directSetEnabled: true, keepAliveEnabled: true, ratechangeBlockEnabled: true },
         flow: { autoSwitch: true, restoreOnStop: true },
         courseware: { slideSeconds: 3, scrollSeconds: 8 },
-        exam: { autoSubmit: false, fillSubjective: true, perQuestionDelayMs: 800, tieredModel: false, strongModel: '', strongVision: false, batchPrefetch: false },
+        exam: { autoSubmit: false, fillSubjective: true, perQuestionDelayMs: 800, tieredModel: false, strongModel: '', strongVision: false, batchPrefetch: false, exerciseMode: 'answer' },
         stealth: {
           enabled: true, humanizeClicks: true, maskFingerprint: true, riskAdapt: true, lowTrace: false,
           apiMinMs: 3500, apiMaxMs: 7500, minThinkMs: 1800, maxThinkMs: 4500, pacePreset: 'normal',
@@ -5204,6 +5220,12 @@
         ui.cwSlideSeconds.value = saved.slideSeconds;
         ui.cwScrollSeconds.value = saved.scrollSeconds;
       };
+      // 三个互斥单选项：值落在 exam.exerciseMode，读回时反填
+      const applyExamMode = mode => {
+        const pick = mode === 'preview' ? ui.exModePreview : mode === 'backfill' ? ui.exModeBackfill : ui.exModeAnswer;
+        [ui.exModeAnswer, ui.exModePreview, ui.exModeBackfill].forEach(el => { if (el) el.checked = el === pick; });
+      };
+      const readExamMode = () => (ui.exModePreview?.checked ? 'preview' : ui.exModeBackfill?.checked ? 'backfill' : 'answer');
       const loadExam = () => {
         const saved = Store.getExamConf();
         ui.examAutoSubmit.checked = saved.autoSubmit;
@@ -5212,6 +5234,7 @@
         if (ui.examTiered) ui.examTiered.checked = saved.tieredModel;
         if (ui.examBatch) ui.examBatch.checked = saved.batchPrefetch === true;
         if (ui.examStrongModel) ui.examStrongModel.value = saved.strongModel || '';
+        applyExamMode(saved.exerciseMode);
       };
       const loadStealth = () => {
         const saved = Store.getStealthConf();
@@ -5427,7 +5450,8 @@
           tieredModel: Boolean(ui.examTiered?.checked),
           batchPrefetch: Boolean(ui.examBatch?.checked),
           strongModel: String(ui.examStrongModel?.value || '').trim(),
-          strongVision: Boolean(ui.examStrongVision?.checked)
+          strongVision: Boolean(ui.examStrongVision?.checked),
+          exerciseMode: readExamMode()
         });
         Store.setReportConf({
           enabled: ui.reportEnabled ? ui.reportEnabled.checked : false,
@@ -5555,6 +5579,7 @@
             if (ui.examBatch) ui.examBatch.checked = conf.exam.batchPrefetch === true;
             if (ui.examStrongModel) ui.examStrongModel.value = conf.exam.strongModel ?? '';
             if (ui.examStrongVision) ui.examStrongVision.checked = conf.exam.strongVision === true;
+            applyExamMode(conf.exam.exerciseMode);
           }
           if (conf.stealth) {
             const s = conf.stealth;
@@ -5657,6 +5682,7 @@
         if (ui.examBatch) ui.examBatch.checked = DEFAULTS.exam.batchPrefetch;
         if (ui.examStrongModel) ui.examStrongModel.value = DEFAULTS.exam.strongModel;
         if (ui.examStrongVision) ui.examStrongVision.checked = DEFAULTS.exam.strongVision;
+        applyExamMode(DEFAULTS.exam.exerciseMode);
         ui.stealthEnabled.checked = DEFAULTS.stealth.enabled;
         ui.stealthLowTrace.checked = DEFAULTS.stealth.lowTrace;
         ui.stealthMaskFingerprint.checked = DEFAULTS.stealth.maskFingerprint;
@@ -8612,6 +8638,73 @@
 
   // 作业题目地图：把「哪题答了、哪题正答、哪题要人工、哪题还没到」摊成一排方块，
   // 数据只来自题号索引的文案与当前选中项，读不到就一律算「还没到」，不猜也不编。
+  // 预演清单：先把答案算出来放着，回填时按题干指纹逐题认领。
+  // 只做数据搬运（哈希 / 查找 / 过期 / 序列化），不碰 DOM、不发请求，便于单测。
+  // 存 sessionStorage 而不是 localStorage：关掉标签页就没了，不会让旧答案在几天后突然被填进去。
+  const Preflight = {
+    TTL: 30 * 60 * 1000,
+    KEY: 'ykt_preflight_v1',
+    // FNV-1a 32 位：只用于「同一道题」的本地匹配，不作为安全哈希
+    hash(text) {
+      let hash = 2166136261;
+      const input = String(text ?? '');
+      for (let i = 0; i < input.length; i++) {
+        hash ^= input.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+      }
+      return (hash >>> 0).toString(16).padStart(8, '0');
+    },
+    make({ fingerprint = '', index = 0, no = '', kind = 'choice', answer = null } = {}) {
+      const sample = String(fingerprint || '').slice(0, 24);
+      return { fp: Preflight.hash(fingerprint), index: Number(index) || 0, no: String(no || ''), kind, answer, at: Date.now(), sample };
+    },
+    find(list, fingerprint) {
+      const fp = Preflight.hash(fingerprint);
+      if (!fp || !Array.isArray(list)) return null;
+      return list.find(item => item && item.fp === fp) || null;
+    },
+    prune(list, now = Date.now(), ttl = Preflight.TTL) {
+      return (Array.isArray(list) ? list : []).filter(item => item && typeof item.at === 'number' && now - item.at <= ttl);
+    },
+    parse(raw) {
+      try {
+        const data = JSON.parse(String(raw || ''));
+        return data && Array.isArray(data.items) ? data : null;
+      } catch (_) { return null; }
+    },
+    dump(items) {
+      return JSON.stringify({ v: 1, at: Date.now(), items: Array.isArray(items) ? items : [] });
+    },
+    read(store) {
+      try {
+        const data = Preflight.parse(store?.getItem?.(Preflight.KEY));
+        return data ? Preflight.prune(data.items) : [];
+      } catch (_) { return []; }
+    },
+    write(store, items) {
+      try {
+        store?.setItem?.(Preflight.KEY, Preflight.dump(items));
+        return true;
+      } catch (_) { return false; }
+    },
+    // 日志/清单里的一行：题型 + 题号 + 答案前若干字
+    describe(item) {
+      if (!item) return '';
+      const no = item.no ? `第 ${item.no} 题` : '本题';
+      if (item.kind === 'fill') {
+        const values = Array.isArray(item.answer) ? item.answer : [];
+        return `${no}（填空 ${values.length} 空）：${values.join(' / ').slice(0, 120)}`;
+      }
+      if (item.kind === 'choice') return `${no}（选择）：${String(item.answer || '').slice(0, 60)}`;
+      return `${no}（主观 ${String(item.answer || '').length} 字）：${String(item.answer || '').replace(/\s+/g, ' ').slice(0, 80)}`;
+    },
+    summary(items) {
+      const list = Array.isArray(items) ? items : [];
+      const count = kind => list.filter(item => item && item.kind === kind).length;
+      return `${list.length} 题（选择 ${count('choice')}、填空 ${count('fill')}、主观 ${count('subjective')}）`;
+    }
+  };
+
   const QMap = {
     stateOf(text, isCurrent) {
       const t = String(text || '');
@@ -8625,7 +8718,11 @@
       return list.map((tab, index) => {
         const text = String(tab?.text ?? tab ?? '');
         const no = (text.match(/\d{1,3}/) || [String(index + 1)])[0];
-        let state = QMap.stateOf(text, index === Number(currentIndex));
+        // 题号文案里能读出状态就用它；读不出（考试题号只有数字、预演还没提交）时允许调用方直接给 state
+        const explicit = tab && typeof tab === 'object' ? String(tab.state || '') : '';
+        let state = ['done', 'doing', 'manual', 'todo'].includes(explicit)
+          ? explicit
+          : QMap.stateOf(text, index === Number(currentIndex));
         if (state !== 'done' && manual.has(index)) state = 'manual';
         return { index, no, label: text.slice(0, 40), state };
       });
@@ -9048,7 +9145,7 @@ ${ocrText}
       const cacheKey = Store.hashAnswerKey(`${API_FORMAT}:${API_URL}:${MODEL_NAME}\nv${ANSWER_PROMPT_VERSION}\n${promptKind}\n${questionPart}\n${audioCachePart}`);
       // 升级那一刻已经存在的旧缓存按旧口径再读一次，命中就顺手搬到新键下，不让它白存到过期。
       const legacyCacheKey = Store.hashAnswerKey(`${API_FORMAT}:${API_URL}:${MODEL_NAME}\n${systemPrompt}\n${prompt}\n${isImage ? question.dataUrl : ''}\n${audioCachePart}`);
-      const useCache = overrides.skipCache !== true;
+      const useCache = overrides.skipCache !== true && this.suppressCache !== true;
       let cachedAnswer = useCache ? Store.getCachedAnswer(cacheKey) : '';
       if (useCache && !cachedAnswer && legacyCacheKey !== cacheKey) {
         const legacyAnswer = Store.getCachedAnswer(legacyCacheKey);
@@ -11348,7 +11445,7 @@ ${ocrText}
       return this.waitNextQuestion(previousFingerprint, 15000);
     }
 
-    async solveExerciseQuestion(root, label = '', { fingerprint = '', cache = null } = {}) {
+    async solveExerciseQuestion(root, label = '', { fingerprint = '', cache = null, plan = null } = {}) {
       let questionRoot = AiWorkspace.getExerciseQuestionBody(root);
       if (!questionRoot) {
         panel.log('未找到题目容器，停止当前轮次');
@@ -11477,8 +11574,12 @@ ${ocrText}
         panel.log(`${label || '当前题目'} 未找到选项，按${kind === 'fill' ? '填空题' : '主观题'}处理`);
         try {
           const mode = Solver.resolveAnswerMode();
-          if (kind === 'fill') await filler.solveFill(questionRoot, mode, blanks);
-          else await filler.solveSubjective(questionRoot, mode);
+          // 回填只在题型对得上时才用：预演认成填空题、这次认出主观题，说明页面结构变了，宁可现场重算
+          const preset = plan && plan.kind === kind ? plan.answer : null;
+          if (preset != null) panel.log(`${label || '当前题目'} 用预演清单回填（不再请求 AI）`);
+          const optionsForFiller = preset == null ? {} : { preset };
+          if (kind === 'fill') await filler.solveFill(questionRoot, mode, blanks, optionsForFiller);
+          else await filler.solveSubjective(questionRoot, mode, optionsForFiller);
         } catch (err) {
           panel.log(`⚠️ ${label || '当前题目'} ${kind === 'fill' ? '填空' : '主观题'}作答失败：${err?.message || err}`);
           return { ok: false, submitted: false, skipped: false, aiFailed: true, fingerprint };
@@ -11519,8 +11620,13 @@ ${ocrText}
       }
 
       const cacheKey = AiWorkspace.normalizeText(questionRoot.innerText || '') || fingerprint;
-      let aiText = cache?.get(cacheKey) || '';
-      if (aiText) {
+      // 回填：预演已经算好这一题的答案，直接点选；写进本次运行缓存，页面回退时不重复请求
+      const plannedAnswer = plan && plan.kind === 'choice' ? String(plan.answer || '') : '';
+      let aiText = plannedAnswer || cache?.get(cacheKey) || '';
+      if (plannedAnswer) {
+        panel.log(`${label || '当前题目'} 用预演清单回填（不再请求 AI）`);
+        cache?.set(cacheKey, aiText);
+      } else if (aiText) {
         panel.log(`${label || '当前题目'} 命中答案缓存，跳过 AI 请求`);
       } else {
         const mode = Solver.resolveAnswerMode();
@@ -11949,6 +12055,9 @@ ${ocrText}
         return true;
       }
 
+      const exerciseMode = Store.getExamConf().exerciseMode;
+      if (exerciseMode === 'preview') return await this.previewExercise(route);
+
       const ready = await Utils.poll(() => Boolean(AiWorkspace.getExerciseContainer()), { interval: 500, timeout: 20000 });
       if (Session.isStopped()) return true;
       if (!ready) {
@@ -11956,6 +12065,14 @@ ${ocrText}
         return false;
       }
 
+      // 回填清单：只在「用上次预演回填」时读一次，30 分钟内有效
+      let planList = [];
+      if (exerciseMode === 'backfill') {
+        try { planList = Preflight.read(window.sessionStorage); } catch (_) { planList = []; }
+        panel.log(planList.length
+          ? `♻️ 回填模式：手上有 ${Preflight.summary(planList)} 的预演清单，逐题按题干核对后填写`
+          : '⚠️ 回填模式：没有可用的预演清单（没跑过预演、超过 30 分钟或标签页被关过），本次按现场作答处理');
+      }
       panel.log(`开始处理作业：${AiWorkspace.getActiveLeafTitle() || route.leafId}`);
       // 本次作业内的答案缓存：页面回退或重新进入同一题时不再重复请求 AI
       const answerCache = new Map();
@@ -12029,7 +12146,11 @@ ${ocrText}
           }
           break;
         }
-        const result = await this.solveExerciseQuestion(currentRoot, label, { fingerprint, cache: answerCache });
+        const planned = exerciseMode === 'backfill' ? Preflight.find(planList, fingerprint) : null;
+        if (exerciseMode === 'backfill' && !planned && planList.length) {
+          panel.log(`📝 ${label} 的题干和预演时不一致（页面改过或题目顺序变了），这一题现场重算`);
+        }
+        const result = await this.solveExerciseQuestion(currentRoot, label, { fingerprint, cache: answerCache, plan: planned });
         if (Session.isStopped()) return true;
         await Stealth.maybeLongBreak();
         processed.add(fingerprint);
@@ -12109,6 +12230,158 @@ ${ocrText}
         const finalItems = QMap.build(tabs0.map(tab => ({ text: AiWorkspace.normalizeText(tab.innerText || '') })), -1, [...manualIdx]);
         panel.setQuestionMap({ items: finalItems });
       }
+      return true;
+    }
+
+    /**
+     * 预演：逐题算答案但不落笔。
+     * 为什么不能“像正常作答一样走一遍但不填”：作业页一页一题，翻页靠提交后自动切题；
+     * 不提交就永远停在第一题。所以改用点题号索引遍历（跟 openNextUnansweredTab 同一套东西）。
+     * 预演期间：不点选项、不写编辑器、不提交、不占作答配额、不读不写答案缓存。
+     */
+    async previewExercise(route) {
+      const first = AiWorkspace.getExerciseContainer();
+      const tabs0 = first ? AiWorkspace.getExerciseQuestionTabs(first) : [];
+      if (!first || !tabs0.length) {
+        panel.log('⚠️ 预演需要一个带题号索引的作业页；当前页面没有题号索引，无法逐题遍历（预演不能提交，站点也不会自动翻页）。已停下，没有改动任何作答内容');
+        panel.resetStartButton('开始刷课');
+        return true;
+      }
+      panel.log(`🧪 预演模式：共 ${tabs0.length} 题。只算答案，不点选项、不写入、不提交，也不占作答配额`);
+      const items = [];
+      const doneIdx = new Set();
+      const manualIdx = new Set();
+      const notes = [];
+      // 预演不读也不写答案缓存：清单本身就是这次的结果，别把“没填进去的答案”当成缓存喂给下次
+      Solver.suppressCache = true;
+      try {
+        for (let i = 0; i < tabs0.length; i++) {
+          if (Session.isStopped()) break;
+          const root = AiWorkspace.getExerciseContainer();
+          if (!root) break;
+          const tabs = AiWorkspace.getExerciseQuestionTabs(root);
+          if (!tabs.length) break;
+          const tab = tabs[i] || tabs0[i];
+          const nameOf = (tabEl, fallbackIndex) => AiWorkspace.normalizeText(tabEl?.innerText || '') || `第 ${fallbackIndex + 1} 题`;
+          const label = nameOf(tab, i);
+          // 切到这一题：题号索引上按 active 态判断，已经在就不用点
+          const activeIndex = tabs.findIndex(item => /active|current|selected|is-active/.test(item.className));
+          if (i > 0 && activeIndex !== i && tab) {
+            const before = AiWorkspace.getExerciseFingerprint();
+            try { await Utils.humanClick(tab); } catch (_) { /* 点不动就按当前页读 */ }
+            const switched = await Utils.poll(() => {
+              const now = AiWorkspace.getExerciseFingerprint();
+              return Boolean(now && now !== before);
+            }, { interval: 300, timeout: 8000 });
+            if (Session.isStopped()) break;
+            if (!switched) panel.log(`⚠️ 点了第 ${i + 1} 题的题号但页面没换题，按当前页面的内容继续`);
+          }
+          const drawMap = () => {
+            const list = AiWorkspace.getExerciseQuestionTabs(AiWorkspace.getExerciseContainer()) || tabs;
+            panel.setQuestionMap({
+              items: QMap.build(
+                list.map((item, index) => ({
+                  text: nameOf(item, index),
+                  state: doneIdx.has(index) ? 'done' : manualIdx.has(index) ? 'manual' : index === i ? 'doing' : 'todo'
+                })),
+                i,
+                []
+              )
+            });
+          };
+          drawMap();
+
+          const latest = AiWorkspace.getExerciseContainer() || root;
+          const questionRoot = AiWorkspace.getExerciseQuestionBody(latest) || latest;
+          const fingerprint = AiWorkspace.getExerciseFingerprint(latest);
+          if (!fingerprint) {
+            manualIdx.add(i);
+            notes.push(`${label}：题干没读到，预演跳过`);
+            panel.log(`⏭ ${label} 题干没读到，预演跳过这一题`);
+            drawMap();
+            continue;
+          }
+          if (AiWorkspace.isExerciseAnswered(questionRoot.closest?.('.container-problem') || latest)) {
+            doneIdx.add(i);
+            panel.log(`ℹ️ ${label} 站点显示已有作答内容，预演不再算它`);
+            drawMap();
+            continue;
+          }
+
+          let entry = null;
+          try {
+            const options = AiWorkspace.getExerciseOptions(questionRoot);
+            if (options.length) {
+              const mode = Solver.resolveAnswerMode();
+              const questionInput = await Solver.prepareQuestion(questionRoot, mode);
+              if (!questionInput) throw new Error(mode === 'vision' ? '截图失败' : 'OCR 结果过短');
+              const answer = await Solver.askAIWithLadder(questionInput, options.length);
+              if (!answer) throw new Error('模型没有返回答案');
+              entry = Preflight.make({ fingerprint, index: i, no: label, kind: 'choice', answer: String(answer) });
+            } else {
+              const filler = new XuetangxExamRunner();
+              const blanks = await filler.findOrActivateBlankInputs(questionRoot);
+              const mode = Solver.resolveAnswerMode();
+              let planned = null;
+              if (blanks.length) planned = await filler.solveFill(questionRoot, mode, blanks, { dryRun: true });
+              else if (filler.findRichEditor(questionRoot)) planned = await filler.solveSubjective(questionRoot, mode, { dryRun: true });
+              if (planned?.dry) {
+                if (Array.isArray(planned.values)) {
+                  entry = Preflight.make({ fingerprint, index: i, no: label, kind: 'fill', answer: planned.values });
+                } else if (typeof planned.text === 'string' && planned.text.trim()) {
+                  entry = Preflight.make({ fingerprint, index: i, no: label, kind: 'subjective', answer: planned.text });
+                }
+              }
+              if (!entry) throw new Error('认不出作答区（选项/填空框/编辑器都为空）');
+            }
+          } catch (err) {
+            manualIdx.add(i);
+            notes.push(`${label}：${err?.message || err}`);
+            panel.log(`⚠️ ${label} 预演失败：${err?.message || err}`);
+            drawMap();
+            continue;
+          }
+
+          items.push(entry);
+          doneIdx.add(i);
+          panel.log(`🧪 ${Preflight.describe(entry)}`);
+          drawMap();
+          // 预演不占作答配额，但请求节奏照旧按题间间隔走，别把一串请求打到同一天同一秒
+          await Utils.sleep(500 + Math.random() * 700);
+        }
+      } finally {
+        Solver.suppressCache = false;
+      }
+      if (Session.isStopped()) {
+        panel.log('已停止预演，下面是停之前算出来的部分');
+      }
+      const stored = Preflight.write(window.sessionStorage, items);
+      if (items.length) {
+        panel.log(`🧪 预演完成：${Preflight.summary(items)}。清单如下（30 分钟内有效）：`);
+        items.forEach(item => panel.log(`   · ${Preflight.describe(item)}`));
+        if (stored) {
+          panel.log('👉 想填进去：设置 → 考试 → 作业与随堂测验 → 选「用上次预演回填」，再回来点开始；不想填就保持现状，页面一个字都没动');
+        } else {
+          panel.log('⚠️ 浏览器不让写 sessionStorage，清单只留在上面的日志里；重开页面就没了，请先导出日志再决定');
+        }
+      } else {
+        panel.log('预演没有产出可用答案：没有可填的题，页面未改动');
+      }
+      if (notes.length) {
+        panel.log(`⚠️ 有 ${notes.length} 题没算出答案，回填时这些题会现场重算或留给你人工：`);
+        notes.forEach(note => panel.log(`   · ${note}`));
+      }
+      const finalTabs = AiWorkspace.getExerciseQuestionTabs(AiWorkspace.getExerciseContainer()) || tabs0;
+      panel.setQuestionMap({
+        items: QMap.build(
+          finalTabs.map((item, index) => ({
+            text: AiWorkspace.normalizeText(item.innerText || '') || `第 ${index + 1} 题`,
+            state: doneIdx.has(index) ? 'done' : manualIdx.has(index) ? 'manual' : 'todo'
+          })),
+          -1,
+          []
+        )
+      });
       return true;
     }
 
@@ -12568,6 +12841,26 @@ ${ocrText}
           Store.clearPendingAutoStart();
           panel.resetStartButton('开始刷课');
           return;
+        }
+      } else if (route.type === 'quiz') {
+        // 随堂测验：新版学习空间里它和作业共用同一套作答壳（.container-problem + 题号索引）。
+        // 只有确认有题号索引才按作业流程接手；没有索引说明是整页式测验，提交流程还没验证过，
+        // 硬做一半只会把「只答了第一题」当成做完，不如老实说明。
+        const quizRoot = AiWorkspace.getExerciseContainer();
+        const quizTabs = quizRoot ? AiWorkspace.getExerciseQuestionTabs(quizRoot) : [];
+        if (quizTabs.length) {
+          panel.log(`随堂测验：页面结构和作业一致（题号索引 ${quizTabs.length} 个），按作业流程逐题作答`);
+          ok = await this.handleExercise(route);
+          if (this.pendingSubmitBlocked) {
+            this.pendingSubmitBlocked = false;
+            Store.clearPendingAutoStart();
+            panel.resetStartButton('开始刷课');
+            panel.log('⏸ 测验有题目提交未确认：停在这一页不往下切；人工点一次「提交」后重新开始即可');
+            return;
+          }
+        } else {
+          panel.log('随堂测验：这一页没有题号索引（整页式测验），脚本还没验证过它的提交流程，本轮不自动作答，按任务点跳过');
+          ok = true;
         }
       } else if (route.type === 'exercise') {
         ok = await this.handleExercise(route);
@@ -13890,8 +14183,13 @@ ${ocrText}
       return true;
     }
 
-    async solveFill(block, mode, blanks) {
+    async solveFill(block, mode, blanks, opts = {}) {
       if (!blanks.length) throw new Error('未找到填空输入框');
+      // 回填：预演时已经算过这道题，直接用清单里的答案写入，不再截图、不再请求模型
+      if (Array.isArray(opts.preset) && opts.preset.length) {
+        panel.log('♻️ 回填：用预演清单里的填空答案，不再请求 AI');
+        return await this.applyFillAnswers(block, blanks, opts.preset.map(value => String(value ?? '')), opts);
+      }
       const questionInput = await Solver.prepareQuestion(block, mode);
       if (!questionInput) throw new Error(mode === 'vision' ? '截图失败' : 'OCR 结果过短');
       const source = mode === 'vision' ? '题目截图' : `题目 OCR 文本：\n${questionInput}`;
@@ -13981,6 +14279,11 @@ ${ocrText}
           }
         }
       }
+      return await this.applyFillAnswers(block, blanks, answers, opts);
+    }
+
+    // 填空写入：清洗 → 逐空写入并回读 → 汇总。dryRun 时只返回清洗后的答案，不写页面。
+    async applyFillAnswers(block, blanks, answers, opts = {}) {
       // 平台对填空是逐字符比对：多余空格、尾部句号、全角符号、零宽字符都会直接判 0 分。
       // 已经两次出现“字面与正确答案一模一样却 0 分”（Z2 Q4 aggregates、C2 Q21 Forgiveness），
       // 所以这里统一清洗 + 写后回读，不依赖模型吐出来的原始字符串。
@@ -13992,6 +14295,11 @@ ${ocrText}
         .trim()
         .replace(/[。．.;；,，、]+$/g, '')
         .trim();
+      // 预演：清洗完就把答案交回去，不碰页面输入框
+      if (opts.dryRun) {
+        const planned = blank => cleanAnswer(answers[blank]);
+        return { dry: true, values: blanks.map((unused, blank) => planned(blank)) };
+      }
       let filled = 0;
       for (let i = 0; i < blanks.length; i++) {
         const raw = answers[i];
@@ -14038,7 +14346,7 @@ ${ocrText}
      * 英语词汇配对题（平台可能标成“主观题”，实际词库 A-Q + 每行两个中文提示）。
      * 不能走作文/翻译提示或两轮阅卷扩写；必须输出每行两个大写字母并严格校验后写入编辑器。
      */
-    async solveEnglishMatching(block, mode, questionInput) {
+    async solveEnglishMatching(block, mode, questionInput, opts = {}) {
       const rawText = String(block.innerText || '');
       const expectedRows = ExamTools.countMatchingRows(rawText);
       if (mode !== 'vision') {
@@ -14138,9 +14446,10 @@ ${draftPairs.join('\n')}
       } catch (err) {
         panel.log(`⚠️ 配对复核调用失败（${err?.message || err}），保留已通过格式校验的初稿`);
       }
+      const text = pairs.join('\n');
+      if (opts.dryRun) return { dry: true, text };
       const editor = this.findRichEditor(block);
       if (!editor) throw new Error('未找到主观题输入框/富文本编辑器');
-      const text = pairs.join('\n');
       editor.focus();
       await this.fillEditable(editor, text);
       const writtenRaw = String(editor?.value ?? editor?.innerText ?? editor?.textContent ?? '');
@@ -14152,12 +14461,17 @@ ${draftPairs.join('\n')}
       return true;
     }
 
-    async solveSubjective(block, mode) {
+    async solveSubjective(block, mode, opts = {}) {
+      // 回填：预演时已生成过最终稿（含复核压缩），直接写入，不再截图、不再请求模型
+      if (typeof opts.preset === 'string' && opts.preset.trim()) {
+        panel.log('♻️ 回填：用预演清单里的主观题答案，不再请求 AI');
+        return await this.applySubjectiveText(block, opts.preset.trim());
+      }
       const questionInput = await Solver.prepareQuestion(block, mode);
       if (!questionInput) throw new Error(mode === 'vision' ? '截图失败' : 'OCR 结果过短');
       const source = mode === 'vision' ? '题目截图' : `题目 OCR 文本：\n${questionInput}`;
       const { subject, transcript } = this.getSubjectInfo(block);
-      if (subject === 'english-matching') return await this.solveEnglishMatching(block, mode, questionInput);
+      if (subject === 'english-matching') return await this.solveEnglishMatching(block, mode, questionInput, opts);
 
       // 英语阅读 T/F 判断题：平台常把它标成“主观题”，若按作文提示作答会产出上千字长文。
       // 命中明确指令（Write T (true) or F (false) / true or false）时，只让模型输出编号 + T/F。
@@ -14191,6 +14505,7 @@ ${draftPairs.join('\n')}
         pairs.sort((a, b) => a.n - b.n);
         if (pairs.length < 2) throw new Error('AI 未返回有效的 T/F 判断列表');
         const text = pairs.map(pair => `${pair.n}. ${pair.v}`).join('\n');
+        if (opts.dryRun) return { dry: true, text };
         const editor = this.findRichEditor(block);
         if (!editor) throw new Error('未找到主观题输入框/富文本编辑器');
         editor.scrollIntoView({ block: 'center', inline: 'nearest' });
@@ -14304,6 +14619,13 @@ ${draftText}`;
         panel.log(`🔤 检测到逐题解析格式，已压缩为字母答案（${text.length} → ${collapsed.length} 字）`);
         text = collapsed;
       }
+      // 预演：答案已经算好，直接交回去，不写入编辑器、不点提交
+      if (opts.dryRun) return { dry: true, text };
+      return await this.applySubjectiveText(block, text);
+    }
+
+    // 主观题写入：编辑器定位 → 写入 → 回读校验。回填直接复用这一段，不再走生成与复核。
+    async applySubjectiveText(block, text) {
       const editor = this.findRichEditor(block);
       if (!editor) throw new Error('未找到主观题输入框/富文本编辑器');
       editor.scrollIntoView({ block: 'center', inline: 'nearest' });
@@ -14646,6 +14968,24 @@ ${draftText}`;
       panel.log(`识别到 ${totalTasks} 道题目${useNavigation ? '（使用左侧题号导航逐题处理，避免虚拟列表/分页漏题）' : ''}${declaredTotal ? `；页面标称共 ${declaredTotal} 题` : ''}`);
       let done = 0, skipped = 0, failed = 0, alreadyAnswered = 0;
       let haltedByQuota = false;
+      // 考试题号导航里只有数字，没有「已完成」字样，状态得自己记：答过 = done，失败/跳过/留人工 = manual。
+      const examMarks = new Map();
+      const mapCells = () => (nav.length ? nav : tasks).map(entry => ({ number: entry.number }));
+      const drawExamMap = currentNumber => {
+        const cells = mapCells();
+        if (!cells.length) return;
+        panel.setQuestionMap({
+          items: QMap.build(
+            cells.map(entry => ({
+              text: `第 ${entry.number} 题`,
+              state: examMarks.get(entry.number) || (entry.number === currentNumber ? 'doing' : 'todo')
+            })),
+            -1,
+            []
+          )
+        });
+      };
+      drawExamMap(null);
 
       for (let i = 0; i < totalTasks; i++) {
         if (Session.isStopped()) break;
@@ -14658,6 +14998,8 @@ ${draftText}`;
           if (Session.isStopped()) break;
           if (!block) {
             failed++;
+            examMarks.set(questionNo, 'manual');
+            drawExamMap(questionNo);
             panel.log(`⚠️ 第 ${questionNo} 题：题号导航未能定位到题目块`);
             continue;
           }
@@ -14670,6 +15012,7 @@ ${draftText}`;
           }
         }
         const type = this.detectQuestionType(block);
+        drawExamMap(questionNo);
         panel.log(`第 ${i + 1}/${totalTasks} 题${useNavigation ? `（题号 ${questionNo}）` : ''}：${this.typeLabel(type)}`);
         // 点题号后 Vue 会先渲染空壳、再回填已保存答案；立即判断容易误判为“未作答”而重复作答。
         // 先给 1.5 秒稳定窗口，仍然为空才当作未作答，并说明原因。
@@ -14679,6 +15022,8 @@ ${draftText}`;
         }
         if (answered) {
           alreadyAnswered++;
+          examMarks.set(questionNo, 'done');
+          drawExamMap(questionNo);
           panel.log(`第 ${questionNo} 题已有作答内容，跳过重复填写`);
           continue;
         }
@@ -14719,18 +15064,23 @@ ${draftText}`;
             const verified = this.isQuestionAnswered(block, type);
             if (verified) {
               done++;
+              examMarks.set(questionNo, 'done');
             } else {
               failed++;
+              examMarks.set(questionNo, 'manual');
               RunStats.manualFlags++;
               panel.log(`⚠️ 第 ${questionNo} 题执行了填写但未验证到作答内容，请人工检查`);
             }
           } else {
             skipped++;
+            examMarks.set(questionNo, 'manual');
           }
         } catch (err) {
           failed++;
+          examMarks.set(questionNo, 'manual');
           panel.log(`⚠️ 第 ${questionNo} 题失败：${err?.message || err}`);
         }
+        drawExamMap(null);
         if (Session.isStopped()) break;
         const examGap = Math.round((conf.perQuestionDelayMs + Math.floor(Math.random() * Math.max(200, Math.round(conf.perQuestionDelayMs * 0.6)))) * Stealth.riskMultiplier() * Stealth.paceScale());
         await Utils.sleep(Math.min(60000, examGap));

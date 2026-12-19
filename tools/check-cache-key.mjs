@@ -35,7 +35,7 @@ ok('迁移只打一行说明', /命中旧口径缓存，已迁移到新键/.test
 ok('新键与旧键相同时不做二次查询', /legacyCacheKey !== cacheKey/.test(src));
 
 // ---------- skipCache ----------
-ok('重试可绕过缓存读', /const useCache = overrides\.skipCache !== true;/.test(src));
+ok('重试可绕过缓存读', /const useCache = overrides\.skipCache !== true && this\.suppressCache !== true;/.test(src));
 ok('绕过时也不写缓存', /if \(useCache && typeof answerText === 'string' && answerText\.trim\(\)\) \{/.test(src) && /Store\.setCachedAnswer\(cacheKey, answerText\);/.test(src));
 ok('阶梯作答首轮不绕过', /if \(attempt > 0\) pass\.skipCache = true;/.test(src));
 
