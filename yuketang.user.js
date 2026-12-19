@@ -7970,6 +7970,86 @@
   })();
   // __MATCHING_PAIRS_END__
 
+  // 待办按原因归组：过去结尾只有一串「第 N 题：……」的散行，十道题里三条都是
+  // 「没识别到作答控件」，看不出到底是页面结构变了、还是脚本能力缺口。
+  const ManualDigest = (() => {
+    const LABELS = {
+      'no-control': '认不出作答区',
+      'audio-record': '口语/录音题',
+      'cross-origin-frame': '跨域 iframe',
+      'frame-no-editor': 'iframe 里没编辑器',
+      'no-question-text': '题干没取到',
+      'submit-unconfirmed': '提交没确认',
+      'no-auto-switch': '页面没切题',
+      quota: '名额让位'
+    };
+    // 按首次出现排序，同一原因只出一行；labels 只留题号，避免把题号与原因混进同一串
+    function group(list) {
+      const items = Array.isArray(list) ? list : [];
+      const out = [];
+      const at = new Map();
+      for (const item of items) {
+        const code = String(item?.code || 'unknown');
+        const label = String(item?.label || '');
+        if (!at.has(code)) {
+          at.set(code, out.length);
+          out.push({ code, label: LABELS[code] || '其它情况', count: 0, labels: [] });
+        }
+        const row = out[at.get(code)];
+        row.count += 1;
+        if (label) row.labels.push(label);
+      }
+      return out;
+    }
+    // 一行话说清「几题、都是什么原因、哪几题」：理由相同的题合并，题号最多列 4 个
+    function line(list, perGroup = 4) {
+      const groups = group(list);
+      if (!groups.length) return '';
+      return groups.map(g => {
+        if (!g.labels.length) return `${g.label} ${g.count} 题`;
+        const head = g.labels.slice(0, perGroup).join('、');
+        const rest = g.labels.length > perGroup ? ' 等' : '';
+        return `${g.label} ${g.count}（${head}${rest}）`;
+      }).join('、');
+    }
+    return { LABELS, group, line };
+  })();
+
+  // 「题块附近有没有能写的编辑器」——只写日志线索，不自动采用。
+  // 相邻题的编辑器往往只差几十像素，按距离自动挑有把答案写进别的题的实盘风险；
+  // 先把线索记下来，等真机日志确认安全再谈自动采用。
+  const Nearby = (() => {
+    function scan(cands, blockRect) {
+      const bTop = Number(blockRect?.top) || 0;
+      const bHeight = Number(blockRect?.height) || 0;
+      const bBottom = Number(blockRect?.bottom) || (bTop + bHeight);
+      const rows = (Array.isArray(cands) ? cands : []).map(c => {
+        const top = Number(c?.top) || 0;
+        const height = Number(c?.height) || 0;
+        const bottom = Number(c?.bottom) || (top + height);
+        const inBlock = bottom > bTop && top < bBottom;
+        const gap = top >= bBottom ? top - bBottom : (bottom <= bTop ? bTop - bottom : 0);
+        return {
+          kind: String(c?.kind || '编辑器'),
+          inBlock,
+          side: top >= bBottom ? '下方' : (bottom <= bTop ? '上方' : '重叠'),
+          gap: Math.max(0, Math.round(gap))
+        };
+      });
+      rows.sort((x, y) => (x.inBlock === y.inBlock ? x.gap - y.gap : (x.inBlock ? -1 : 1)));
+      return rows;
+    }
+    function describe(cands, blockRect) {
+      const rows = scan(cands, blockRect);
+      if (!rows.length) return '';
+      const first = rows[0];
+      const where = first.inBlock ? '与题块重叠处' : `题块${first.side} ${first.gap}px`;
+      const more = rows.length > 1 ? `（可见${first.kind}共 ${rows.length} 个）` : '';
+      return `${where} 有${first.kind}${more}，未采用：可能是别的题或页面级编辑器`;
+    }
+    return { scan, describe };
+  })();
+
   // 认不出作答区时的归因：三类完全不同的原因过去都打成同一句「未找到选项、填空框或主观题编辑器」，
   // 于是「录音题」「作答区在跨域 iframe 里」「真的是空白块要人点」混在一起，看不出该改哪。
   // 这里只做纯判定（不碰 DOM），DOM 取证在调用方收集后传进来，便于单测。
@@ -11132,6 +11212,7 @@ ${ocrText}
       this.attempted = new Set(); // 本轮已尝试过的目录索引，避免末尾回头补刷时对同一失败项死循环
       this.activateIndex = -1;
       this.manualItems = []; // 打不开/未确认完成的目录项，结束时集中报给用户，而不是整门课停在这里
+      this.manualReasons = []; // 同一批待办的结构化原因（{code,label}），结尾按原因归组，不再只给一串散行
       this.manualSet = new Set(); // 对应的目录下标：站点“点开即算完成”时避免立刻打印“已完成”，日志自相矛盾
     }
 
@@ -11610,6 +11691,18 @@ ${ocrText}
           }
         }
         if (!blanks.length && !editor) {
+          // 懒渲染兜底：不少页面要滚到视野里才真正挂载编辑器。滚一下、等 800ms 再全量扫一次，
+          // 比直接判「认不出作答区」少一批假跳过——这是「装了新版还是跳」最可能的残因之一。
+          try {
+            if (typeof questionRoot.scrollIntoView === 'function') questionRoot.scrollIntoView({ block: 'center' });
+            else window.scrollTo({ top: Math.max(0, questionRoot.getBoundingClientRect().top + window.scrollY - 160) });
+          } catch (_) { /* 滚不动就照旧找 */ }
+          await Utils.sleep(800);
+          blanks = await filler.findOrActivateBlankInputs(questionRoot);
+          editor = blanks.length ? null : filler.findRichEditor(questionRoot);
+          if (blanks.length || editor) panel.log(`${label || '当前题目'} 滚动到视野后出现了编辑器，已继续作答`);
+        }
+        if (!blanks.length && !editor) {
           let inBlock = '?';
           let inPage = '?';
           let boxes = '?';
@@ -11638,6 +11731,19 @@ ${ocrText}
           // 跳过也要进待办：这类题不是「已完成」，是脚本认不出作答区，静默放过会让人以为作业全做完了。
           // 归因写清楚（录音题 / 跨域 iframe / 空白块），否则三类问题混成一句，没法修。
           panel.log(`⏭ ${label || '当前题目'} ${verdict.note}（题块内编辑器 ${inBlock} / 整页 ${inPage} / 控件 ${boxes} / iframe ${frames.length} / shadow ${shadowRoots}）`);
+          // 题块外有没有「看着能写」的编辑器：只记线索不采用，下次真机日志就能判断该不该兜底
+          try {
+            const blockRect = questionRoot.getBoundingClientRect?.() || { top: 0, height: 0 };
+            const near = filler.visibleEditors(document, 1200)
+              .filter(el => !questionRoot.contains(el))
+              .slice(0, 6)
+              .map(el => {
+                const rect = el.getBoundingClientRect?.() || { top: 0, height: 0 };
+                return { top: rect.top, height: rect.height, kind: '编辑器' };
+              });
+            const note = Nearby.describe(near, { top: blockRect.top, height: blockRect.height });
+            if (note) panel.log(`🔍 ${note}`);
+          } catch (_) { /* 线索取不到不影响跳过 */ }
           try {
             const skeleton = NoControl.skeleton(questionRoot.outerHTML || '', 520);
             if (skeleton) panel.log(`🔍 题块结构：${skeleton}`);
@@ -12220,6 +12326,7 @@ ${ocrText}
           manualIdx.add(currentIndex);
           RunStats.quotaSkips++;
           this.manualItems.push(`${label}：约 ${score} 分，配额将尽，先让给高分题（可手动完成）`);
+          this.manualReasons.push({ code: 'quota', label });
           panel.log(`⚖️ ${label} 约 ${score} 分：剩余名额 ${quotaLeft} 不够后面 ${leftCount} 题，先跳过低分题，把名额留给高分题`);
           processed.add(fingerprint);
           if (await this.openNextUnansweredTab(fingerprint)) {
@@ -12270,6 +12377,7 @@ ${ocrText}
           stuckNotes.push(label);
           manualIdx.add(currentIndex);
           this.manualItems.push(`${label}：${policy.note}（已跳过，不再重复提交）`);
+          this.manualReasons.push({ code: 'no-auto-switch', label });
           panel.log(`⚠️ ${label}：${policy.note}，已记入待办，继续处理下一道未作答题`);
           if (await this.openNextUnansweredTab(baseline)) {
             if (activeIndex < 0 && tabs.length) currentIndex += 1;
@@ -12282,19 +12390,24 @@ ${ocrText}
           if (result.reason === 'no-control') {
             // 认不出作答区：不是已完成，记进待办，后面统一列出来
             this.manualItems.push(`${label}：没有识别到作答控件（选项/填空框/编辑器都为空）`);
+            this.manualReasons.push({ code: 'no-control', label });
             stuckNotes.push(label);
           } else if (result.reason === 'audio-record') {
             // 口语 / 朗读题要麦克风，脚本永远做不了；单独列出来，别和「脚本出错」混为一谈
             this.manualItems.push(`${label}：这一题要录音或口语作答，脚本不处理，需人工完成`);
+            this.manualReasons.push({ code: 'audio-record', label });
             stuckNotes.push(label);
           } else if (result.reason === 'cross-origin-frame') {
             this.manualItems.push(`${label}：作答区在跨域 iframe 里，脚本写不进去，需人工完成`);
+            this.manualReasons.push({ code: 'cross-origin-frame', label });
             stuckNotes.push(label);
           } else if (result.reason === 'frame-no-editor') {
             this.manualItems.push(`${label}：作答区在 iframe 里但没找到编辑器，需人工看一眼`);
+            this.manualReasons.push({ code: 'frame-no-editor', label });
             stuckNotes.push(label);
           } else if (result.reason === 'no-question-text') {
             this.manualItems.push(`${label}：题干没取到（截图失败或 OCR 文本过短）`);
+            this.manualReasons.push({ code: 'no-question-text', label });
             stuckNotes.push(label);
           }
           // 当前题已完成或不是可作答题型：单击一次下一道未作答题号继续
@@ -12311,6 +12424,7 @@ ${ocrText}
         stuckNotes.push(label);
         manualIdx.add(currentIndex);
         this.manualItems.push(`${label}：${submitPolicy.note}，需人工点一次「提交」`);
+        this.manualReasons.push({ code: 'submit-unconfirmed', label });
         panel.log(`⚠️ ${label}：${submitPolicy.note}，已记入待办，继续处理下一道未作答题`);
         if (await this.openNextUnansweredTab(baseline)) {
           if (activeIndex < 0 && tabs.length) currentIndex += 1;
@@ -12807,6 +12921,8 @@ ${ocrText}
           panel.log(`⚠️ 已到目录末尾，仍有 ${unfinished.length} 项未完成${lockedCount > 0 ? `（其中 ${lockedCount} 项尚未解锁）` : ''}；这些项本轮已尝试或暂不可处理，已停止自动重试`);
           if (this.manualItems.length) {
             panel.log(`📌 其中需要人工处理的有 ${this.manualItems.length} 项：`);
+            const digest = ManualDigest.line(this.manualReasons);
+            if (digest) panel.log(`   · 按原因：${digest}`);
             this.manualItems.forEach(item => panel.log(`   · ${item}`));
           }
           Store.clearPendingAutoStart();
@@ -12819,6 +12935,8 @@ ${ocrText}
         if (this.manualItems.length) {
           const pendingCount = this.manualItems.length;
           panel.log(`📌 本次有 ${pendingCount} 项需要人工处理：`);
+          const digest = ManualDigest.line(this.manualReasons);
+          if (digest) panel.log(`   · 按原因：${digest}`);
           this.manualItems.forEach(item => panel.log(`   · ${item}`));
           // 这些项站点会标记“已完成”（点开即算），但它们并没有真的被打开或看完。
           // 直接喊“课程刷完啦”会让人误以为分数到手，所以这里分开报。
@@ -13478,19 +13596,31 @@ ${ocrText}
     // 注意 [contenteditable="true"] 会漏掉 contenteditable="plaintext-only"，这里统一用属性存在判断。
     static RICH_SELECTOR = 'textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"], .ql-editor, .ProseMirror, .ck-content, .fr-element';
 
-    // 深度查询：同时穿透 open shadow root，避免编辑器在 Web Component 里查不到。
-    deepQueryAll(root, selector, limit = 4000) {
+    // 深度查询：同时穿透 open shadow root 与同源 iframe。
+    // 过去只穿透 shadow root，编辑器放在同源 iframe 里（不少富文本组件就这么干）时
+    // 题块里明明有作答区却查不到，于是整道主观题被判「认不出作答区」跳过。
+    deepQueryAll(root, selector, limit = 4000, depth = 0) {
       const out = [];
-      const walk = node => {
+      const walk = (node, level) => {
         if (!node || !node.querySelectorAll || out.length > limit) return;
         for (const el of node.querySelectorAll(selector)) out.push(el);
         if (out.length > limit) return;
         for (const el of node.querySelectorAll('*')) {
-          if (el.shadowRoot) walk(el.shadowRoot);
+          if (el.shadowRoot) walk(el.shadowRoot, level);
+          if (out.length > limit) return;
+        }
+        if (level >= 2) return;
+        // 只进「看得见」的同源 iframe：跨域的取 contentDocument 会抛错，尺寸为 0 的多半是埋点/广告
+        for (const frame of node.querySelectorAll('iframe')) {
+          let doc = null;
+          try { doc = frame.contentDocument; } catch (_) { doc = null; }
+          if (!doc?.documentElement) continue;
+          if ((frame.offsetWidth || 0) < 40 || (frame.offsetHeight || 0) < 40) continue;
+          walk(doc.documentElement, level + 1);
           if (out.length > limit) return;
         }
       };
-      walk(root);
+      walk(root, depth);
       return out;
     }
 

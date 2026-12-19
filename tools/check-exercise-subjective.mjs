@@ -35,6 +35,19 @@ ok('放弃前先点候选作答区', /\[class\*="answer-area"\], \[class\*="answ
 ok('点完重新找填空框与编辑器', /blanks = await filler\.findOrActivateBlankInputs\(questionRoot\);/.test(src));
 ok('点出了编辑器会打一行说明', /点击作答区后出现了编辑器，已继续作答/.test(src));
 
+// ---------- ③b 同源 iframe 与懒渲染：少一批假「认不出作答区」 ----------
+ok('深度查询会进同源 iframe', /for \(const frame of node\.querySelectorAll\('iframe'\)\)/.test(src));
+ok('取不到 contentDocument 不抛错', /try \{ doc = frame\.contentDocument; \} catch/.test(src));
+ok('递归最多两层，避免钻太深', /if \(level >= 2\) return;/.test(src));
+ok('只进看得见的 iframe（尺寸门槛）', /\(frame\.offsetWidth \|\| 0\) < 40/.test(src));
+ok('放弃前先滚到视野再等一会', /scrollIntoView\(\{ block: 'center' \}\)[\s\S]{0,240}await Utils\.sleep\(800\)/.test(src));
+ok('复扫命中会说一句', /滚动到视野后出现了编辑器，已继续作答/.test(src));
+ok('复扫发生在诊断之前', src.indexOf('滚动到视野后出现了编辑器') > 0
+  && src.indexOf('滚动到视野后出现了编辑器') < src.indexOf('const verdict = NoControl.diagnose('));
+ok('跳过前记下题块外编辑器的线索', /const note = Nearby\.describe\(near, \{ top: blockRect\.top, height: blockRect\.height \}\)/.test(src));
+ok('线索明确写「未采用」，不偷偷写别的题', /未采用：可能是别的题或页面级编辑器/.test(src));
+ok('题块自己的编辑器不算「附近候选」', /filter\(el => !questionRoot\.contains\(el\)\)/.test(src));
+
 // ---------- ④ 跳过进待办 ----------
 ok('认不出作答区时带 reason', /reason: 'no-control'/.test(src));
 ok('题干没取到也带 reason', /reason: 'no-question-text'/.test(src));
