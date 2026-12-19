@@ -1,3 +1,9 @@
+## 4.20.14
+
+- 模型名收敛到官方在售两档：主模型、强模型输入框都挂上提示列表（datalist），下拉里只有 `deepseek-flash` 与 `deepseek-v4-pro`，点一下即填；输入框仍可自由输入，第三方服务商照旧可用。
+- 面板文案去掉旧名沿革，只保留能力差异：`deepseek-flash` 支持图片可关 OCR，`deepseek-v4-pro` 纯文本必须开 OCR。
+- 默认值维持 `deepseek-flash`（OpenAI 格式 + `https://api.deepseek.com/chat/completions`）。
+
 ## 4.20.13
 
 - 文案纠偏：4.20.12 的面板说明写了「chat / reasoner 同样能识图」，这句超出了官方口径。官方只说过它们是 `deepseek-v4-flash` 非思考 / 思考模式的旧名，从没写过它们的视觉能力；公告的停用日期 2026-07-24 已过，定价表与首页也都不再列出。
