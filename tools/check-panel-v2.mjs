@@ -193,6 +193,8 @@ check('关于页副标题由版本驱动', /aboutVer\.textContent = `Aurora Dock
 check('更新说明写明分三轮与 8 秒', /分三轮查/.test(src) && /每条最多等 8 秒/.test(src));
 check('更新失败时也留手动下载入口', /\(r\.checked && r\.newer\) \|\| r\.fail/.test(src) && /手动下载/.test(src));
 check('自动更新地址走镜像', /@updateURL\s+https:\/\/gh-proxy\.com\//.test(src));
+check('讨论题目优先从页面标题取，并剥掉截止时间这类元信息', /getForumTopic\(composer\)/.test(src) && /h1, h2, h3, h4, \[role="heading"\]/.test(src) && /ForumText\.isMeta\(text\)/.test(src));
+check('发言跑题时重新生成一次，仍跑题就不发', /ForumText\.offTopic\(answer, topic\)/.test(src) && /两次都没能对准题目/.test(src));
 check('无未捕获异常', errors.length === 0, errors.join(' | '));
 console.log(`\n${pass}/${pass + fail} 通过`);
 process.exit(fail ? 1 : 0);
