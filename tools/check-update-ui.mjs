@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 面板「版本与更新」端到端：在 jsdom 里点真实按钮，验证状态文案与「立即更新」的出现时机
+// 面板「版本与更新」端到端：在 jsdom 里点真实按钮，验证并发检查、状态文案与「立即更新 / 手动下载」的时机
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
@@ -21,10 +21,11 @@ const { window } = dom;
 const origAttach = window.Element.prototype.attachShadow;
 window.Element.prototype.attachShadow = function (init) { return origAttach.call(this, { ...init, mode: 'open' }); };
 
-let pendingReq = null;
-const opened = [];
-window.GM_xmlhttpRequest = opts => { pendingReq = opts; };
-window.GM_openInTab = url => { opened.push(url); };
+// 并发检查：一次点击会同时打出多条请求，全部收下来按顺序驱动
+let reqs = [];
+const aborted = [];
+window.GM_xmlhttpRequest = opts => { reqs.push(opts); return { abort: () => aborted.push(opts.url) }; };
+window.GM_openInTab = url => { window.__opened = (window.__opened || []).concat(url); };
 window.html2canvas = async () => ({ width: 1, height: 1, toDataURL: () => 'data:image/png;base64,AA==' });
 window.Tesseract = { createWorker: () => ({}), recognize: async () => ({ data: { text: '' } }) };
 window.matchMedia = window.matchMedia || (() => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
@@ -56,10 +57,14 @@ check('默认勾选每天自动检查', q('#update_auto')?.checked === true);
 check('更新源输入框存在且默认留空', q('#update_source') && q('#update_source').value === '');
 check('「立即更新」初始隐藏', q('#btn-do-update')?.hidden === true);
 
-// ---- 发现新版本 ----
+// ---- 发现新版本（四条通道并发，第一个返回就算）----
+reqs = [];
 q('#btn-check-update').click();
-check('点击后发起请求', !!pendingReq, '未捕获到 GM 请求');
-pendingReq.onload({
+check('点击后同时打出四条通道', reqs.length === 4, String(reqs.length));
+check('四条都指向 version.json', reqs.every(r => /version\.json/.test(r.url)), reqs.map(r => r.url).join(' | '));
+check('其中两条走镜像', reqs.filter(r => r.url.startsWith('https://gh-proxy.com/')).length === 2);
+check('检查中按钮置灰', q('#btn-check-update')?.disabled === true);
+reqs[0].onload({
   status: 200,
   responseText: `// ==UserScript==\n// @version      4.21.0\n// ==/UserScript==\n    version: '4.21.0',  // 4.20.0 旧；4.21.0 面板更新端到端验证用的假版本`
 });
@@ -67,52 +72,52 @@ await sleep(50);
 const text1 = q('#update_status')?.textContent || '';
 check('状态显示发现新版本', /发现 4\.21\.0/.test(text1), text1);
 check('状态附带新版说明', /端到端验证/.test(text1), text1);
+check('状态标出走的通道', /经 主源/.test(text1), text1);
 check('「立即更新」已出现', q('#btn-do-update')?.hidden === false);
+check('按钮文案是「立即更新」', q('#btn-do-update')?.textContent === '立即更新', q('#btn-do-update')?.textContent);
 check('检查按钮恢复可点', q('#btn-check-update')?.disabled === false);
+check('其余通道被掐断', aborted.length === 3, String(aborted.length));
 
-// ---- 点立即更新 ----
+// ---- 点立即更新：走镜像，管理器仍能识别 .user.js ----
+window.__opened = [];
 q('#btn-do-update').click();
 await sleep(30);
-check('打开了下载地址', opened.length === 1 && /yuketang\.user\.js$/.test(opened[0]), JSON.stringify(opened));
-check('提示会保留配置', /配置会保留/.test(q('#update_status')?.textContent || ''), q('#update_status')?.textContent);
+const opened = window.__opened || [];
+check('打开的是镜像地址', opened.length === 1 && opened[0].startsWith('https://gh-proxy.com/https://'), JSON.stringify(opened));
+check('地址尾部仍是 .user.js', /yuketang\.user\.js$/.test(opened[0] || ''), opened[0]);
+check('提示走加速镜像', /加速镜像/.test(q('#update_status')?.textContent || ''), q('#update_status')?.textContent);
 
-// ---- 检查失败：三级依次回退 ----
-pendingReq = null;
+// ---- 检查失败：四条通道都没有结果 ----
+reqs = [];
+aborted.length = 0;
 q('#btn-check-update').click();
-const req1 = pendingReq;
-check('首个请求是轻量清单', !!req1 && /version\.json/.test(req1.url), req1 && req1.url);
-req1.onload({ status: 404, responseText: '' });
-await sleep(30);
-const req2 = pendingReq;
-check('主源失败后回退到 Release 清单',
-  !!req2 && req2 !== req1 && /releases\/latest\/download\/version\.json$/.test(req2.url.replace(/\?t=\d+$/, '')),
-  req2 && req2.url);
-if (req2) req2.onload({ status: 404, responseText: '' });
-await sleep(30);
-const req3 = pendingReq;
-check('备源也失败才回退整包',
-  !!req3 && req3 !== req2 && /releases\/latest\/download\/yuketang\.user\.js/.test(req3.url),
-  req3 && req3.url);
-check('整包兜底超时放宽到 20 秒', req3 && req3.timeout === 20000, req3 && String(req3.timeout));
-if (req3) req3.onload({ status: 404, responseText: '' });
+check('失败场景也四条并发', reqs.length === 4, String(reqs.length));
+reqs[0].onload({ status: 404, responseText: '' });
+reqs[1].onerror();
+reqs[2].ontimeout();
+reqs[3].onload({ status: 503, responseText: '' });
 await sleep(60);
 const text2 = q('#update_status')?.textContent || '';
-check('404 显示检查失败', /检查失败/.test(text2) && /404/.test(text2), text2);
-check('失败时列出多源原因', /主源/.test(text2) && /整包/.test(text2), text2);
-check('失败时隐藏「立即更新」', q('#btn-do-update')?.hidden === true);
+check('显示检查失败', /检查失败/.test(text2), text2);
+check('原因按通道分别列出', /主源 HTTP 404/.test(text2) && /备源 网络不可达/.test(text2), text2);
+check('镜像通道的失败也列出', /镜像/.test(text2), text2);
+check('提示可以换镜像', /更新源/.test(text2), text2);
+check('失败时仍给手动下载入口', q('#btn-do-update')?.hidden === false, String(q('#btn-do-update')?.hidden));
+check('手动下载按钮改名', q('#btn-do-update')?.textContent === '手动下载', q('#btn-do-update')?.textContent);
 
 // ---- 改更新源，且该源失效 ----
 const input = q('#update_source');
 input.value = 'https://mirror.example.com/ykt.user.js';
 input.dispatchEvent(new window.Event('change'));
-pendingReq = null;
+reqs = [];
 q('#btn-check-update').click();
-check('改用自定义更新源', pendingReq && pendingReq.url.startsWith('https://mirror.example.com/ykt.user.js'), pendingReq && pendingReq.url);
-pendingReq.onload({ status: 404, responseText: '' });
-await sleep(30);
-pendingReq.onload({ status: 200, responseText: '{"version":"4.24.0","notes":"假版本"}' });
+check('自定义源打第一条', reqs.length === 5 && reqs[0].url.startsWith('https://mirror.example.com/ykt.user.js'), reqs[0] && reqs[0].url);
+check('自定义源超时放宽到 20 秒', reqs[0] && reqs[0].timeout === 20000, reqs[0] && String(reqs[0].timeout));
+reqs[0].onload({ status: 404, responseText: '' });
+reqs[1].onload({ status: 200, responseText: '{"version":"4.24.0","notes":"假版本"}' });
 await sleep(60);
 check('自定义源失效时自动恢复默认', input.value === '', input.value);
+check('状态记录成功版本', /4\.24\.0/.test(q('#update_status')?.textContent || ''), q('#update_status')?.textContent);
 check('状态说明已回退内置源', /已恢复默认/.test(q('#update_status')?.textContent || ''), q('#update_status')?.textContent);
 
 check('无未捕获异常', errors.length === 0, errors.join(' | '));

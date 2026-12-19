@@ -43,9 +43,9 @@ https://raw.githubusercontent.com/Yike0729/yuketang-helper/main/yuketang.user.js
 
 脚本内置更新检查：面板「上报与更新 → 版本与更新」里可以手动检查、看新版说明、一键跳安装页。自动检查每 24 小时一次，可关。
 
-检查本身很轻：先读仓库里的 [`version.json`](https://raw.githubusercontent.com/Yike0729/yuketang-helper/main/version.json)（约 500 字节），取不到再读 Release 附件里的同一份清单，两级都失败才下载整包脚本。国内网络下也是秒回，不会卡在下载上。更新源可在面板里换成自己的镜像，不必改代码；填脚本地址同样能识别。
+检查本身很轻：四条通道同时读 [`version.json`](https://raw.githubusercontent.com/Yike0729/yuketang-helper/main/version.json)（约 500 字节）——raw 与 Release 各一份，再各挂一层 `gh-proxy.com` 镜像，谁先返回用谁，单通道 8 秒封顶。国内直连被墙时由镜像兜住，实测直连全断也能在 1 秒内拿到版本号。更新源可在面板里换成自己的镜像，不必改代码；填脚本地址同样能识别。
 
-同时声明了 `@updateURL` / `@downloadURL`，不装订阅也会收到管理器侧的更新提示。
+同时声明了 `@updateURL`（走镜像）与 `@downloadURL`（官方源），不装订阅也会收到管理器侧的更新提示。
 
 ## 配置
 
