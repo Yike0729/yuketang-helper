@@ -73,14 +73,21 @@ check('检查按钮恢复可点', q('#btn-check-update')?.disabled === false);
 // ---- 点立即更新 ----
 q('#btn-do-update').click();
 await sleep(30);
-check('打开了下载地址', opened.length === 1 && /releases\/latest\/download\/yuketang\.user\.js$/.test(opened[0]), JSON.stringify(opened));
+check('打开了下载地址', opened.length === 1 && /yuketang\.user\.js$/.test(opened[0]), JSON.stringify(opened));
 check('提示会保留配置', /配置会保留/.test(q('#update_status')?.textContent || ''), q('#update_status')?.textContent);
 
 // ---- 检查失败 ----
 pendingReq = null;
 q('#btn-check-update').click();
-pendingReq.onload({ status: 404, responseText: '' });
-await sleep(50);
+const req1 = pendingReq;
+req1.onload({ status: 404, responseText: '' });
+await sleep(30);
+const req2 = pendingReq;
+check('主源失败后自动回退备用源',
+  !!req2 && req2 !== req1 && /releases\/latest\/download\/yuketang\.user\.js/.test(req2.url),
+  req2 && req2.url);
+if (req2) req2.onload({ status: 404, responseText: '' });
+await sleep(60);
 const text2 = q('#update_status')?.textContent || '';
 check('404 显示检查失败', /检查失败/.test(text2) && /404/.test(text2), text2);
 check('失败时隐藏「立即更新」', q('#btn-do-update')?.hidden === true);

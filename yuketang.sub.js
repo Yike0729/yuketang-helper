@@ -3,7 +3,7 @@
 // @name:zh-CN   雨课堂刷课助手 · 订阅
 // @name:en      Yuketang Course Helper · Subscription
 // @namespace    https://github.com/Yike0729
-// @version      4.20.0-beta.3
+// @version      4.20.0-beta.4
 // @description  订阅「雨课堂刷课助手」后，后续版本自动静默更新，不再每次弹安装确认
 // @description:zh-CN 订阅「雨课堂刷课助手」后，后续版本自动静默更新，不再每次弹安装确认
 // @description:en Subscribe to Yuketang Course Helper for silent auto-updates without repeated install prompts.
@@ -22,9 +22,10 @@
 // @connect      open.feishu.cn
 // @connect      cdn.jsdelivr.net
 // @connect      unpkg.com
+// @connect      raw.githubusercontent.com
 // @connect      github.com
 // @connect      objects.githubusercontent.com
 // @connect      api.github.com
 // @connect      *
-// @scriptUrl    https://github.com/Yike0729/yuketang-helper/releases/latest/download/yuketang.user.js
+// @scriptUrl    https://raw.githubusercontent.com/Yike0729/yuketang-helper/main/yuketang.user.js
 // ==/UserSubscribe==

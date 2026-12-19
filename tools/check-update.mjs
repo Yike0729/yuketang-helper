@@ -44,8 +44,10 @@ check('4.10.0 高于 4.9.9（按数字段而非字典序）', Updater.cmpVer('4.
 check('带 v 前缀也能比', Updater.cmpVer('v4.19.0', '4.18.1') === 1);
 
 // ---- 默认更新源 ----
-const expect = `https://github.com/${owner}/${repo}/releases/latest/download/${asset}`;
-check('默认源指向 Release 固定附件名', Updater.defaultSource() === expect, Updater.defaultSource());
+const expect = `https://raw.githubusercontent.com/${owner}/${repo}/main/${asset}`;
+const expectSpare = `https://github.com/${owner}/${repo}/releases/latest/download/${asset}`;
+check('默认源指向 raw 直链', Updater.defaultSource() === expect, Updater.defaultSource());
+check('备用源指向 Release 附件', Updater.spareSource() === expectSpare, Updater.spareSource());
 check('未配置时 sourceOf 用默认源', Updater.sourceOf() === expect);
 
 // ---- 自定义源 ----
