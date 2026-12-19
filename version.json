@@ -1,5 +1,5 @@
 {
-  "version": "4.20.4",
-  "notes": "4.20.4 macOS 窗口化：顶栏加红黄绿三点，红点收起为悬浮球、黄点折叠到只剩标题栏、绿点加宽到 600px 再点还原，三个都是真实动作；面板改毛玻璃材质（半透明 + backdrop-filter），不支持时自动回退不透明渐变；顶部加内高光，过渡曲线统一为 Apple 曲线",
+  "version": "4.20.5",
+  "notes": "4.20.5 修强模型收到图片/音频：deepseek-v4-pro、deepseek-flash 都是纯文本模型，关掉 OCR 走截图直传或听力题带音频时，强模型会连图片/音频一起收到并被服务商拒绝；现在这类题默认仍走当前模型，新增「强模型支持图片 / 音频输入」开关，确认强模型真的支持多模态再打开",
   "page": "https://github.com/Yike0729/yuketang-helper/releases/latest"
 }

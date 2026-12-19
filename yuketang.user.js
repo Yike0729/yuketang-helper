@@ -3,7 +3,7 @@
 // @name:zh-CN   雨课堂刷课助手
 // @name:en      Yuketang Course Helper
 // @namespace    https://github.com/Yike0729
-// @version      4.20.4
+// @version      4.20.5
 // @description  雨课堂/学堂在线刷课助手 v4：自动播放、倍速解锁、任务点切换、AI 答题、课件翻阅、考试辅助，全新 Aurora Dock 面板
 // @description:zh-CN 雨课堂/学堂在线刷课助手 v4：自动播放、倍速解锁、任务点切换、AI 答题、课件翻阅、考试辅助，全新 Aurora Dock 面板
 // @description:en Yuketang/XuetangX course helper v4: auto-play, playback-rate unlock, task-point switching, AI answering, courseware paging and exam assist, packaged in the Aurora Dock panel.
@@ -59,7 +59,7 @@
 
   // ---- 脚本配置，用户可修改 ----
   const Config = {
-    version: '4.20.4',  // 4.20.4 macOS 窗口化：顶栏加红黄绿三点，红点收起为悬浮球、黄点折叠到只剩标题栏、绿点加宽到 600px 再点还原，三个都是真实动作；面板改毛玻璃材质（半透明 + backdrop-filter 26px，不支持时回退不透明渐变）并加顶部内高光，过渡曲线统一为 Apple 的 cubic-bezier(.32,.72,0,1)；4.20.3 面板精修：设置按用途重分页（模型 AI / 播放 / 考试 / 反检测 / 队列 / 上报与更新），上报与版本更新不再挤在模型页；修掉更新说明里「换 GitHub API」「读脚本头部 @version」两处过期文案；「更多」菜单按进度与数据 / 排查与帮助分组；待机指引新增「环境自检」入口；设置搜索命中后清空可回到原页签；4.20.2 上报新增「立即推送状态」：手动发一次自动推送那份摘要，不再只能发测试消息；4.20.1 检查更新改轻量清单：主源只读 version.json（约 150 字节），失败换 Release 清单，再失败才下载整包，修国内网络下检查更新报 404 / 超时；4.20.0 正式版：运行视图待机指引填满空闲区、更新检查改 raw 主源 + Release 兜底、面板与文档一致性整理；4.20.0-beta.4 更新源改用 raw 主源 + Release 兜底（Release 下载链在国内时通时断）；4.20.0-beta.3 修正版权声明表述；4.20.0-beta.1 Aurora Dock：UI/交互重写、日志批处理与筛选、运行概览与统计、设置搜索/校验/导入导出、快捷键与布局记忆；4.0.1 起支持 T/F 判断题；4.0.2 增强懒加载/页面级编辑器识别；4.0.3 修复写入后未确认提交仍切节；4.0.4 识别安全核验并暂停等待人工验证；4.1.0 贝塞尔鼠标轨迹、点击节流、自适应风控降速；4.1.1 讨论区自动发帖；4.1.2 主观题内嵌选择题短答 + 提交确认增强；4.1.3 选择题识别放宽 + 主观题结构诊断；4.1.4 截图像素预算防渲染进程崩溃；4.1.5 讨论区诊断/手动重试/失败不跳过；4.1.6 考试须知约束（仅一次提交、每空一词）；4.1.7 考试须知页识别与进入试卷；4.1.8 日志容量与异常堆栈增强；4.1.9 API 请求/用量明细日志；4.2.0 考试须知跨页记忆（每空一词真正生效）；4.2.1 ASR 重试 + 填空语法/原文用词约束 + 选择题反干扰提示；4.2.2 ASR 失败定位日志；4.2.3 跨域音频三级降级读取（修 Failed to fetch）；4.2.4 长题截图降压与主线程让出（修页面无响应）；4.2.5 已作答判断加稳定窗口（修重复作答）；4.2.6 选项选中态识别不再被隐藏 input 误导；4.2.7 以站点“答案保存成功”标记判定已作答；4.3.0 选择题复核/裁决 + 图片填空照抄词形；4.4.0 内测版：环境自检 + 使用教程 + 首次引导、版本号与日志容量统一常量化、清理死代码；4.4.1 交卷后的结果/阅卷页不再继续作答（此前会重复答题并白烧 API 额度）；4.5.0 分层模型：普通题走当前模型，只有复核分歧裁决、解析失败重试、中文/图片填空才调用强模型，兼顾价格、速度与正确率；4.5.1 强模型示例名改为官方现行 deepseek-v4-pro（deepseek-chat/reasoner 为旧命名）；4.5.2 修请求悬挂：加入与 GM 超时无关的硬性截止，强模型 165s / 普通模型 75s 无响应即放弃本题继续往下，不再整卷卡死；大题填空输出上限放宽；4.6.0 选择题改为按“选项原文”定位后点击，修选项 DOM 顺序与显示字母不一致导致的点错题（AI 答对却被判错）；4.7.0 新增：运行统计与结束报告（API 次数/缓存命中/点错纠正/复核分歧）、结束提示音、未作答日志带完整题干、选项核对失败改为明确告警；4.7.1 课件新标签接管失败自动重试一次（扩展 API 直开），未识别控件的课件改为滚动停留兜底并明确提示；4.7.2 听力音频读取上限 20→45 MiB（长音频此前直接放弃转写），ASR 全失败时明确标注该题建议人工复核；4.8.0 新增节奏档位（快速/标准/稳妥），一键把思考、节流、长休、题间间隔整体缩放到 0.18×，35 题从约 15 分钟压到 4 分钟上下；4.8.1 修“看完一个视频后站点退回未完成清单页就不动了”：识别该页并点回去继续，找不到入口就按课堂号跳回 lms-graph 续跑；4.8.2 修“捕获地址=无”：课件链接在祖先 <a> 上时也能取到直开地址，并输出候选链接诊断；4.8.3 课件打不开时不再整门课停工：记为需人工、跳到下一节继续，结束时集中列出；4.9.0 新增「答案沉淀」：交卷后在阅卷页本地提取错题与正确答案，存成本地错题本可复制，不联网不外发；4.9.1 修“未完成清单页 ↔ 课程根页 来回跳、课程根显示未找到知识图谱”：改用上次小节地址回跳，并加防循环守卫；4.10.0 重做选项点选：只用“当前 DOM 上的目标项是否真被选中”做终检，必要时用原生 input 事件强制选中，并把原文改动限制为「唯一完全相等」才采纳；4.11.0 修“填空字面与正确答案一致却判 0 分”（Z2 Q4、C2 Q21 同型）：填空统一定在清洗+回读，另补课本量词搭配表与中文翻译优先课本原词；4.11.1 把听力/多空填空也纳入强模型，并要求答案代回原句自检；4.12.0 新增「批量预答」（Batch Prompting）：整页渲染的考试里，把后面 2 道短题干选择题合成一次请求预取答案，默认关闭；4.13.0 刷课可按任务类型过滤（只刷视频/图文、不碰作业），课程队列显示每门课上次的未完成明细并默认跳过已全部完成的课；4.13.1 修“日志搜索框被浏览器自动填充成 API 地址导致日志被过滤成空”，并给搜索框加一键清空；4.13.2 修 C3 里 7 道单选“AI 答对却点到别的选项”：选项文字带字母标签导致原文核对永远失败、退回按 DOM 序号推的字母盲点，改为剥字母后精确比对 + 字母可信度判定 + 可信才按字母、否则留空待人工；4.15.0 设置页新增「测试连接」：用最小请求实测地址/Key/模型名（含强模型），直接显示 HTTP 状态与耗时；4.15.1 修两个模型都报 404：API 地址只填域名或 /v1、末尾带斜杠时自动补全为 /chat/completions，404/401/400 改为中文定位提示并回显实际请求地址；4.15.2 修「HTTP 200 但回复为空」：测试连接跳过 Anthropic 的 thinking 块、把 max_tokens 从 8 提到 32 防止推理烧光预算，并在选了 Anthropic 格式连 DeepSeek 时提示改用 OpenAI 格式；4.15.3 日志可读性：未处理异常不再打成 [object Object]（解析 code/msg/嵌套 message），课件项判定“需人工”后不再紧接着打印“已完成”自相矛盾（改报站点已标记完成）；4.15.4 讨论区未开启自动发帖/未配 Key 时不再整晚停在本节，改为记入待办并跳过后续继续推进；4.15.5 不再把“目录处理完但有课件没打开”报成“课程刷完啦”，改为明确列出待人工项并提示到课程页核对进度；4.16.0 新增阅卷记忆：把阅卷页的正确答案按题干相似度（≥0.82）回灌到填空提示词，作为“课本用词参考”，只在本机保存不外发；错题本的多空答案改为整行保留；4.16.1 修英语主观题/阅读配对题整题失败（“Solver.examNotice is not a function”：须知读取提为顶层 readExamNotice，类内方法只做委托），并把阅读配对/判断题输出上限 400→1600、重试 600→2000，避免模型思考烧光上限后 finish_reason=length 被判定截断；4.17.0 新增运行日志上报：进度/当前任务/停滞时长/错误聚类推送到自建 webhook（默认关闭，地址留空则不发任何请求）；状态变化才推 + 5 分钟兜底心跳，error 立即推，失败入本地队列下次启动补推；4.17.1 显式声明 @connect open.feishu.cn（ScriptCat 的权限模型会校验具体域名，仅靠 @connect * 在部分版本会被拦）；4.18.0 上报健壮性：正文统一补「雨课堂」前缀（飞书自定义关键词校验只看字面，漏带会被静默拒收 19024），改按 UTF-8 字节截断到 15KB（原按字符截 18000，中文实际超 20KB 上限报 9499），整点/半点前后 20 秒内不发心跳（避开飞书 11232 批量限流）；4.18.1 上报信息量放开，以“是否影响使用体验”为界，不再用截断控噪音：任务标题 30→200 字、明细 40→200 字、错误正文 200→2000 字（保留完整堆栈与请求参数），离线队列 20→200 条；错误改为指纹聚合（同指纹 60 秒内只详报一条，心跳附带「高频 xxx×N」），取代原来的整句去重；新增出站脱敏，命中 sk-/Bearer/data:image/超长 base64 时打码后再发，避免放开的字数把题干图片或密钥带出去，并修复停滞告警被心跳刷新后失效的死代码；4.19.0 更新通道落地到面板：新增「版本与更新」区，可手动检查更新、看新版说明、一键打开安装页，自动检查每 24 小时一次且可关；更新源可在面板改（默认 GitHub Release，换成自己的镜像不用改代码）；补 @updateURL/@downloadURL 供管理器自动更新，并新增配套订阅脚本走静默更新（订阅模式更新不弹确认）；4.20.0-beta.1 第二版测试版：运行/日志双视图切换、设置未保存提示与搜索空态、弹层焦点管理与 Esc 分层关闭、开关改为 macOS 38×22 规格、青紫渐变收敛为系统蓝单色，版本比较支持预发布号；4.20.0-beta.3 十个核心模块按契约测试完全重写（242 条断言）：修「单项选择题（多选、错选均不得分）」被误判成多选、填空答案双层包装未剥、短语取最长实词在同长度时结果不确定，并统一题号剥离与注释口径
+    version: '4.20.5',  // 4.20.5 修强模型收到图片/音频：deepseek-v4-pro、deepseek-flash 都是纯文本模型，过去关掉 OCR 用截图直传、或听力题带音频时，强模型会连图片/音频一起收到并被服务商拒绝，这一题直接判失败；现在含截图或音频的题默认仍走当前模型，只有新增的「强模型支持图片 / 音频输入」开关打开后才交给强模型（OCR 后的文字题不受影响，照旧走强模型）；4.20.4 macOS 窗口化：顶栏加红黄绿三点，红点收起为悬浮球、黄点折叠到只剩标题栏、绿点加宽到 600px 再点还原，三个都是真实动作；面板改毛玻璃材质（半透明 + backdrop-filter 26px，不支持时回退不透明渐变）并加顶部内高光，过渡曲线统一为 Apple 的 cubic-bezier(.32,.72,0,1)；4.20.3 面板精修：设置按用途重分页（模型 AI / 播放 / 考试 / 反检测 / 队列 / 上报与更新），上报与版本更新不再挤在模型页；修掉更新说明里「换 GitHub API」「读脚本头部 @version」两处过期文案；「更多」菜单按进度与数据 / 排查与帮助分组；待机指引新增「环境自检」入口；设置搜索命中后清空可回到原页签；4.20.2 上报新增「立即推送状态」：手动发一次自动推送那份摘要，不再只能发测试消息；4.20.1 检查更新改轻量清单：主源只读 version.json（约 150 字节），失败换 Release 清单，再失败才下载整包，修国内网络下检查更新报 404 / 超时；4.20.0 正式版：运行视图待机指引填满空闲区、更新检查改 raw 主源 + Release 兜底、面板与文档一致性整理；4.20.0-beta.4 更新源改用 raw 主源 + Release 兜底（Release 下载链在国内时通时断）；4.20.0-beta.3 修正版权声明表述；4.20.0-beta.1 Aurora Dock：UI/交互重写、日志批处理与筛选、运行概览与统计、设置搜索/校验/导入导出、快捷键与布局记忆；4.0.1 起支持 T/F 判断题；4.0.2 增强懒加载/页面级编辑器识别；4.0.3 修复写入后未确认提交仍切节；4.0.4 识别安全核验并暂停等待人工验证；4.1.0 贝塞尔鼠标轨迹、点击节流、自适应风控降速；4.1.1 讨论区自动发帖；4.1.2 主观题内嵌选择题短答 + 提交确认增强；4.1.3 选择题识别放宽 + 主观题结构诊断；4.1.4 截图像素预算防渲染进程崩溃；4.1.5 讨论区诊断/手动重试/失败不跳过；4.1.6 考试须知约束（仅一次提交、每空一词）；4.1.7 考试须知页识别与进入试卷；4.1.8 日志容量与异常堆栈增强；4.1.9 API 请求/用量明细日志；4.2.0 考试须知跨页记忆（每空一词真正生效）；4.2.1 ASR 重试 + 填空语法/原文用词约束 + 选择题反干扰提示；4.2.2 ASR 失败定位日志；4.2.3 跨域音频三级降级读取（修 Failed to fetch）；4.2.4 长题截图降压与主线程让出（修页面无响应）；4.2.5 已作答判断加稳定窗口（修重复作答）；4.2.6 选项选中态识别不再被隐藏 input 误导；4.2.7 以站点“答案保存成功”标记判定已作答；4.3.0 选择题复核/裁决 + 图片填空照抄词形；4.4.0 内测版：环境自检 + 使用教程 + 首次引导、版本号与日志容量统一常量化、清理死代码；4.4.1 交卷后的结果/阅卷页不再继续作答（此前会重复答题并白烧 API 额度）；4.5.0 分层模型：普通题走当前模型，只有复核分歧裁决、解析失败重试、中文/图片填空才调用强模型，兼顾价格、速度与正确率；4.5.1 强模型示例名改为官方现行 deepseek-v4-pro（deepseek-chat/reasoner 为旧命名）；4.5.2 修请求悬挂：加入与 GM 超时无关的硬性截止，强模型 165s / 普通模型 75s 无响应即放弃本题继续往下，不再整卷卡死；大题填空输出上限放宽；4.6.0 选择题改为按“选项原文”定位后点击，修选项 DOM 顺序与显示字母不一致导致的点错题（AI 答对却被判错）；4.7.0 新增：运行统计与结束报告（API 次数/缓存命中/点错纠正/复核分歧）、结束提示音、未作答日志带完整题干、选项核对失败改为明确告警；4.7.1 课件新标签接管失败自动重试一次（扩展 API 直开），未识别控件的课件改为滚动停留兜底并明确提示；4.7.2 听力音频读取上限 20→45 MiB（长音频此前直接放弃转写），ASR 全失败时明确标注该题建议人工复核；4.8.0 新增节奏档位（快速/标准/稳妥），一键把思考、节流、长休、题间间隔整体缩放到 0.18×，35 题从约 15 分钟压到 4 分钟上下；4.8.1 修“看完一个视频后站点退回未完成清单页就不动了”：识别该页并点回去继续，找不到入口就按课堂号跳回 lms-graph 续跑；4.8.2 修“捕获地址=无”：课件链接在祖先 <a> 上时也能取到直开地址，并输出候选链接诊断；4.8.3 课件打不开时不再整门课停工：记为需人工、跳到下一节继续，结束时集中列出；4.9.0 新增「答案沉淀」：交卷后在阅卷页本地提取错题与正确答案，存成本地错题本可复制，不联网不外发；4.9.1 修“未完成清单页 ↔ 课程根页 来回跳、课程根显示未找到知识图谱”：改用上次小节地址回跳，并加防循环守卫；4.10.0 重做选项点选：只用“当前 DOM 上的目标项是否真被选中”做终检，必要时用原生 input 事件强制选中，并把原文改动限制为「唯一完全相等」才采纳；4.11.0 修“填空字面与正确答案一致却判 0 分”（Z2 Q4、C2 Q21 同型）：填空统一定在清洗+回读，另补课本量词搭配表与中文翻译优先课本原词；4.11.1 把听力/多空填空也纳入强模型，并要求答案代回原句自检；4.12.0 新增「批量预答」（Batch Prompting）：整页渲染的考试里，把后面 2 道短题干选择题合成一次请求预取答案，默认关闭；4.13.0 刷课可按任务类型过滤（只刷视频/图文、不碰作业），课程队列显示每门课上次的未完成明细并默认跳过已全部完成的课；4.13.1 修“日志搜索框被浏览器自动填充成 API 地址导致日志被过滤成空”，并给搜索框加一键清空；4.13.2 修 C3 里 7 道单选“AI 答对却点到别的选项”：选项文字带字母标签导致原文核对永远失败、退回按 DOM 序号推的字母盲点，改为剥字母后精确比对 + 字母可信度判定 + 可信才按字母、否则留空待人工；4.15.0 设置页新增「测试连接」：用最小请求实测地址/Key/模型名（含强模型），直接显示 HTTP 状态与耗时；4.15.1 修两个模型都报 404：API 地址只填域名或 /v1、末尾带斜杠时自动补全为 /chat/completions，404/401/400 改为中文定位提示并回显实际请求地址；4.15.2 修「HTTP 200 但回复为空」：测试连接跳过 Anthropic 的 thinking 块、把 max_tokens 从 8 提到 32 防止推理烧光预算，并在选了 Anthropic 格式连 DeepSeek 时提示改用 OpenAI 格式；4.15.3 日志可读性：未处理异常不再打成 [object Object]（解析 code/msg/嵌套 message），课件项判定“需人工”后不再紧接着打印“已完成”自相矛盾（改报站点已标记完成）；4.15.4 讨论区未开启自动发帖/未配 Key 时不再整晚停在本节，改为记入待办并跳过后续继续推进；4.15.5 不再把“目录处理完但有课件没打开”报成“课程刷完啦”，改为明确列出待人工项并提示到课程页核对进度；4.16.0 新增阅卷记忆：把阅卷页的正确答案按题干相似度（≥0.82）回灌到填空提示词，作为“课本用词参考”，只在本机保存不外发；错题本的多空答案改为整行保留；4.16.1 修英语主观题/阅读配对题整题失败（“Solver.examNotice is not a function”：须知读取提为顶层 readExamNotice，类内方法只做委托），并把阅读配对/判断题输出上限 400→1600、重试 600→2000，避免模型思考烧光上限后 finish_reason=length 被判定截断；4.17.0 新增运行日志上报：进度/当前任务/停滞时长/错误聚类推送到自建 webhook（默认关闭，地址留空则不发任何请求）；状态变化才推 + 5 分钟兜底心跳，error 立即推，失败入本地队列下次启动补推；4.17.1 显式声明 @connect open.feishu.cn（ScriptCat 的权限模型会校验具体域名，仅靠 @connect * 在部分版本会被拦）；4.18.0 上报健壮性：正文统一补「雨课堂」前缀（飞书自定义关键词校验只看字面，漏带会被静默拒收 19024），改按 UTF-8 字节截断到 15KB（原按字符截 18000，中文实际超 20KB 上限报 9499），整点/半点前后 20 秒内不发心跳（避开飞书 11232 批量限流）；4.18.1 上报信息量放开，以“是否影响使用体验”为界，不再用截断控噪音：任务标题 30→200 字、明细 40→200 字、错误正文 200→2000 字（保留完整堆栈与请求参数），离线队列 20→200 条；错误改为指纹聚合（同指纹 60 秒内只详报一条，心跳附带「高频 xxx×N」），取代原来的整句去重；新增出站脱敏，命中 sk-/Bearer/data:image/超长 base64 时打码后再发，避免放开的字数把题干图片或密钥带出去，并修复停滞告警被心跳刷新后失效的死代码；4.19.0 更新通道落地到面板：新增「版本与更新」区，可手动检查更新、看新版说明、一键打开安装页，自动检查每 24 小时一次且可关；更新源可在面板改（默认 GitHub Release，换成自己的镜像不用改代码）；补 @updateURL/@downloadURL 供管理器自动更新，并新增配套订阅脚本走静默更新（订阅模式更新不弹确认）；4.20.0-beta.1 第二版测试版：运行/日志双视图切换、设置未保存提示与搜索空态、弹层焦点管理与 Esc 分层关闭、开关改为 macOS 38×22 规格、青紫渐变收敛为系统蓝单色，版本比较支持预发布号；4.20.0-beta.3 十个核心模块按契约测试完全重写（242 条断言）：修「单项选择题（多选、错选均不得分）」被误判成多选、填空答案双层包装未剥、短语取最长实词在同长度时结果不确定，并统一题号剥离与注释口径
     release: {            // 更新通道：改仓库就改这里（订阅脚本与面板默认值同源）
       owner: 'Yike0729',
       repo: 'yuketang-helper',
@@ -1227,6 +1227,9 @@
         // 分层模型：默认关闭（避免给没预期的用户悄悄加钱）；开启后只有难题才调用强模型。
         tieredModel: saved.tieredModel === true,
         strongModel: String(saved.strongModel || '').trim(),
+        // 强模型多为纯文本（deepseek-v4-pro / flash 均不收图片与音频）：
+        // 默认不让截图直传题、听力题把多模态负载交给强模型，只有用户确认后才放行。
+        strongVision: saved.strongVision === true,
       };
     },
     setExamConf(conf) {
@@ -1238,6 +1241,7 @@
         batchPrefetch: conf?.batchPrefetch === true,
         tieredModel: conf?.tieredModel === true,
         strongModel: String(conf?.strongModel || '').trim(),
+        strongVision: conf?.strongVision === true,
       }));
     },
     hashAnswerKey(text) {
@@ -3222,6 +3226,10 @@
                 <div class="hint">需与服务商文档一致（DeepSeek 现行两档：deepseek-flash / deepseek-v4-pro）；留空等于不分层。强模型更准但更慢更贵，只在难题上花钱。</div>
               </div>
               <div class="item">
+                <label class="check"><input type="checkbox" id="exam_strong_vision">强模型支持图片 / 音频输入</label>
+                <div class="hint">deepseek-v4-pro、deepseek-flash 都是纯文本模型，看不到截图也听不到音频。默认关闭：截图直传题与听力题继续用上面那个模型，强模型只处理 OCR 转好的文字。确认换成带视觉 / 音频的强模型后再打开，否则这类题会被服务商直接拒绝。</div>
+              </div>
+              <div class="item">
                 <label class="label" for="exam_delay_ms">每题间隔（毫秒，0–15000）</label>
                 <input type="number" id="exam_delay_ms" min="0" max="15000" step="100">
               </div>
@@ -3599,6 +3607,7 @@
       examTiered: q('#exam_tiered'),
       examBatch: q('#exam_batch'),
       examStrongModel: q('#exam_strong_model'),
+      examStrongVision: q('#exam_strong_vision'),
       examDelayMs: q('#exam_delay_ms'),
       stealthEnabled: q('#stealth_enabled'),
       stealthLowTrace: q('#stealth_low_trace'),
@@ -4689,7 +4698,7 @@
         rate: { targetRate: 2, buttonSetEnabled: true, directSetEnabled: true, keepAliveEnabled: true, ratechangeBlockEnabled: true },
         flow: { autoSwitch: true, restoreOnStop: true },
         courseware: { slideSeconds: 3, scrollSeconds: 8 },
-        exam: { autoSubmit: false, fillSubjective: true, perQuestionDelayMs: 800, tieredModel: false, strongModel: '', batchPrefetch: false },
+        exam: { autoSubmit: false, fillSubjective: true, perQuestionDelayMs: 800, tieredModel: false, strongModel: '', strongVision: false, batchPrefetch: false },
         stealth: {
           enabled: true, humanizeClicks: true, maskFingerprint: true, riskAdapt: true, lowTrace: false,
           apiMinMs: 3500, apiMaxMs: 7500, minThinkMs: 1800, maxThinkMs: 4500, pacePreset: 'normal',
@@ -4942,7 +4951,8 @@
           perQuestionDelayMs: num(ui.examDelayMs, 800),
           tieredModel: Boolean(ui.examTiered?.checked),
           batchPrefetch: Boolean(ui.examBatch?.checked),
-          strongModel: String(ui.examStrongModel?.value || '').trim()
+          strongModel: String(ui.examStrongModel?.value || '').trim(),
+          strongVision: Boolean(ui.examStrongVision?.checked)
         });
         Store.setReportConf({
           enabled: ui.reportEnabled ? ui.reportEnabled.checked : false,
@@ -5066,6 +5076,7 @@
             if (ui.examTiered) ui.examTiered.checked = conf.exam.tieredModel === true;
             if (ui.examBatch) ui.examBatch.checked = conf.exam.batchPrefetch === true;
             if (ui.examStrongModel) ui.examStrongModel.value = conf.exam.strongModel ?? '';
+            if (ui.examStrongVision) ui.examStrongVision.checked = conf.exam.strongVision === true;
           }
           if (conf.stealth) {
             const s = conf.stealth;
@@ -5166,6 +5177,7 @@
         if (ui.examTiered) ui.examTiered.checked = DEFAULTS.exam.tieredModel;
         if (ui.examBatch) ui.examBatch.checked = DEFAULTS.exam.batchPrefetch;
         if (ui.examStrongModel) ui.examStrongModel.value = DEFAULTS.exam.strongModel;
+        if (ui.examStrongVision) ui.examStrongVision.checked = DEFAULTS.exam.strongVision;
         ui.stealthEnabled.checked = DEFAULTS.stealth.enabled;
         ui.stealthLowTrace.checked = DEFAULTS.stealth.lowTrace;
         ui.stealthMaskFingerprint.checked = DEFAULTS.stealth.maskFingerprint;
@@ -7847,7 +7859,7 @@ ${ocrText}
       // 宽容处理复制时常见的前后空白 / 误带 "Bearer " 前缀，但不修改/上传到其它位置。
       const API_KEY = String(saved.key || '').trim().replace(/^Bearer\s+/i, '');
       // overrides.model 用于分层模型：只有难题才临时换成强模型，其余仍走用户配置的模型。
-      const MODEL_NAME = overrides.model || saved.model;
+      let MODEL_NAME = overrides.model || saved.model;
       const API_FORMAT = saved.apiFormat || 'openai';
       const AUTH_METHOD = saved.authMethod || 'bearer';
       // DeepSeek 文档给出的 Anthropic base_url 是 https://api.deepseek.com/anthropic；
@@ -7864,6 +7876,21 @@ ${ocrText}
       const audioAssets = API_FORMAT === 'openai' && Array.isArray(overrides.audioAssets)
         ? overrides.audioAssets.filter(asset => asset && typeof asset.data === 'string' && asset.data.length > 32 && asset.format)
         : [];
+      // 强模型默认按纯文本处理：deepseek-v4-pro / deepseek-flash 不收图片也不收音频，
+      // 把截图或音频塞给它们会被服务商直接拒绝，这一题就白费了。
+      // 因此含多模态负载时只有用户显式声明「强模型支持图片 / 音频输入」才换模型。
+      if (overrides.model && (isImage || audioAssets.length > 0)) {
+        let allowStrongVision = false;
+        try { allowStrongVision = Store.getExamConf().strongVision === true; } catch (_) { /* ignore */ }
+        if (!allowStrongVision) {
+          if (!this.strongVisionSkipped) {
+            this.strongVisionSkipped = true;
+            panel.log(`ℹ️ 强模型 ${overrides.model} 按纯文本处理：本题含${isImage ? '截图' : '音频'}，仍用 ${saved.model || '当前模型'}。若强模型确实支持多模态，可在「考试」页打开「强模型支持图片 / 音频输入」`);
+          }
+          MODEL_NAME = saved.model;
+          overrides = { ...overrides, model: '' };
+        }
+      }
       const prompt = overrides.prompt || (isImage ? this.buildVisionPrompt(optionCount) : this.buildTextPrompt(question, optionCount));
       const systemPrompt = overrides.systemPrompt || (isImage
         ? "你是一个只输出答案的助手。请根据题目截图作答，判断题输出'对'或'错'，选择题输出字母。"
