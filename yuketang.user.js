@@ -86,6 +86,7 @@
       report: 'ykt_report_conf', // 运行日志外发配置：webhook 地址、开关、心跳间隔（留空则完全不发请求）
       reportQueue: 'ykt_report_queue_v1',
       update: 'ykt_update_conf', // 更新配置：自动检查开关、自定义更新源、上次检查结果 // 外发失败的待补推队列（最多 20 条，启动时补推）
+      confBackup: 'ykt_conf_backup_v1', // 全部配置的镜像备份：主键被清掉或读坏时用它恢复
       examNotice: 'ykt_exam_notice_v1',
     wrongBook: 'ykt_wrongbook_v1',
     lastCourseUrl: 'ykt_last_course_url_v1', // 考试须知（一次性提交/每空一词），跨“须知页→试卷页”导航复用 // 结构化本地运行日志（最近若干条，自动脱敏，不上传）
@@ -1066,8 +1067,143 @@
     }
   };
 
+  // ---- 配置落盘兜底：配额满了先腾地方，写不成要能说出来；另留一份镜像备份 ----
+  const ConfSafe = (() => {
+    const BACKUP = 'ykt_conf_backup_v1';
+    const FIELDS = ['ai', 'feature', 'rate', 'flow', 'courseware', 'exam', 'stealth', 'report', 'update'];
+    const MB = 1024 * 1024;
+    const LIMIT = 5 * MB;   // 浏览器 localStorage 常见上限，配额按域算，和脚本里所有缓存共用
+    const WARN = 3.5 * MB;  // 到这条线就提醒，别等真的写不进去
+    const byteLen = s => {
+      try { return new TextEncoder().encode(String(s)).length; } catch (_) { return String(s).length; }
+    };
+    const text = value => JSON.stringify(value);
+    // 写一次配置：失败就先清缓存再试；仍失败把原因带回去，不静默吞掉
+    const write = (storage, key, value, sweep) => {
+      const body = text(value);
+      try { storage.setItem(key, body); return { ok: true, swept: false }; }
+      catch (_) {
+        if (typeof sweep === 'function') { try { sweep(); } catch (_) { /* 腾空间失败也再试一次写 */ } }
+        try { storage.setItem(key, body); return { ok: true, swept: true }; }
+        catch (err) { return { ok: false, swept: true, error: String((err && err.message) || err) }; }
+      }
+    };
+    // 写完立刻读回：个别环境 setItem 不抛错但实际没落盘
+    const landed = (storage, key, value) => {
+      try { return storage.getItem(key) === text(value); } catch (_) { return false; }
+    };
+    const snapshot = readers => {
+      const out = {};
+      for (const f of FIELDS) {
+        if (typeof readers[f] !== 'function') continue;
+        try { out[f] = readers[f](); } catch (_) { /* 读不到就不备份这一项 */ }
+      }
+      return out;
+    };
+    const backup = (storage, readers, version, now) => {
+      const conf = snapshot(readers);
+      const res = write(storage, BACKUP, { v: version, at: now, conf }, null);
+      return { ok: res.ok, fields: Object.keys(conf), bytes: byteLen(text(conf)) };
+    };
+    // 只补主键为空的那几项，避免旧备份盖掉刚改的新值
+    const restore = (storage, keys) => {
+      let saved = null;
+      try { saved = JSON.parse(storage.getItem(BACKUP) || 'null'); } catch (_) { saved = null; }
+      if (!saved || !saved.conf) return { restored: [], at: 0, fields: 0 };
+      const restored = [];
+      for (const f of FIELDS) {
+        const key = keys[f];
+        if (!key || !(f in saved.conf)) continue;
+        let cur = null;
+        try { cur = storage.getItem(key); } catch (_) { cur = null; }
+        if (cur) continue;
+        if (write(storage, key, saved.conf[f], null).ok) restored.push(f);
+      }
+      return { restored, at: Number(saved.at || 0) || 0, fields: Object.keys(saved.conf).length };
+    };
+    const usage = (storage, prefix = 'ykt_') => {
+      const items = [];
+      let total = 0;
+      try {
+        const n = Number(storage.length) || 0;
+        for (let i = 0; i < n; i++) {
+          const k = storage.key(i);
+          if (!k || String(k).indexOf(prefix) !== 0) continue;
+          const bytes = byteLen(storage.getItem(k) || '');
+          items.push({ key: String(k), bytes });
+          total += bytes;
+        }
+      } catch (_) { /* ignore */ }
+      items.sort((a, b) => b.bytes - a.bytes);
+      return { total, items };
+    };
+    const human = n => (n >= MB ? (n / MB).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB');
+    const ageText = (at, now) => {
+      const gap = Math.max(0, Number(now || Date.now()) - Number(at || 0));
+      if (!at) return '';
+      const min = Math.round(gap / 60000);
+      if (min < 1) return '刚刚';
+      if (min < 60) return min + ' 分钟前';
+      const hour = Math.round(min / 60);
+      if (hour < 24) return hour + ' 小时前';
+      return Math.round(hour / 24) + ' 天前';
+    };
+    return { BACKUP, FIELDS, LIMIT, WARN, write, landed, snapshot, backup, restore, usage, human, ageText, byteLen };
+  })();
+
   // ---- 存储工具 ----
   const Store = {
+    // 所有配置写入都走这里：空间不足先清缓存重试，写完读回核对，仍失败就抛出让人看见
+    commit(key, value) {
+      const res = ConfSafe.write(localStorage, key, value, () => this.sweep());
+      if (!res.ok) throw new Error('存储空间不足，这一项设置没保存上');
+      if (!ConfSafe.landed(localStorage, key, value)) throw new Error('设置写入后读回不一致');
+      return value;
+    },
+    // 腾空间：先清能再生的缓存，不动刷课进度和配置本身
+    sweep() {
+      try { this.clearAnswerCache(); } catch (_) { /* ignore */ }
+      try {
+        const list = Utils.safeJSONParse(localStorage.getItem(Config.storageKeys.logs), []) || [];
+        if (Array.isArray(list) && list.length > 200) {
+          localStorage.setItem(Config.storageKeys.logs, JSON.stringify(list.slice(-200)));
+        }
+      } catch (_) { /* ignore */ }
+      try { localStorage.removeItem(Config.storageKeys.reportQueue); } catch (_) { /* ignore */ }
+      try { localStorage.removeItem(Config.storageKeys.courseCatalog); } catch (_) { /* ignore */ }
+    },
+    // 保存成功后把整套配置镜像一份，主键被清掉或读坏时能恢复
+    backupAll(version) {
+      const readers = {
+        ai: () => this.getAIConf(),
+        feature: () => this.getFeatureConf(),
+        rate: () => this.getRateConf(),
+        flow: () => this.getFlowConf(),
+        courseware: () => this.getCoursewareConf(),
+        exam: () => this.getExamConf(),
+        stealth: () => this.getStealthConf(),
+        report: () => this.getReportConf(),
+        update: () => this.getUpdateConf()
+      };
+      return ConfSafe.backup(localStorage, readers, version, Date.now());
+    },
+    // 启动时补空：只补读不到的项，不覆盖现有设置
+    restoreIfEmpty() {
+      return ConfSafe.restore(localStorage, {
+        ai: Config.storageKeys.ai,
+        feature: Config.storageKeys.feature,
+        rate: Config.storageKeys.rate,
+        flow: Config.storageKeys.flow,
+        courseware: Config.storageKeys.courseware,
+        exam: Config.storageKeys.exam,
+        stealth: Config.storageKeys.stealth,
+        report: Config.storageKeys.report,
+        update: Config.storageKeys.update
+      });
+    },
+    storageUsage() {
+      return ConfSafe.usage(localStorage);
+    },
     getProgress(url) {
       const raw = localStorage.getItem(Config.storageKeys.progress);
       const all = Utils.safeJSONParse(raw, {}) || { url: { outside: 0, inside: 0 } };
@@ -1105,11 +1241,11 @@
         apiFormat: saved.apiFormat ?? "openai", // openai 或 anthropic
         authMethod: saved.authMethod ?? "bearer", // bearer 或 x-api-key
       };
-      localStorage.setItem(Config.storageKeys.ai, JSON.stringify(conf));
+      try { localStorage.setItem(Config.storageKeys.ai, JSON.stringify(conf)); } catch (_) { /* 存储满了也要能读配置 */ }
       return conf;
     },
     setAIConf(conf) {
-      localStorage.setItem(Config.storageKeys.ai, JSON.stringify(conf));
+      return this.commit(Config.storageKeys.ai, conf);
     },
     getReportConf() {
       const raw = localStorage.getItem(Config.storageKeys.report);
@@ -1124,12 +1260,12 @@
     },
     setReportConf(conf) {
       const attach = Number(conf.attach);
-      localStorage.setItem(Config.storageKeys.report, JSON.stringify({
+      return this.commit(Config.storageKeys.report, {
         enabled: conf.enabled === true,
         hook: String(conf.hook || '').trim(),
         attach: Number.isFinite(attach) ? Math.max(0, Math.min(80, Math.round(attach))) : 10,
         dump: conf.dump !== false
-      }));
+      });
     },
     getUpdateConf() {
       const saved = Utils.safeJSONParse(localStorage.getItem(Config.storageKeys.update), {}) || {};
@@ -1146,7 +1282,7 @@
     },
     setUpdateConf(conf) {
       const merged = Object.assign({}, this.getUpdateConf(), conf || {});
-      localStorage.setItem(Config.storageKeys.update, JSON.stringify({
+      return this.commit(Config.storageKeys.update, {
         auto: merged.auto !== false,
         source: String(merged.source || '').trim(),
         latest: String(merged.latest || ''),
@@ -1155,7 +1291,7 @@
         mirror: String(merged.mirror || '').trim(),
         via: String(merged.via || ''),
         cached: merged.cached === true
-      }));
+      });
     },
     getProClassCount() {
       const value = localStorage.getItem(Config.storageKeys.proClassCount);
@@ -1184,11 +1320,11 @@
           exam: saved.taskTypes?.exam ?? true,
         },
       };
-      localStorage.setItem(Config.storageKeys.feature, JSON.stringify(conf));
+      try { localStorage.setItem(Config.storageKeys.feature, JSON.stringify(conf)); } catch (_) { /* 存储满了也要能读配置 */ }
       return conf;
     },
     setFeatureConf(conf) {
-      localStorage.setItem(Config.storageKeys.feature, JSON.stringify(conf));
+      return this.commit(Config.storageKeys.feature, conf);
     },
     getRateConf() {
       const raw = localStorage.getItem(Config.storageKeys.rate);
@@ -1205,7 +1341,7 @@
       };
     },
     setRateConf(conf) {
-      localStorage.setItem(Config.storageKeys.rate, JSON.stringify(conf));
+      return this.commit(Config.storageKeys.rate, conf);
     },
     getFlowConf() {
       const saved = Utils.safeJSONParse(localStorage.getItem(Config.storageKeys.flow), {}) || {};
@@ -1215,7 +1351,7 @@
       };
     },
     setFlowConf(conf) {
-      localStorage.setItem(Config.storageKeys.flow, JSON.stringify(conf));
+      return this.commit(Config.storageKeys.flow, conf);
     },
     getCoursewareConf() {
       const saved = Utils.safeJSONParse(localStorage.getItem(Config.storageKeys.courseware), {}) || {};
@@ -1231,10 +1367,10 @@
     setCoursewareConf(conf) {
       const slide = Number(conf?.slideSeconds);
       const scroll = Number(conf?.scrollSeconds);
-      localStorage.setItem(Config.storageKeys.courseware, JSON.stringify({
+      return this.commit(Config.storageKeys.courseware, {
         slideSeconds: Number.isFinite(slide) && slide >= 1 ? Math.min(3600, slide) : Config.pptInterval / 1000,
         scrollSeconds: Number.isFinite(scroll) && scroll >= 2 ? Math.min(120, scroll) : 8,
-      }));
+      });
     },
     getExamConf() {
       const saved = Utils.safeJSONParse(localStorage.getItem(Config.storageKeys.exam), {}) || {};
@@ -1256,7 +1392,7 @@
     },
     setExamConf(conf) {
       const delay = Number(conf?.perQuestionDelayMs);
-      localStorage.setItem(Config.storageKeys.exam, JSON.stringify({
+      return this.commit(Config.storageKeys.exam, {
         autoSubmit: conf?.autoSubmit === true,
         fillSubjective: conf?.fillSubjective !== false,
         perQuestionDelayMs: Number.isFinite(delay) ? Math.min(15000, Math.max(0, delay)) : 800,
@@ -1265,7 +1401,7 @@
         tieredModel: conf?.tieredModel === true,
         strongModel: String(conf?.strongModel || '').trim(),
         strongVision: conf?.strongVision === true,
-      }));
+      });
     },
     hashAnswerKey(text) {
       // FNV-1a 32-bit：只作本地缓存键，不作为安全哈希。
@@ -1343,7 +1479,7 @@
       const clamp = (value, min, max, fallback) => Number.isFinite(Number(value)) ? Math.min(max, Math.max(min, Number(value))) : fallback;
       const apiMinMs = clamp(conf?.apiMinMs, 1000, 60000, 3500);
       const minThinkMs = clamp(conf?.minThinkMs, 0, 30000, 1800);
-      localStorage.setItem(Config.storageKeys.stealth, JSON.stringify({
+      return this.commit(Config.storageKeys.stealth, {
         enabled: conf?.enabled !== false,
         humanizeClicks: conf?.humanizeClicks !== false,
         maskFingerprint: conf?.maskFingerprint !== false,
@@ -1358,7 +1494,7 @@
         hourlyQuota: clamp(conf?.hourlyQuota, 0, 10000, 90),
         dailyQuota: clamp(conf?.dailyQuota, 0, 100000, 400),
         manualChance: clamp(conf?.manualChance, 0, 0.5, 0.05),
-      }));
+      });
     },
     // 记住最近一次真正进入过的小节地址：未完成清单页往课程根跳会撞上“未找到知识图谱”，
     // 用具体小节地址回去才一定能落到可处理页面。
@@ -2248,6 +2384,18 @@
       try {
         const cache = Utils.safeJSONParse(localStorage.getItem(Config.storageKeys.answerCache), {}) || {};
         items.push(ok('答案缓存', `${Object.keys(cache).length} 条（30 天过期，命中即跳过 API）`));
+      } catch (_) { /* ignore */ }
+
+      // 配置按站点存在 localStorage，和答案缓存、日志抢同一个 5 MB 配额；满了就会「改了设置没保存上」
+      try {
+        const use = Store.storageUsage();
+        const top = use.items.slice(0, 2).map(x => `${x.key.replace(/^ykt_|^\[雨课堂脚本\]/, '')} ${ConfSafe.human(x.bytes)}`).join('、');
+        const detail = `已用 ${ConfSafe.human(use.total)}${top ? '（' + top + '）' : ''}`;
+        if (use.total >= ConfSafe.WARN) {
+          items.push(warn('存储用量', detail + '，快到 5 MB 上限', '去「数据」清空答案缓存与日志，否则保存设置会失败'));
+        } else {
+          items.push(ok('存储用量', detail));
+        }
       } catch (_) { /* ignore */ }
 
       return items;
@@ -5446,6 +5594,7 @@
 
       const save = () => {
         if (!validate()) return false;
+        try {
         Store.setAIConf({
           url: ui.aiUrlInput.value.trim(),
           key: ui.aiKeyInput.value.trim(),
@@ -5512,6 +5661,13 @@
           dailyQuota: num(ui.stealthDailyQuota, 400),
           manualChance: num(ui.stealthManualChance, 5) / 100
         });
+        } catch (err) {
+          const why = String((err && err.message) || err);
+          log(`❌ 设置没保存上：${why}`);
+          toast(`${why}；到「数据」里清缓存后再试`, 'err');
+          return false;
+        }
+        try { Store.backupAll(Config.version); } catch (_) { /* 备份失败不影响本次保存 */ }
         if (ui.stealthMaskFingerprint.checked) Stealth.installFingerprintMask();
         if (ui.stealthRiskState) ui.stealthRiskState.textContent = `当前风控等级：${Stealth.riskLabel()}（出现验证后自动降速）`;
         RateUnlock.uninstallAll();
@@ -5649,13 +5805,16 @@
             flow: Store.getFlowConf(),
             courseware: Store.getCoursewareConf(),
             exam: Store.getExamConf(),
-            stealth: Store.getStealthConf()
+            stealth: Store.getStealthConf(),
+            report: Store.getReportConf(),
+            update: Store.getUpdateConf()
           };
           const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = 'yuketang-helper-conf.json';
+          const stamp = new Date().toISOString().slice(0, 10);
+          a.download = `yuketang-helper-conf-v${Config.version}-${stamp}.json`;
           document.body.appendChild(a);
           a.click();
           a.remove();
@@ -15916,6 +16075,13 @@ ${draftText}`;
     try {
       panel = createPanel();
       panel.log(`雨课堂刷课助手 v${Config.version} 已加载`);
+      // 主键被清掉（清缓存、换浏览器）时用上一次保存的镜像补回来，别让人重头填一遍
+      try {
+        const back = Store.restoreIfEmpty();
+        if (back.restored.length) {
+          panel.log(`🩹 设置里有 ${back.restored.length} 项为空，已从${ConfSafe.ageText(back.at)}的备份恢复（${back.restored.join('、')}）；确认无误后点一次「保存」`);
+        }
+      } catch (_) { /* 备份恢复失败不影响启动 */ }
       try {
         if (Store.getLegalAck() !== Legal.DOC_VERSION) {
           panel.log(`📄 建议先读一遍「设置 → 守则与隐私」：用户守则 / 隐私协议 / 免责协议（v${Legal.DOC_VERSION}，${Legal.UPDATED}）。填了 AI 接口或飞书 webhook 时，题干与日志会发到那些地方，隐私协议第 3 节写清了。`);
