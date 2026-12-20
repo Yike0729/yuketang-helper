@@ -9688,7 +9688,7 @@ ${ocrText}
               if (res.status === 200) {
                 try {
                   const json = JSON.parse(res.responseText);
-                  if (json.stop_reason === 'max_tokens') throw new Error('模型输出达到 max_tokens，被截断');
+                  const cutOff = json.stop_reason === 'max_tokens';
                   // Anthropic 返回 content 数组；跳过可能存在的 thinking 块，只取 text 块。
                   const textBlocks = Array.isArray(json.content)
                     ? json.content.filter(block => block && block.type === 'text' && typeof block.text === 'string').map(block => block.text)
@@ -9696,6 +9696,12 @@ ${ocrText}
                   const answerText = (textBlocks.length ? textBlocks.join('\n') : '')
                     || (typeof json.content === 'string' ? json.content : '')
                     || json.choices?.[0]?.message?.content;
+                  if (cutOff && answerText) {
+                    const err = new Error('模型输出达到 max_tokens，被截断');
+                    err.partial = answerText;
+                    throw err;
+                  }
+                  if (cutOff) throw new Error('模型输出达到 max_tokens，被截断');
                   if (!answerText) throw new Error('响应中没有文本答案');
                   const usage = json.usage || {};
                   finishSuccess(answerText, {
@@ -9706,7 +9712,9 @@ ${ocrText}
                   });
                 } catch (e) {
                   panel.event('error', 'API', `响应解析失败: ${e.message}`, { durationMs: Date.now() - requestStarted, httpStatus: 200, model: MODEL_NAME });
-                  settledReject(`响应解析失败: ${e.message}`);
+                  const wrapped = new Error(`响应解析失败: ${e.message}`);
+                  if (e.partial) wrapped.partial = e.partial;
+                  settledReject(wrapped);
                 }
               } else {
                 handleHttpError(res);
@@ -9748,12 +9756,19 @@ ${ocrText}
               if (res.status === 200) {
                 try {
                   const json = JSON.parse(res.responseText);
-                  if (json.choices?.[0]?.finish_reason === 'length') throw new Error('模型输出达到 max_tokens，被截断');
+                  const cutOff = json.choices?.[0]?.finish_reason === 'length';
                   // 部分 OpenAI 兼容服务把 content 返回为数组（如 [{type:'text', text:'正确答案：A'}]）。
                   const rawContent = json.choices?.[0]?.message?.content;
                   const answerText = Array.isArray(rawContent)
                     ? rawContent.map(part => typeof part === 'string' ? part : (typeof part?.text === 'string' ? part.text : '')).join('\n').trim()
                     : (typeof rawContent === 'string' ? rawContent.trim() : '');
+                  // 截断不代表没答案：思考占满预算时正文常常已经写出来了，把它挂到错误上让调用方抢救
+                  if (cutOff && answerText) {
+                    const err = new Error('模型输出达到 max_tokens，被截断');
+                    err.partial = answerText;
+                    throw err;
+                  }
+                  if (cutOff) throw new Error('模型输出达到 max_tokens，被截断');
                   if (!answerText) throw new Error('响应中没有文本答案');
                   const usage = json.usage || {};
                   finishSuccess(answerText, {
@@ -9764,7 +9779,9 @@ ${ocrText}
                   });
                 } catch (e) {
                   panel.event('error', 'API', `响应解析失败: ${e.message}`, { durationMs: Date.now() - requestStarted, httpStatus: 200, model: MODEL_NAME });
-                  settledReject(`响应解析失败: ${e.message}`);
+                  const wrapped = new Error(`响应解析失败: ${e.message}`);
+                  if (e.partial) wrapped.partial = e.partial;
+                  settledReject(wrapped);
                 }
               } else {
                 handleHttpError(res);
@@ -14884,6 +14901,16 @@ WX`;
           });
         } catch (err) {
           const truncated = MatchingPairs.isTruncation(err);
+          // 截断前模型可能已经把行写全了：先按现有内容解析，够数就直接用，省一次 15 秒重试
+          const salvaged = truncated && err && err.partial
+            ? ExamTools.normalizeMatchingPairs(String(err.partial), { expectedRows })
+            : [];
+          if (salvaged.length && (!expectedRows || salvaged.length >= expectedRows)) {
+            panel.log(`🩹 配对作答被截断，但截断前已写出 ${salvaged.length} 行完整答案，直接用这份`);
+            lastRaw = String(err.partial);
+            pairs = salvaged;
+            break;
+          }
           if (truncated && attempt < 2 && budget < MatchingPairs.CEIL) {
             const next = Math.min(MatchingPairs.CEIL, budget * 2);
             panel.log(`⚠️ 配对作答达到输出上限（${budget} tokens）被截断，放宽到 ${next} tokens 重试（${attempt + 1}/2）…`);

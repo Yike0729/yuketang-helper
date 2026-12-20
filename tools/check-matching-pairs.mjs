@@ -46,5 +46,14 @@ ok('初答撞上限放宽一倍重试，最多放宽两轮', /配对作答达到
 ok('复核撞上限也会放宽重试', /reviewBudget = Math\.min\(4000, reviewBudget \* 2\)/.test(src));
 ok('复核预算复用初稿预算而不是另算一份更小的', /let reviewBudget = budget;/.test(src));
 
+// ---------- 截断不让整题白跑 ----------
+ok('两种 API 格式都把已生成的内容挂到错误上', (src.match(/err\.partial = answerText;/g) || []).length === 2,
+  String((src.match(/err\.partial = answerText;/g) || []).length));
+ok('错误包装会透出 partial', /if \(e\.partial\) wrapped\.partial = e\.partial;/.test(src));
+ok('截断后先按已有内容解析', /const salvaged = truncated && err && err\.partial/.test(src));
+ok('解析出的行够数就直接用，不再重试', /if \(salvaged\.length && \(!expectedRows \|\| salvaged\.length >= expectedRows\)\)/.test(src));
+ok('抢救成功会写一行日志', /配对作答被截断，但截断前已写出/.test(src));
+ok('抢救在放宽重试之前', src.indexOf('配对作答被截断，但截断前已写出') < src.indexOf('放宽到 ${next} tokens 重试'));
+
 console.log(`\n词汇配对上限：${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);
