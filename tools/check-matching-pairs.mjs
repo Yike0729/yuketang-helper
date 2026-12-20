@@ -28,11 +28,11 @@ const ok = (name, cond, detail = '') => {
 
 // ---------- 输出预算 ----------
 ok('5 个编号不再只给 600 tokens', MP.outputBudget(5) > 600, String(MP.outputBudget(5)));
-ok('5 个编号给到 1600（下限）', MP.outputBudget(5) === 1600, String(MP.outputBudget(5)));
-ok('8 个编号按行递增到 1840', MP.outputBudget(8) === 1840, String(MP.outputBudget(8)));
-ok('20 个编号 2800，仍在 4000 以内', MP.outputBudget(20) === 2800, String(MP.outputBudget(20)));
-ok('编号数未知时退回下限', MP.outputBudget(0) === 1600 && MP.outputBudget(undefined) === 1600);
-ok('行数再多也封顶 4000', MP.outputBudget(200) === 4000, String(MP.outputBudget(200)));
+ok('5 个编号给到 3200（下限）', MP.outputBudget(5) === 3200, String(MP.outputBudget(5)));
+ok('8 个编号也按下限给足 3200', MP.outputBudget(8) === 3200, String(MP.outputBudget(8)));
+ok('20 个编号 2800 → 抬到下限 3200', MP.outputBudget(20) === 3200, String(MP.outputBudget(20)));
+ok('编号数未知时退回下限', MP.outputBudget(0) === 3200 && MP.outputBudget(undefined) === 3200);
+ok('行数再多也封顶 8000', MP.outputBudget(200) === 8000, String(MP.outputBudget(200)));
 ok('旧公式 5*40+400=600 已不再出现', !/expectedRows \* 40 \+ 400/.test(src));
 
 // ---------- 截断判定 ----------
@@ -42,7 +42,7 @@ ok('不把 undefined.length 当截断', MP.isTruncation(new Error("Cannot read p
 ok('普通网络错误不算截断', MP.isTruncation(new Error('Failed to fetch')) === false);
 
 // ---------- 重试落地 ----------
-ok('初答撞上限会放宽一倍重试', /配对作答达到输出上限（\$\{budget\} tokens）被截断，放宽到 \$\{next\} tokens 重试一次/.test(src));
+ok('初答撞上限放宽一倍重试，最多放宽两轮', /配对作答达到输出上限（\$\{budget\} tokens）被截断，放宽到 \$\{next\} tokens 重试（\$\{attempt \+ 1\}\/2）/.test(src) && /attempt < 2 && budget < MatchingPairs\.CEIL/.test(src));
 ok('复核撞上限也会放宽重试', /reviewBudget = Math\.min\(4000, reviewBudget \* 2\)/.test(src));
 ok('复核预算复用初稿预算而不是另算一份更小的', /let reviewBudget = budget;/.test(src));
 

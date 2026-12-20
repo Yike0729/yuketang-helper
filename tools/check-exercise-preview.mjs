@@ -110,5 +110,11 @@ ok('回填的答案也进本次运行缓存', /cache\?\.set\(cacheKey, aiText\);
 ok('填空/主观只在题型一致时吃预设', /const preset = plan && plan\.kind === kind \? plan\.answer : null;/.test(solveOne));
 ok('预设同时支持两种填充器', /solveFill\(questionRoot, mode, blanks, optionsForFiller\)/.test(solveOne) && /solveSubjective\(questionRoot, mode, optionsForFiller\)/.test(solveOne));
 
+// ---------- 提交成功却没切题：页面已显示完成就别记待办 ----------
+ok('提交后先看页面是否已完成', /const liveBody = AiWorkspace\.getExerciseQuestionBody\?\.\(currentRoot\) \|\| currentRoot;/.test(src));
+ok('已完成时按完成处理并跳过待办', /页面已显示已完成，只是没自动翻页，按完成处理/.test(src)
+  && src.indexOf('页面已显示已完成，只是没自动翻页') < src.indexOf("StepPolicy.decide('exercise', 'no-auto-switch')"));
+ok('判定失败仍照旧记待办', /catch \(_\) \{ \/\* 判定失败就照旧记待办 \*\/ \}/.test(src));
+
 console.log(`\n${fail ? '❌' : '✅'} check-exercise-preview：${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);

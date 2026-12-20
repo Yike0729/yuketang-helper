@@ -59,6 +59,12 @@
   'use strict';
 
   let panel; // UI 面板实例后置初始化
+  // 批量跳过的折叠器：面板里建桶、运行器里投递。放模块级，避免运行器跨闭包引用面板内的 skipLog（4.20.25 真机报 skipLog is not defined）
+  const SkipFold = {
+    bucket: null,
+    offer(desc) { if (this.bucket) this.bucket.offer(desc); },
+    flush() { if (this.bucket) this.bucket.flush(); }
+  };
 
   // ---- 脚本配置，用户可修改 ----
   const Config = {
@@ -4524,12 +4530,11 @@
     })();
 
     // 批量跳过折叠器。任何一条正常日志进来前先把它吐出去，保证日志顺序和实际发生顺序一致。
-    let skipLog = null;
     const log = (message, options) => {
-      if (skipLog) skipLog.flush();
+      SkipFold.flush();
       LogCenter.push(message, options);
     };
-    skipLog = LogFold.bucket({ windowMs: 900 }).onEmit(desc => {
+    SkipFold.bucket = LogFold.bucket({ windowMs: 900 }).onEmit(desc => {
       // 折叠掉多少条也记进统计：日志变短了，但不能让「省了多少行」变成看不见的数
       RunStats.logFolded += Math.max(0, Number(desc.count) - 1);
       LogCenter.push(`${desc.mark || '✅ '}${desc.text}`);
@@ -8127,10 +8132,10 @@
 
   // 英语词汇/短语配对题的输出预算：旧公式 expectedRows*40+400 对 5 个编号只给 600 tokens，
   // 而模型光思考就要 350 上下（实测「14 字 / 出 359 tokens」），一天里 5 次有 4 次撞上限被截断，
-  // 结果是整题判失败、或者复核白跑一次退回初稿。按编号数留出思考空间，下限 1600。
+  // 结果是整题判失败、或者复核白跑一次退回初稿。按编号数留出思考空间；4.20.25 真机上 5 个编号给 1600 与 3200 都被思考吃光截断，下限抬到 3200、上限 8000。
   const MatchingPairs = (() => {
-    const FLOOR = 1600;
-    const CEIL = 4000;
+    const FLOOR = 3200;
+    const CEIL = 8000;
     const outputBudget = expectedRows => {
       const rows = Number(expectedRows);
       if (!Number.isFinite(rows) || rows <= 0) return FLOOR;
@@ -11030,7 +11035,7 @@ ${ocrText}
         await Utils.sleep(1800);
         const disabled = document.querySelectorAll('.el-button.el-button--info.is-disabled.is-plain');
         if (disabled.length > 0) {
-          skipLog.offer({ index: i + 1, total: items.length, unit: '题' });
+          SkipFold.offer({ index: i + 1, total: items.length, unit: '题' });
           i++;
           continue;
         }
@@ -11229,7 +11234,7 @@ ${ocrText}
           for (let i = 0; i < videoBoxes.length; i++) {
             if (Session.isStopped()) return;
             if (videoBoxes[i].innerText === '已完成') {
-              skipLog.offer({ index: i + 1, total: videoBoxes.length, unit: '个视频' });
+              SkipFold.offer({ index: i + 1, total: videoBoxes.length, unit: '个视频' });
               continue;
             }
             videoBoxes[i].click();
@@ -12621,6 +12626,17 @@ ${ocrText}
             if (activeIndex < 0 && tabs.length) currentIndex += 1;
             continue;
           }
+          // 提交成功却没切题：若页面已把本题标成「已完成/已提交」，这题其实是成了，只是没自动翻页，
+          // 记成待办会让人白点一次（4.20.25 真机：第 10 题提交后 21 秒不翻页，但题已经保存）。
+          try {
+            const liveBody = AiWorkspace.getExerciseQuestionBody?.(currentRoot) || currentRoot;
+            const liveTarget = liveBody?.closest?.('.container-problem') || liveBody;
+            if (liveTarget && AiWorkspace.isExerciseAnswered(liveTarget)) {
+              panel.log(`✅ ${label}：页面已显示已完成，只是没自动翻页，按完成处理`);
+              if (activeIndex < 0 && tabs.length) currentIndex += 1;
+              continue;
+            }
+          } catch (_) { /* 判定失败就照旧记待办 */ }
           const policy = StepPolicy.decide('exercise', 'no-auto-switch');
           stuckNotes.push(label);
           manualIdx.add(currentIndex);
@@ -13015,7 +13031,7 @@ ${ocrText}
               // 上一轮判成“没接管”，但站点已把它标记完成（课件类点开即算）：这是站点侧完成，不是脚本刷完的。
               this.manualSet.delete(count);
               this.manualItems = this.manualItems.filter(item => !item.includes(`第 ${count + 1} 项`));
-              skipLog.offer({
+              SkipFold.offer({
                 index: count + 1,
                 total: this.source.length,
                 title,
@@ -13024,14 +13040,14 @@ ${ocrText}
                 mark: 'ℹ️ '
               });
             } else {
-              skipLog.offer({ index: count + 1, total: this.source.length, title, unit: '项' });
+              SkipFold.offer({ index: count + 1, total: this.source.length, title, unit: '项' });
             }
             count++;
             continue;
           }
           const leafKind = getAiLeafKind(candidate);
           if (taskTypeFilter[leafKind] === false) {
-            skipLog.offer({
+            SkipFold.offer({
               index: count + 1,
               total: this.source.length,
               title: (leafState.title || '未命名任务').slice(0, 40),
@@ -14857,8 +14873,8 @@ WX`;
       // 旧公式 expectedRows*40+400 对 5 个编号只给 600 tokens，模型的思考过程就能吃掉大半，
       // 实测 5 次里 4 次撞上限被截断整题失败。改为按行数留出思考空间，下限 1600。
       let budget = MatchingPairs.outputBudget(expectedRows);
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const retryHint = attempt > 0 ? `\n上一次输出格式不合格。现在只重新输出${expectedRows ? ` ${expectedRows} ` : ''}行，每行恰好两个大写字母，其他什么都不写。` : '';
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const retryHint = attempt > 0 ? `\n上一次输出格式不合格。现在只重新输出${expectedRows ? ` ${expectedRows} ` : ''}行，每行恰好两个大写字母，其他什么都不写；不要写推理过程、不要解释。` : '';
         let raw;
         try {
           raw = await Solver.askAI(questionInput, 0, {
@@ -14868,9 +14884,9 @@ WX`;
           });
         } catch (err) {
           const truncated = MatchingPairs.isTruncation(err);
-          if (truncated && attempt === 0) {
-            const next = Math.min(4000, budget * 2);
-            panel.log(`⚠️ 配对作答达到输出上限（${budget} tokens）被截断，放宽到 ${next} tokens 重试一次…`);
+          if (truncated && attempt < 2 && budget < MatchingPairs.CEIL) {
+            const next = Math.min(MatchingPairs.CEIL, budget * 2);
+            panel.log(`⚠️ 配对作答达到输出上限（${budget} tokens）被截断，放宽到 ${next} tokens 重试（${attempt + 1}/2）…`);
             budget = next;
             continue;
           }

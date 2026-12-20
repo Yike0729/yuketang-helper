@@ -80,11 +80,12 @@ b3.offer({ index: 2, total: 9, unit: '项' });
 ok('攒满 max 立即吐，不等窗口', seen3.length === 1);
 
 // ---------- 接入点 ----------
-ok('正常日志进门前先 flush，保证顺序', /if \(skipLog\) skipLog\.flush\(\);/.test(src));
-ok('折叠器挂在 log 上', /skipLog = LogFold\.bucket\(\{ windowMs: 900 \}\)\.onEmit/.test(src));
-ok('课程队列的跳过走折叠', /skipLog\.offer\(\{ index: count \+ 1, total: this\.source\.length, title, unit: '项' \}\);/.test(src));
-ok('quiz 的跳过走折叠', /skipLog\.offer\(\{ index: i \+ 1, total: items\.length, unit: '题' \}\);/.test(src));
-ok('视频的跳过走折叠', /skipLog\.offer\(\{ index: i \+ 1, total: videoBoxes\.length, unit: '个视频' \}\);/.test(src));
+ok('正常日志进门前先 flush，保证顺序', /const log = \(message, options\) => \{\n\s*SkipFold\.flush\(\);/.test(src));
+ok('折叠器挂在 log 上', /SkipFold\.bucket = LogFold\.bucket\(\{ windowMs: 900 \}\)\.onEmit/.test(src));
+ok('折叠器放模块级，运行器不再引用面板内的变量', /const SkipFold = \{/.test(src) && !/\bskipLog\s*[=.]/.test(src));
+ok('课程队列的跳过走折叠', /SkipFold\.offer\(\{ index: count \+ 1, total: this\.source\.length, title, unit: '项' \}\);/.test(src));
+ok('quiz 的跳过走折叠', /SkipFold\.offer\(\{ index: i \+ 1, total: items\.length, unit: '题' \}\);/.test(src));
+ok('视频的跳过走折叠', /SkipFold\.offer\(\{ index: i \+ 1, total: videoBoxes\.length, unit: '个视频' \}\);/.test(src));
 ok('折叠后的行按 item 的 mark 出前缀', /`\$\{desc\.mark \|\| '✅ '\}\$\{desc\.text\}`/.test(src));
 ok('折叠掉的行数进统计', /RunStats\.logFolded \+= Math\.max\(0, Number\(desc\.count\) - 1\);/.test(src));
 
