@@ -15108,7 +15108,7 @@ ${draftText}`;
       // 送达前体检：把「无法确定」这类没答题的话写进作业，比空着更难解释
       const gate = AnswerGuard.verdict({ question: questionInput, answer: text });
       if (!gate.ok) {
-        panel.log(`🚫 主观题答案没写入：${gate.why}（原文 ${text.length} 字：${text.slice(0, 40)}…）`);
+        panel.log(`🚫 主观题答案没写入：${gate.why}。模型原话（${text.length} 字，可直接改）：${text.slice(0, 200)}`);
         throw new Error(`主观题答案被拦下：${gate.why}`);
       }
       if (gate.code === 'lang') panel.log(`⚠️ ${gate.why}，已按模型原样写入，交之前看一眼`);

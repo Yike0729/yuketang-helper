@@ -77,7 +77,7 @@ ok('空串判为 none', G.langOf('') === 'none');
 // ---------- 接线 ----------
 {
   ok('主观题写入前过体检', /const gate = AnswerGuard\.verdict\(\{ question: questionInput, answer: text \}\)/.test(src));
-  ok('被拦时抛错并记原文长度', /主观题答案没写入：\$\{gate\.why\}（原文 \$\{text\.length\} 字/.test(src));
+  ok('被拦时把模型原话留给人工', /主观题答案没写入：\$\{gate\.why\}。模型原话（\$\{text\.length\} 字，可直接改）：\$\{text\.slice\(0, 200\)\}/.test(src));
   ok('复核稿也要过体检', /AnswerGuard\.verdict\(\{ question: questionInput, answer: revised \}\)\.ok/.test(src));
   ok('填空逐空也过体检', /answers\.findIndex\(ans => !AnswerGuard\.verdict\(\{ question: '', answer: ans, minChars: 1 \}\)\.ok\)/.test(src));
   ok('单空被拦时说清是第几空', /第 \$\{vetoed \+ 1\} 空答的是/.test(src));
