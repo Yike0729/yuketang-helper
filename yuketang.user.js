@@ -14876,15 +14876,21 @@ ${ocrText}
       const lowerRaw = rawText.toLowerCase();
       const glossary = travelGlossary.filter(entry => lowerRaw.includes(entry[1])).map(entry => `${entry[0]} ${entry[1]} = ${entry[2]}`);
       const glossaryHint = glossary.length >= 4 ? `\n参考词义（根据当前题面词库中的英文识别，仅作核对）：\n${glossary.join('\n')}` : '';
+      // 4.20.26 真机：同一个 5 行答案连撞 1600 / 3200 / 6400 / 8000 全被截断，7 次同指纹。
+      // 截图只截到题块，词库 A–Q 常常不在图里，模型就在“找不到词库”里反复自检、把预算写光。
+      // 页面文本本来就带词库与编号，直接一起给它，省掉“在图里找”。
+      const boardText = String(rawText || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 1600);
+      const boardHint = boardText ? `\n\n题目原文（从页面读到的文本，词库与编号以这份为准；截图只用来核对中文提示的真实字形）：\n${boardText}` : '';
       const prompt = `这是一道英语词汇/短语配对题，可能被平台标成“主观题”，但它绝对不是作文、翻译或简答题。
 请根据${source}完成配对：
 1. 先逐项阅读词库（A、B、C…各英文词/短语）；再读每个编号括号里的两个中文提示，从左到右各选一个最匹配的英文选项字母。
 2. 形近/近义选项要按准确含义区分，例如 arrival(到达)/departure(出发)、round trip(往返)/one-way ticket(单程票)、tour guide(导游)/tourist office(旅游咨询处)、package tour(跟团游)/road trip(自驾游)、baggage(行李)/customs officer(海关人员)、transfer(转乘/转机)/platform(站台)、wanderlust(旅行癖)。
 3. 只能使用题目词库中实际出现的选项字母；同一个选项通常只能使用一次；每个编号的两个字母必须不同。
 4. 输给页面的答案是纯文本：每个编号恰好一行，每行只写两个大写字母（按题目中两个中文提示从左到右），不要序号、括号、横线、空格、中文、英文解释、作文或 Markdown 代码围栏。${expectedRows ? `本题共 ${expectedRows} 个编号，必须恰好输出 ${expectedRows} 行。` : '按题目编号数量逐行输出。'}
-只输出配对字母答案，格式示意（不要照抄示例字母，必须根据题目实际内容求解）：
-UV
-WX`;
+5. 输出顺序是硬要求：**第一行就是第 1 个编号的两个字母**，接着第 2 行、第 3 行……写满${expectedRows || '编号数'}行立刻停止。不许写“分析 / 词库 / 结论 / 以下是答案”这类前后文，不许重复输出同一组答案，也不许在结尾补解释——多写的字会被当成答案而作废。`;
+      // 极简版：前几次都撞上限时用，只留最少的话，减少“逐条分析”的诱因
+      const minimalPrompt = `英语词汇配对题，直接给出答案。${source}${boardHint}
+每个编号一行，每行两个大写字母，按编号 1→${expectedRows || 'N'} 顺序；第一行就是第 1 个编号，写完就停，不写任何解释、分析、词库抄写或结论。`.trim();
       let pairs = [];
       let lastRaw = '';
       // 旧公式 expectedRows*40+400 对 5 个编号只给 600 tokens，模型的思考过程就能吃掉大半，
@@ -14893,14 +14899,22 @@ WX`;
       for (let attempt = 0; attempt < 3; attempt++) {
         const retryHint = attempt > 0 ? `\n上一次输出格式不合格。现在只重新输出${expectedRows ? ` ${expectedRows} ` : ''}行，每行恰好两个大写字母，其他什么都不写；不要写推理过程、不要解释。` : '';
         let raw;
+        const useMinimal = attempt >= 2;
+        // 极简那轮只要 5 行字母，预算给到 4000 就够；再大只会让“话痨”拖到硬超时（真机见过 8000 撞 75s 无响应）
+        const budgetForCall = useMinimal ? Math.min(budget, 4000) : budget;
         try {
           raw = await Solver.askAI(questionInput, 0, {
-            prompt: prompt + glossaryHint + retryHint,
+            prompt: useMinimal ? minimalPrompt : (prompt + glossaryHint + boardHint + retryHint),
             systemPrompt: '你是英语词汇配对答题器，只输出每行两个大写选项字母，绝不写作文、翻译、解释或序号。',
-            maxTokens: budget,
+            maxTokens: budgetForCall,
           });
         } catch (err) {
           const truncated = MatchingPairs.isTruncation(err);
+          if (truncated) {
+            // 取证：只报“被截断”看不出模型到底在写什么，下次还得靠猜
+            const got = err && err.partial ? String(err.partial) : '';
+            panel.log(`🚨 截断在 ${budgetForCall} tokens，已生成 ${got.length} 字${got ? `，开头是「${got.replace(/\s+/g, ' ').slice(0, 190)}」` : '（一个字都没写出来）'}`);
+          }
           // 截断前模型可能已经把行写全了：先按现有内容解析，够数就直接用，省一次 15 秒重试
           const salvaged = truncated && err && err.partial
             ? ExamTools.normalizeMatchingPairs(String(err.partial), { expectedRows })
