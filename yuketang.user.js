@@ -8556,6 +8556,42 @@
     return { BANNED, rule, scan, tidy };
   })();
 
+  // ---- 送达前体检：模型偶尔不答题，而是回一句「无法确定」或反问，写进作业比留空更糟 ----
+  const AnswerGuard = (() => {
+    const REFUSAL = [
+      /无法(?:确定|作答|判断|回答|给出|提供)/,
+      /不能(?:确定|作答|回答|给出)/,
+      /需要更多(?:信息|上下文|细节)/,
+      /请(?:补充|提供)(?:更多|完整|详细)/,
+      /题干(?:不完整|缺失|无法识别|看不清)/,
+      /建议(?:人工|自行|查看)/
+    ];
+    const cjkCount = s => (String(s).match(/[\u4e00-\u9fa5]/g) || []).length;
+    const latinCount = s => (String(s).match(/[A-Za-z]/g) || []).length;
+    const strip = s => String(s || '').replace(/[\s\p{P}\p{S}]/gu, '');
+    // zh / en / mix：用来判断「英文题答了中文」这类明显不匹配
+    const langOf = s => {
+      const zh = cjkCount(s);
+      const en = latinCount(s);
+      if (!zh && !en) return 'none';
+      if (zh >= en * 1.5) return 'zh';
+      if (en >= zh * 1.5) return 'en';
+      return 'mix';
+    };
+    const verdict = ({ question = '', answer = '', minChars = 12 } = {}) => {
+      const text = String(answer || '').trim();
+      if (strip(text).length < minChars) return { ok: false, code: 'empty', why: '答案几乎是空的' };
+      if (REFUSAL.some(re => re.test(text))) return { ok: false, code: 'refusal', why: '模型没答题，回的是「无法确定」这类话' };
+      // 短反问（如「能否说明是哪个库？」）不是答案；长答案末尾带问号可能是正常语气
+      if (/[?？]\s*$/.test(text) && text.length < 120) return { ok: false, code: 'askback', why: '模型在反问，不是答案' };
+      const q = langOf(question);
+      const a = langOf(text);
+      if (q === 'en' && a === 'zh') return { ok: true, code: 'lang', why: '题干是英文，答案却全是中文' };
+      return { ok: true, code: 'ok', why: '' };
+    };
+    return { REFUSAL, strip, langOf, verdict };
+  })();
+
   // __EXAM_TOOLS_BEGIN__
   // 纯函数：学堂在线考试页（examination.xuetangx.com）题型识别、结构化答案解析。
   // 负责题型归一化/多空答案解析/主观题文本整理。
@@ -14709,6 +14745,9 @@ ${ocrText}
       }
       const answers = ExamTools.normalizeFillAnswers(aiText, blanks.length);
       if (!answers.length) throw new Error('未解析到填空答案');
+      // 逐空体检：模型某一空回「无法确定」时，写进空里比空着更难解释
+      const vetoed = answers.findIndex(ans => !AnswerGuard.verdict({ question: '', answer: ans, minChars: 1 }).ok);
+      if (vetoed >= 0) throw new Error(`第 ${vetoed + 1} 空答的是「${String(answers[vetoed]).slice(0, 20)}」，不像答案`);
       if (oneWord) {
         for (let i = 0; i < answers.length; i++) {
           const single = ExamTools.toSingleWord(answers[i]);
@@ -15049,11 +15088,12 @@ ${draftText}`;
         const cap = AnswerBudget.reviewCap(draftText.length);
         if (revised && revised.length > cap) {
           panel.log(`⚠️ 复核稿 ${revised.length} 字超过上限 ${cap} 字（初稿 ${draftText.length} 字），保留初稿`);
-        } else if (revised && revised.length >= Math.min(30, Math.max(10, Math.floor(draftText.length * 0.35)))) {
+        } else if (revised && AnswerGuard.verdict({ question: questionInput, answer: revised }).ok
+          && revised.length >= Math.min(30, Math.max(10, Math.floor(draftText.length * 0.35)))) {
           text = revised;
           panel.log(`🧐 主观题复核完成：初稿 ${draftText.length} 字 → 最终稿 ${revised.length} 字`);
         } else {
-          panel.log('⚠️ 主观题复核返回内容过短，保留初稿');
+          panel.log('⚠️ 复核稿不可用（过长、过短或没正面答题），保留初稿');
         }
       } catch (err) {
         panel.log(`⚠️ 主观题复核调用失败，保留初稿：${err?.message || err}`);
@@ -15065,6 +15105,13 @@ ${draftText}`;
         panel.log(`🔤 检测到逐题解析格式，已压缩为字母答案（${text.length} → ${collapsed.length} 字）`);
         text = collapsed;
       }
+      // 送达前体检：把「无法确定」这类没答题的话写进作业，比空着更难解释
+      const gate = AnswerGuard.verdict({ question: questionInput, answer: text });
+      if (!gate.ok) {
+        panel.log(`🚫 主观题答案没写入：${gate.why}（原文 ${text.length} 字：${text.slice(0, 40)}…）`);
+        throw new Error(`主观题答案被拦下：${gate.why}`);
+      }
+      if (gate.code === 'lang') panel.log(`⚠️ ${gate.why}，已按模型原样写入，交之前看一眼`);
       // 预演：答案已经算好，直接交回去，不写入编辑器、不点提交
       if (opts.dryRun) return { dry: true, text };
       return await this.applySubjectiveText(block, text);
