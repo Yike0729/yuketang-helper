@@ -14880,7 +14880,21 @@ ${ocrText}
       // 截图只截到题块，词库 A–Q 常常不在图里，模型就在“找不到词库”里反复自检、把预算写光。
       // 页面文本本来就带词库与编号，直接一起给它，省掉“在图里找”。
       const boardText = String(rawText || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 1600);
-      const boardHint = boardText ? `\n\n题目原文（从页面读到的文本，词库与编号以这份为准；截图只用来核对中文提示的真实字形）：\n${boardText}` : '';
+      // 真机这道题：页面文本里的中文提示是加密字体解出来的乱码（如「约花」「别做验」），
+      // 但英文词库 A–Q 是正常文本。所以英文以文本为准、中文一律看图，别让模型在乱码上耗预算。
+      const boardHint = boardText ? `\n\n题目原文（英文词库 A–Q 以这份文本为准；其中的中文提示是站点加密字体解出来的乱码，忽略它，中文一律看截图里的真实字形）：\n${boardText}` : '';
+      // 允许的选项字母：从题面 A–Q 列表里取，防止模型胡编词库外的字母
+      // 真机这道题词库是 A–Q 连号，但页面上「I-baggage」常被抄成小写 l（复制出来就是 l），
+      // 单靠逐行取字母会漏掉 I，导致答案里的 I 被判成「词库外」打回。够 10 个就按 A…最大字母补齐连号。
+      const allowedLetters = new Set();
+      String(rawText || '').replace(/(^|\n)\s*([A-Za-z])\s*[-–—.、]\s*\S/g, (all, lead, cap) => {
+        allowedLetters.add(cap.toUpperCase());
+        return all;
+      });
+      if (allowedLetters.size >= 10) {
+        const maxCode = Math.max(...[...allowedLetters].map(c => c.charCodeAt(0)));
+        for (let code = 65; code <= Math.min(maxCode, 90); code++) allowedLetters.add(String.fromCharCode(code));
+      }
       const prompt = `这是一道英语词汇/短语配对题，可能被平台标成“主观题”，但它绝对不是作文、翻译或简答题。
 请根据${source}完成配对：
 1. 先逐项阅读词库（A、B、C…各英文词/短语）；再读每个编号括号里的两个中文提示，从左到右各选一个最匹配的英文选项字母。
@@ -14891,11 +14905,49 @@ ${ocrText}
       // 极简版：前几次都撞上限时用，只留最少的话，减少“逐条分析”的诱因
       const minimalPrompt = `英语词汇配对题，直接给出答案。${source}${boardHint}
 每个编号一行，每行两个大写字母，按编号 1→${expectedRows || 'N'} 顺序；第一行就是第 1 个编号，写完就停，不写任何解释、分析、词库抄写或结论。`.trim();
+      // 一行一问：整题请求不管给多大预算都可能被“话痨”写光（真机 1600/3200/6400/8000 全截断），
+      // 而单行请求的输出只有两个字母、写不满预算，也不可能被截断。
+      const askRowsOneByOne = async () => {
+        const rows = [];
+        for (let i = 1; i <= expectedRows; i++) {
+          const rowPrompt = `英语词汇配对题，只回答第 ${i} 个编号，别的不写。
+${source}${boardHint}
+第 ${i} 个编号括号里有两个中文提示（文本里是加密字体的乱码，以截图中的真实字形为准），按从左到右各选一个最匹配的英文选项字母。
+只输出两个大写字母，例如 AB；不要序号、空格、中文、解释。`;
+          let letters = '';
+          for (let k = 0; k < 2 && !letters; k++) {
+            let out = '';
+            try {
+              out = await Solver.askAI(questionInput, 0, {
+                prompt: k
+                  ? `${rowPrompt}\n上一轮没按格式回。这次不许逐个分析选项、不许解释，凭词义直接给出两个字母。`
+                  : `${rowPrompt}\n不要逐个分析选项，凭词义直接给出两个字母。`,
+                systemPrompt: '你是英语词汇配对答题器，只输出两个大写选项字母。',
+                // 单行也要留出“它偏要分析一遍 17 个选项”的空间（真机整题那轮 8000 都不够），
+                // 但第一轮给 1500 足以覆盖正常作答；截断了第二轮放宽到 3000。
+                maxTokens: k ? 3000 : 1500,
+              });
+            } catch (_) { continue; }
+            const bare = String(out || '').replace(/[^A-Za-z]/g, '').toUpperCase();
+            const pick = (a, b) => (a !== b && (!allowedLetters.size || (allowedLetters.has(a) && allowedLetters.has(b))) ? a + b : '');
+            if (bare.length === 2) letters = pick(bare[0], bare[1]);
+            if (!letters) {
+              const m = String(out || '').toUpperCase().match(/([A-Z])[^A-Z]{0,4}([A-Z])/);
+              if (m) letters = pick(m[1], m[2]);
+            }
+          }
+          if (!letters) { panel.log(`⚠️ 第 ${i} 个编号一行一问也没拿到两个字母，这题留给人工`); return []; }
+          rows.push(letters);
+          panel.log(`🔤 第 ${i} 个编号：${letters}`);
+        }
+        return rows;
+      };
       let pairs = [];
       let lastRaw = '';
       // 旧公式 expectedRows*40+400 对 5 个编号只给 600 tokens，模型的思考过程就能吃掉大半，
       // 实测 5 次里 4 次撞上限被截断整题失败。改为按行数留出思考空间，下限 1600。
       let budget = MatchingPairs.outputBudget(expectedRows);
+      try {
       for (let attempt = 0; attempt < 3; attempt++) {
         const retryHint = attempt > 0 ? `\n上一次输出格式不合格。现在只重新输出${expectedRows ? ` ${expectedRows} ` : ''}行，每行恰好两个大写字母，其他什么都不写；不要写推理过程、不要解释。` : '';
         let raw;
@@ -14939,6 +14991,16 @@ ${ocrText}
         if (attempt === 0) panel.log(`⚠️ 配对答案格式校验未通过（期望每行两个不同的大写选项字母${expectedRows ? `，共 ${expectedRows} 行` : ''}），正在重试一次，不写入不合格答案…`);
       }
       if (!pairs.length) throw new Error(`AI 返回的不是有效配对答案（期望每行两个大写字母${expectedRows ? `，共 ${expectedRows} 行` : ''}），已拒绝写入；原始回复片段：${lastRaw.slice(0, 120)}`);
+      } catch (loopErr) {
+        if (!expectedRows) throw loopErr;
+        panel.log(`🔁 整题请求没给出可用答案（${String(loopErr?.message || loopErr).slice(0, 80)}），改成一行一问：${expectedRows} 次小请求，每次只要两个字母`);
+        const rows = await askRowsOneByOne();
+        if (rows.length !== expectedRows) {
+          throw new Error(`${String(loopErr?.message || loopErr).slice(0, 80)}｜一行一问也没凑齐（${rows.length}/${expectedRows}）`);
+        }
+        pairs = rows;
+        lastRaw = rows.join('\n');
+      }
       // 第二次独立复核：同一道配对题首答很容易把行号/提示左右顺序串位，再让多模态模型对照截图逐行核对并重写。
       const draftPairs = [...pairs];
       try {
