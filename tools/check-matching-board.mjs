@@ -84,7 +84,7 @@ ok('XY 不在词库内，应被打回', !inBank('X', 'Y'));
 ok('答案里每行都落在词库内', ANSWER.split('\n').every(line => inBank(line[0], line[1])));
 
 // ---------- 提示词与兜底接线 ----------
-ok('提示里点明中文是乱码、要去看图', /其中的中文提示是站点加密字体解出来的乱码/.test(src));
+ok('提示里点明中文是乱码、要去看图', /站点用随机加密字体换掉了中文/.test(src) && /中文一律只看截图/.test(src));
 ok('提示里要求英文词库以文本为准', /英文词库 A–Q 以这份文本为准/.test(src));
 ok('有一行一问的兜底', /const askRowsOneByOne = async \(\) => \{/.test(src));
 ok('单行请求预算 1500，截断后放宽到 3000', /maxTokens: k \? 3000 : 1500,/.test(src));
@@ -92,6 +92,29 @@ ok('单行请求要求不要逐个分析选项', /不要逐个分析选项/.test
 ok('一行一问会校验字母落在词库内', /allowedLetters\.size \|\| \(allowedLetters\.has\(a\)/.test(src));
 ok('整题请求失败后改一行一问', /改成一行一问：\$\{expectedRows\} 次小请求/.test(src));
 ok('一行一问凑不齐就明确交人工', /一行一问也没凑齐/.test(src));
+
+// ---------- 随机加密字体：中文每次复制都不一样 ----------
+// 同一道题，两次从页面复制出来的中文提示完全不同（真机实测），英文词库不变。
+const BOARD_AGAIN = BOARD
+  .replace('（）约花  （）别做验', '（）执践  （）议例技')
+  .replace('（）身眼  （）气勤', '（）本训  （）半勤')
+  .replace('（）乐共担  （）除乘', '（）究标巴  （）约乘')
+  .replace('（D)启做(P) 升量疾化咨询甲', '（D)启例(P) 蛋与毒五咨询志');
+
+ok('两次复制的题面中文确实不同', BOARD !== BOARD_AGAIN);
+ok('两次都还能数出 5 个编号', ET.countMatchingRows(BOARD_AGAIN) === 5, String(ET.countMatchingRows(BOARD_AGAIN)));
+
+// 指纹用的稳定特征：编号数 + 英文词库。两次乱码不同，特征必须一致，否则预演答案回填永远作废。
+const stableOf = text => {
+  const words = (text.match(/[A-Za-z][A-Za-z'’\-]*(?:\s+[A-Za-z][A-Za-z'’\-]*){0,2}/g) || [])
+    .join(' ').toLowerCase().slice(0, 600);
+  return `matching|${ET.countMatchingRows(text)}|${words}`;
+};
+ok('两次乱码的稳定指纹一致', stableOf(BOARD) === stableOf(BOARD_AGAIN));
+ok('英文词库确实进了指纹', /commute/.test(stableOf(BOARD)) && /destination/.test(stableOf(BOARD)));
+ok('代码里配对题走稳定指纹', /if \(rows > 0\) \{/.test(src) && /return `matching\|\$\{rows\}\|\$\{words\}`;/.test(src));
+ok('题面文本会剔掉中文乱码行', src.includes('.filter(line => line && !/[\\u3400-\\u9fff]/.test(line))'));
+ok('提示里明确别拿文本中文对截图', /凡是从页面复制出来的中文都是错的，不要拿它跟截图对/.test(src));
 
 console.log(`\n词汇配对真机夹具：${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);

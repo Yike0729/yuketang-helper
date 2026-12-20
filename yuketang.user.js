@@ -7757,10 +7757,23 @@
     getExerciseFingerprint(root = this.getExerciseContainer()) {
       const questionRoot = this.getExerciseQuestionBody(root);
       const text = this.normalizeText(questionRoot?.innerText || '');
-      return text
+      const cleaned = text
         .replace(/已提交|已作答|已完成|回答正确|回答错误/g, '')
         .replace(/(?:正确答案|你的答案)[：:]?\s*[A-Fa-f、,，\s]*/g, '')
         .trim();
+      // 词汇配对题的题干里中文是随机加密字体的产物，同一题每刷新一次全文都不一样：拿全文当指纹，
+      // 预演算出来的答案每次回填都会被判「题干和预演时不一致」而作废。改用稳定特征：编号数 + 英文词库。
+      try {
+        const rows = ExamTools.countMatchingRows(cleaned);
+        if (rows > 0) {
+          const words = (cleaned.match(/[A-Za-z][A-Za-z'’\-]*(?:\s+[A-Za-z][A-Za-z'’\-]*){0,2}/g) || [])
+            .join(' ')
+            .toLowerCase()
+            .slice(0, 600);
+          if (words) return `matching|${rows}|${words}`;
+        }
+      } catch (_) { /* 认不出就退回全文指纹 */ }
+      return cleaned;
     },
     // 提交后的二次确认弹窗：仅在弹窗文本包含“提交”时点确定，避免误点其它弹窗
     confirmSubmitDialog(root = this.getExerciseContainer()) {
@@ -12073,7 +12086,9 @@ ${ocrText}
         return { ok: true, submitted: true, skipped: false, aiFailed: false, fingerprint: AiWorkspace.getExerciseFingerprint() || fingerprint };
       }
 
-      const cacheKey = AiWorkspace.normalizeText(questionRoot.innerText || '') || fingerprint;
+      // 缓存键优先用题干指纹：配对题的中文是随机加密字体的产物，每刷新一次全文都不同，
+      // 拿全文当键等于这题永远不命中缓存、每次都重新烧一次配额。指纹对配对题已换成稳定特征。
+      const cacheKey = fingerprint || AiWorkspace.normalizeText(questionRoot.innerText || '');
       // 回填：预演已经算好这一题的答案，直接点选；写进本次运行缓存，页面回退时不重复请求
       const plannedAnswer = plan && plan.kind === 'choice' ? String(plan.answer || '') : '';
       let aiText = plannedAnswer || cache?.get(cacheKey) || '';
@@ -14879,10 +14894,17 @@ ${ocrText}
       // 4.20.26 真机：同一个 5 行答案连撞 1600 / 3200 / 6400 / 8000 全被截断，7 次同指纹。
       // 截图只截到题块，词库 A–Q 常常不在图里，模型就在“找不到词库”里反复自检、把预算写光。
       // 页面文本本来就带词库与编号，直接一起给它，省掉“在图里找”。
-      const boardText = String(rawText || '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 1600);
+      // 站点给这类题套了随机的加密字体：同一道题每刷新一次，复制出来的中文都不一样（真机两次复制
+      // 分别是「约花/别做验」和「执践/议例技」）。所以中文文本是纯噪音，一律不进提示词，只留英文词库。
+      const boardText = String(rawText || '')
+        .split('\n')
+        .map(line => line.trim())
+        .filter(line => line && !/[\u3400-\u9fff]/.test(line))
+        .join('\n')
+        .slice(0, 1200);
       // 真机这道题：页面文本里的中文提示是加密字体解出来的乱码（如「约花」「别做验」），
       // 但英文词库 A–Q 是正常文本。所以英文以文本为准、中文一律看图，别让模型在乱码上耗预算。
-      const boardHint = boardText ? `\n\n题目原文（英文词库 A–Q 以这份文本为准；其中的中文提示是站点加密字体解出来的乱码，忽略它，中文一律看截图里的真实字形）：\n${boardText}` : '';
+      const boardHint = boardText ? `\n\n题目原文（英文词库 A–Q 以这份文本为准；站点用随机加密字体换掉了中文，凡是从页面复制出来的中文都是错的，不要拿它跟截图对，中文一律只看截图）：\n${boardText}` : '';
       // 允许的选项字母：从题面 A–Q 列表里取，防止模型胡编词库外的字母
       // 真机这道题词库是 A–Q 连号，但页面上「I-baggage」常被抄成小写 l（复制出来就是 l），
       // 单靠逐行取字母会漏掉 I，导致答案里的 I 被判成「词库外」打回。够 10 个就按 A…最大字母补齐连号。
