@@ -106,6 +106,8 @@ for f in tools/check-*.mjs tools/smoke-panel.mjs; do node "$f"; done
 
 提交前请确保 `node --check yuketang.user.js` 与全量回归均通过。
 
+发版只用 `node tools/build-dist.mjs` 产出的 `dist/yuketang.user.js` 当上传资产，别传中文名的文件——GitHub 会把非 ASCII 剥掉，资产变成 `-<版本>.user.js`，`releases/latest/download/yuketang.user.js` 随即 404。发完跑 `node tools/check-release.mjs`，它核对资产名、体积和直连/三家镜像的可下载性（离线加 `--offline` 只查资产名）。
+
 ## 许可
 
 Copyright (c) 2026 Yike. All rights reserved.
