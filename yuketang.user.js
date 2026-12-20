@@ -5944,7 +5944,10 @@
           const conf = Store.getRateConf();
           conf.targetRate = rate;
           Store.setRateConf(conf);
-        } catch (_) { /* ignore */ }
+        } catch (err) {
+          toast(`倍速没存下来：${err?.message || err}；到「数据」清缓存后重试`, 'err');
+          return;
+        }
         applyRateToMedia(rate);
         syncChips();
         toast(`倍速 ${rate}x 已生效`, 'ok');
@@ -5962,7 +5965,9 @@
           const ai = Store.getAIConf();
           if (!ai.key || ai.key === 'sk-xxxxxxx') toast('还没填 API Key，去「设置 → AI 与答题」补一下', 'warn');
         }
-      } catch (_) { /* ignore */ }
+      } catch (err) {
+        toast(`开关没存下来：${err?.message || err}；到「数据」清缓存后重试`, 'err');
+      }
     });
 
     // ---------- 课程队列 ----------
