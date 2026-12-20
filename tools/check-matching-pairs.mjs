@@ -56,7 +56,7 @@ ok('抢救成功会写一行日志', /配对作答被截断，但截断前已写
 ok('抢救在放宽重试之前', src.indexOf('配对作答被截断，但截断前已写出') < src.indexOf('放宽到 ${next} tokens 重试'));
 
 // ---------- 词库直接给文本、答案前置、截断留证 ----------
-ok('把页面文本里的词库一起给模型', /const boardHint = boardText \?/.test(src) && /题目原文（从页面读到的文本，词库与编号以这份为准/.test(src));
+ok('把页面文本里的词库一起给模型', /const boardHint = boardText \?/.test(src) && /题目原文（英文词库 A–Q 以这份文本为准/.test(src));
 ok('提示里要求第一行就是答案', /第一行就是第 1 个编号的两个字母/.test(src));
 ok('提示里禁止前后文与重复输出', /不许重复输出同一组答案/.test(src));
 ok('有极简版提示，第三次起使用', /const minimalPrompt =/.test(src) && /const useMinimal = attempt >= 2;/.test(src));
