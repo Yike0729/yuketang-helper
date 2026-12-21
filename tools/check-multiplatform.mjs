@@ -691,5 +691,46 @@ document.body.innerHTML = `
 const gapRun = await navTask.run('icve', { advance: false, submit: true });
 ok('有题空着时摘要说清没提交', /空着没提交/.test(String(gapRun.summary || '')), JSON.stringify(gapRun));
 
+// ---------- 考试页：填完也不自动交 ----------
+const examLoc = { href: 'https://mooc.icve.com.cn/study/workExam/testWork/testWork.html?workId=7', pathname: '/study/workExam/testWork/testWork.html', search: '?workId=7' };
+const examBuild = new Function(
+  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'document', 'window', 'location', 'Platform', 'PlatformUtil',
+  `${obj('SiteKit')}\n${obj('SiteRules')}\n${obj('MultiTask')}\nreturn { MultiTask };`
+);
+const examLogs = [];
+const examTask = examBuild(
+  stubs.Utils, { log: line => examLogs.push(line), warn() {}, error() {} }, stubs.Config, stubs.FontCrack,
+  { buildTextPrompt: t => t, askAI: async () => '1. A' }, document, window, examLoc,
+  { current: () => ({ id: 'icve', detectPage: () => ({ kind: 'work-exam', label: '作业 / 考试作答页' }) }) },
+  { loc: () => examLoc }
+).MultiTask;
+let submitClicked = 0;
+document.body.innerHTML = `
+  <div class="q_content">
+    <div class="divQuestionTitle">1、下列哪个是数据库（5 分）</div>
+    <input type="hidden" name="answertype" value="singlechoice">
+    <div class="q_option"><input type="radio" value="A"><div class="_off">A．MySQL</div></div>
+    <div class="q_option"><input type="radio" value="B"><div class="_off">B．Nginx</div></div>
+  </div>
+  <div class="btnArea"><a class="submit" id="submitHomeWork">交卷</a></div>`;
+document.querySelector('#submitHomeWork').addEventListener('click', () => { submitClicked++; });
+const examSubmitRun = await examTask.run('icve', { submit: true });
+ok('考试页填完也不点交卷', submitClicked === 0, `${submitClicked} 次, ${JSON.stringify(examSubmitRun)}`);
+ok('日志说明交卷要自己点', examLogs.some(line => /只填不交/.test(line)), JSON.stringify(examLogs));
+
+// 同一套模板的作业页：按钮写「提交作业」，该点就点
+document.body.innerHTML = `
+  <div class="q_content">
+    <div class="divQuestionTitle">1、下列哪个是数据库（5 分）</div>
+    <input type="hidden" name="answertype" value="singlechoice">
+    <div class="q_option"><input type="radio" value="A"><div class="_off">A．MySQL</div></div>
+    <div class="q_option"><input type="radio" value="B"><div class="_off">B．Nginx</div></div>
+  </div>
+  <div class="btnArea"><a class="submit" id="submitHomeWork">提交作业</a></div>`;
+let hwClicked = 0;
+document.querySelector('#submitHomeWork').addEventListener('click', () => { hwClicked++; });
+const hwSubmitRun = await examTask.run('icve', { submit: true });
+ok('作业页（按钮写「提交作业」）照常提交', hwClicked >= 1 && /已提交/.test(String(hwSubmitRun.summary || '')), `${hwClicked} 次, ${JSON.stringify(hwSubmitRun)}`);
+
 console.log(`\n多平台引擎：${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);

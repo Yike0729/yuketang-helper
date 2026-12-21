@@ -17394,6 +17394,16 @@ ${draftText}`;
       return out;
     },
 
+    // 这页是考试还是作业？只填不交、错题另算，全看这一个判断。
+    // 页面类型能直接认出来的（学习通 /exam/、学堂在线试卷）用类型；职教云作业和考试同模板，
+    // 只能看提交按钮自己写的字：写「交卷」就是考试。
+    isExamPage(siteId, kind, doc, rules) {
+      if (/^(exam|exam-paper)$/.test(String(kind || ''))) return true;
+      if (siteId !== 'icve' || kind !== 'work-exam') return false;
+      const btn = doc && doc.querySelector ? doc.querySelector((rules && rules.submit) || '#submitHomeWork') : null;
+      return /交卷|提交试卷/.test(SiteKit.text(btn));
+    },
+
     // 整页答题：读题 → 先查本地缓存，缺的才问模型 → 单选题写隐藏域、多选题逐个勾 → 填空/主观题写编辑器 → 提交。
     // 任何一步失败都不写"已完成"；只要还有题空着就不提交。
     async answerPage(siteId, doc, opts) {
@@ -17641,7 +17651,7 @@ ${draftText}`;
           'v2-page': { action: '开始刷课', tone: 'idle', guide: '新版课程页：先播视频 / 翻图文，再按目录往下走' },
           'course-learn': { action: '开始刷课', tone: 'idle', guide: '按目录顺序播视频、翻图文页，一节接一节往下走' },
           'study-resource': { action: '开始刷课', tone: 'idle', guide: '本页播完就跳到下一个没完成的课件' },
-          'work-exam': { action: '开始作答', tone: 'idle', guide: '读题 → 作答 → 填完再问你要不要提交' },
+          'work-exam': { action: '开始作答', tone: 'idle', guide: '读题 → 作答 → 全填上才提交；按钮写「交卷」的考试页只填不交' },
           'work-exam-list': { action: '看作业列表', tone: 'warn', guide: '列表页不刷课，点进具体作业再运行' },
           'exam-paper': { action: '开始作答', tone: 'warn', guide: '考试页只填不改，交卷仍要你自己点' }
         },
@@ -17679,7 +17689,10 @@ ${draftText}`;
       }
       // 作业 / 考试页：页面上只有题，读完答完就结束，别去跳下一节
       if (/^(work-exam|homework|exam|exam-paper)$/.test(kind)) {
-        const res = await MultiTask.answerPage(siteId, document, { submit: Boolean(options.submit) });
+        // 职教云的作业和考试共用一套模板，URL 分不出来——看提交按钮自己写的是「提交」还是「交卷」
+        const canSubmit = Boolean(options.submit) && !MultiTask.isExamPage(siteId, kind, document, rules);
+        if (Boolean(options.submit) && !canSubmit) panel.log('📝 考试页只填不交：填完请你核对后自己点交卷');
+        const res = await MultiTask.answerPage(siteId, document, { submit: canSubmit });
         if (res && res.ok && res.submitted === false) {
           const gaps = Number(res.holes || 0) + Number(res.multiMiss || 0) + Number(res.subjOpen || 0);
           return Object.assign({}, res, { summary: `答了 ${res.filled}/${res.total} 题，还有 ${gaps} 题空着，没提交` });
@@ -17705,7 +17718,9 @@ ${draftText}`;
       const pending = MultiTask.readQuestions(document, rules);
       let answered = null;
       if (pending.length) {
-        answered = await MultiTask.answerPage(siteId, document, { submit: Boolean(options.submit) });
+        const canSubmit = Boolean(options.submit) && !MultiTask.isExamPage(siteId, kind, document, rules);
+        if (Boolean(options.submit) && !canSubmit) panel.log('📝 考试页只填不交：填完请你核对后自己点交卷');
+        answered = await MultiTask.answerPage(siteId, document, { submit: canSubmit });
         if (!answered.ok) panel.log(`⚠️ 本页题目没做完：${answered.error}`);
       }
       const questions = pending.length;
