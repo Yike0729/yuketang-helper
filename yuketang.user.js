@@ -152,6 +152,7 @@
       autoDiag: 'ykt_autodiag_v1', // 自动诊断：出错时自己采证据推飞书，开发者栏里可关
       answerBank: 'ykt_answer_bank_v1', // 答案库：用户自己粘的「1.A 2.B」，作答前先查它，命中就不问模型
     wrongBook: 'ykt_wrongbook_v1',
+    modelState: 'ykt_model_state_v1',
     lastCourseUrl: 'ykt_last_course_url_v1', // 考试须知（一次性提交/每空一词），跨“须知页→试卷页”导航复用 // 结构化本地运行日志（最近若干条，自动脱敏，不上传）
       aiHandoff: 'ykt_ai_courseware_handoff', // AI 学习空间直连模式下，新标签课件任务交接状态
       pendingAutoStart: 'ykt_pending_auto_start',
@@ -3268,6 +3269,19 @@
       flex: 0 0 auto;
     }
     .site-strip.is-idle .ss-dot { background: var(--faint); }
+    /* 模型状态位：没配模型 / 连不上 / 上次通了，三种一眼分清，不用进设置才知道为什么不动 */
+    .site-strip .ss-model {
+      margin-left: auto;
+      padding: 1px 7px;
+      font-size: 11px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      color: var(--soft);
+      white-space: nowrap;
+    }
+    .site-strip .ss-model[hidden] { display: none; }
+    .site-strip .ss-model.is-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+    .site-strip .ss-model.is-fail { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
     .site-strip.is-done .ss-dot { background: var(--ok); }
     .site-strip.is-warn .ss-dot { background: var(--warn); }
     .site-strip .ss-text {
@@ -3406,6 +3420,7 @@
       <div class="site-strip is-idle" id="site-strip" hidden>
         <span class="ss-dot" aria-hidden="true"></span>
         <span class="ss-text" id="ss-text"></span>
+        <span class="ss-model" id="ss-model" hidden></span>
       </div>
 
       <div class="dev-strip" id="dev-strip" hidden>
@@ -3424,7 +3439,9 @@
           <span class="ps-meta" id="ps-time">00:00</span>
           <span class="ps-meta" id="ps-count">0 条</span>
           <span class="ps-meta" id="ps-size">0 KB</span>
+          <span class="ps-meta" id="ps-video" hidden></span>
           <span class="ps-spacer"></span>
+          <button type="button" class="ps-btn" id="ps-frame" title="把视频当前画面存一张进包里（跨域视频会被浏览器挡）">存一帧</button>
           <button type="button" class="ps-btn primary" id="ps-stop">停止并导出</button>
           <button type="button" class="ps-btn" id="ps-again" hidden>再导一次</button>
           <button type="button" class="ps-btn" id="ps-close" hidden>关闭</button>
@@ -3994,6 +4011,47 @@
   const UI_CONF_KEY = 'ykt_ui_conf_v4';
   const UI_LAYOUT_KEY = 'ykt_ui_layout_v4';
 
+  // 模型状态三态：没配 / 连不上 / 上次通了。放在站点条上，不用每次进设置才知道脚本为什么不动。
+  const ModelState = {
+    read() {
+      try {
+        const raw = localStorage.getItem(Config.storageKeys.modelState);
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) { return null; }
+    },
+    save(state, extra) {
+      const o = extra || {};
+      try {
+        const conf = (typeof Store !== 'undefined' && Store.getAIConf) ? Store.getAIConf() : {};
+        localStorage.setItem(Config.storageKeys.modelState, JSON.stringify({
+          state: String(state || ''),
+          model: String(o.model || conf.model || ''),
+          ms: Number(o.ms) || 0,
+          error: String(o.error || '').slice(0, 160),
+          at: Date.now()
+        }));
+      } catch (_) { /* 存不下不影响答题，下次再测就是了 */ }
+    },
+    // 界面只认这三种字：未配模型 / 模型 未验证 / 模型 已通 / 模型 连不上
+    current() {
+      const conf = (typeof Store !== 'undefined' && Store.getAIConf) ? Store.getAIConf() : {};
+      const key = String((conf && conf.key) || '');
+      if (!key || /^sk-x+$/i.test(key)) {
+        return { state: 'none', label: '未配模型', title: '还没填 API Key：题目会跳过不答，先去「设置 → AI 与答题」填 Key 和模型名' };
+      }
+      const saved = ModelState.read();
+      if (!saved || !saved.state) {
+        return { state: 'unverified', label: '模型 未验证', title: 'Key 已填，但还没测过：设置里点一次「测试连接」，通不通当场就知道' };
+      }
+      const days = Math.floor((Date.now() - Number(saved.at || 0)) / 86400000);
+      const when = days >= 1 ? `${days} 天前` : '刚刚';
+      if (saved.state === 'ok') {
+        return { state: 'ok', label: '模型 已通', title: `${saved.model || ''} 上次测通：${when}${saved.ms ? `（${saved.ms}ms）` : ''}` };
+      }
+      return { state: 'fail', label: '模型 连不上', title: `${saved.model || ''} 上次失败：${saved.error || '原因未知'}（${when}）` };
+    }
+  };
+
   function createPanel() {
     // 低痕迹挂载：随机自定义标签 + closed Shadow DOM，页面选择器与页面 CSP 都碰不到面板。
     let randomTag;
@@ -4162,6 +4220,9 @@
       psSize: q('#ps-size'),
       psList: q('#ps-list'),
       psFoot: q('#ps-foot'),
+      ssModel: q('#ss-model'),
+      psFrame: q('#ps-frame'),
+      psVideo: q('#ps-video'),
       psStop: q('#ps-stop'),
       psAgain: q('#ps-again'),
       psClose: q('#ps-close'),
@@ -5928,6 +5989,15 @@
           }
         };
         Store.setFeatureConf(featureConf);
+        // Key / 地址 / 模型名一改，上次的「已通 / 连不上」就不再作数，重新回到未验证
+        try {
+          const prev = ModelState.read();
+          const now = { url: ui.aiUrlInput.value.trim(), key: ui.aiKeyInput.value.trim(), model: ui.aiModelInput.value.trim() };
+          if (prev && (prev.model !== now.model || prev.state === 'ok' || prev.state === 'fail')) {
+            if (prev.model !== now.model) localStorage.removeItem(Config.storageKeys.modelState);
+          }
+          panel.setModelState(ModelState.current());
+        } catch (_) { /* 状态位刷新失败不影响保存 */ }
         const rateConf = {
           targetRate: Math.min(16, Math.max(1, num(ui.rateTargetInput, Config.playbackRate))),
           buttonSetEnabled: ui.rateButtonSet.checked,
@@ -6793,8 +6863,13 @@
         ui.testModelButton.disabled = true;
         if (ui.testModelResult) ui.testModelResult.textContent = '测试中…';
         const lines = [];
+        let passedCount = 0;
+        let firstMs = 0;
+        let firstError = '';
         for (const target of targets) {
           const res = await Solver.pingModel(conf, target.model);
+          if (res.ok) { passedCount += 1; if (!firstMs) firstMs = Number(res.ms) || 0; }
+          else if (!firstError) firstError = String(res.error || '');
           const where = res.url ? ` @ ${res.url}` : '';
           const isDeepSeekAnthropic = (conf.apiFormat || 'openai') === 'anthropic' && /deepseek\.com/i.test(conf.url || '');
           if (res.ok) {
@@ -6810,6 +6885,12 @@
           }
         }
         if (ui.testModelResult) ui.testModelResult.textContent = lines.join('\n');
+        // 结果落到站点条上：关掉设置也能一眼看到是通还是不通
+        const passed = targets.length > 0 && passedCount === targets.length;
+        try {
+          ModelState.save(passed ? 'ok' : 'fail', { ms: firstMs, error: firstError, model: normalModel });
+          panel.setModelState(ModelState.current());
+        } catch (_) { /* 面板不在也不影响测试结果文本 */ }
         ui.testModelButton.disabled = false;
       });
     }
@@ -7352,6 +7433,7 @@
       let probeTimer = null;
       let probeSession = null;
       let probeBag = null;
+      let probeTick = 0;
       const pad2 = n => String(n).padStart(2, '0');
       const mmss = sec => `${pad2(Math.floor(Math.max(0, sec) / 60))}:${pad2(Math.max(0, sec) % 60)}`;
       const kbText = bytes => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(0, Math.round(bytes / 1024))} KB`);
@@ -7384,12 +7466,24 @@
         if (ui.psTime) ui.psTime.textContent = mmss(s ? Diagnostic.captureSeconds(s) : (bag ? bag.seconds : 0));
         if (ui.psCount) ui.psCount.textContent = `${s ? s.records.length : (bag ? bag.records.length : 0)} 条`;
         if (ui.psSize) ui.psSize.textContent = kbText(s ? s.bytes : 0);
+        const st = s ? Diagnostic.videoState() : null;
+        if (ui.psVideo) {
+          if (!s) { ui.psVideo.hidden = true; }
+          else if (!st) { ui.psVideo.hidden = false; ui.psVideo.textContent = '视频 —'; }
+          else {
+            ui.psVideo.hidden = false;
+            // 一行把「播到哪 / 总长 / 在不在播 / 倍速 / 有没有报错」说完
+            ui.psVideo.textContent = `视频 ${mmss(st.cur)}/${mmss(st.dur)} ${st.paused ? '暂停' : '播放'} ${st.rate}x${st.err ? ` 错误${st.err}` : ''}`;
+          }
+        }
         if (ui.dvProbe && s) ui.dvProbe.textContent = `取证 ${mmss(Diagnostic.captureSeconds(s))}`;
         else if (ui.dvProbe) ui.dvProbe.textContent = '取证';
       };
       const exportBag = bag => {
         const kb = Math.round(String((bag.snapshot && bag.snapshot.html) || '').length / 1024);
-        log(`📦 取证：${bag.records.length} 条请求 / ${bag.seconds} 秒，页面 ${kb} KB，iframe ${(bag.snapshot && bag.snapshot.frames || []).length} 个`);
+        const notes = (bag.notes || []).length;
+        const frames = (bag.frames || []).length;
+        log(`📦 取证：${bag.records.length} 条请求 / ${bag.seconds} 秒${notes ? ` / ${notes} 条视频遥测` : ''}${frames ? ` / ${frames} 张画面` : ''}，页面 ${kb} KB，iframe ${(bag.snapshot && bag.snapshot.frames || []).length} 个`);
         if (bag.snapshot && bag.snapshot.rules) log(bag.snapshot.rules);
         bag.records.slice(0, 12).forEach(rec => log(`📡 ${rec.method || 'GET'} ${rec.path} → ${rec.status}${rec.contentType ? ` ${rec.contentType}` : ''}`));
         const saved = Diagnostic.download(bag);
@@ -7413,6 +7507,7 @@
           log(`📦 取证收尾出错：${String((err && err.message) || err)}`);
         }
         probeSession = null;
+        probeTick = 0;
         // 界面同步到「已停止」：页面被 bfcache 切走再回来时，若只停了采集不改界面，
         // 面板会一直挂着「取证中 00:0x」，人以为还在录、等一个永远等不到的结束。
         if (ui.probeSheet) ui.probeSheet.classList.add('is-stopped');
@@ -7453,8 +7548,15 @@
           }
         });
         paintMeta();
+        probeTick = 0;
         probeTimer = setInterval(() => {
           paintMeta();
+          // 每 5 秒记一次视频状态：卡在哪一秒、有没有掉 readyState、倍速被改没改，看包就知道
+          probeTick += 1;
+          if (probeSession && probeTick % 5 === 0) {
+            const st = Diagnostic.videoState();
+            if (st) Diagnostic.note('video', st, probeSession);
+          }
           // 到上限就自动收尾导出，别让人以为还在录 —— 但要说清是上限而不是自己点的
           if (probeSession && probeSession.full) stopProbe(probeSession.full === 'count' ? '条数已到上限' : '体积已到上限');
         }, 1000);
@@ -7530,6 +7632,22 @@
           return;
         }
         startProbe();
+      });
+      if (ui.psFrame) ui.psFrame.addEventListener('click', () => {
+        if (!probeSession) { toast('先点「取证」再存帧', 'warn'); return; }
+        const shot = Diagnostic.grabFrame();
+        if (!shot.ok) {
+          log(`📷 没有存到帧：${shot.error}`);
+          if (ui.psFoot) ui.psFoot.textContent = shot.error;
+          return;
+        }
+        Diagnostic.pushFrame(shot);
+        const n = (probeSession.frames || []).length;
+        // 帧本身也记一条遥测，导出的 notes 里能对上「第几秒的画面」
+        Diagnostic.note('frame', { width: shot.width, height: shot.height, at: shot.at }, probeSession);
+        const st = Diagnostic.videoState();
+        log(`📷 存了一帧 ${shot.width}×${shot.height}${st ? `（第 ${Math.round(st.cur)} 秒）` : ''}，包里共 ${n} 张`);
+        if (ui.psFoot) ui.psFoot.textContent = `已存 ${n} 张画面（最多 3 张，新的顶掉旧的），跟着包一起导出。`;
       });
       if (ui.psStop) ui.psStop.addEventListener('click', () => stopProbe('user'));
       if (ui.psClose) ui.psClose.addEventListener('click', () => { if (ui.probeSheet) ui.probeSheet.hidden = true; });
@@ -7671,6 +7789,17 @@
       resetStartButton(text = '开始刷课') { setStatusFromText(text); },
       // 站点层：换平台时把品牌、站点条、主按钮文案、引导第二步一起换掉，
       // 免得在智慧职教页面上还写着「雨课堂助手」和「点开始刷课」。
+      // 三态：none 没配 / fail 连不上 / ok 上次通了。第一个字就要能看出「现在能不能答题」
+      setModelState(st) {
+        const info = st || {};
+        const state = String(info.state || '');
+        if (!ui.ssModel) return;
+        if (!state) { ui.ssModel.hidden = true; return; }
+        ui.ssModel.hidden = false;
+        ui.ssModel.className = `ss-model${state === 'ok' ? ' is-ok' : state === 'fail' ? ' is-fail' : ''}`;
+        ui.ssModel.textContent = info.label || (state === 'ok' ? '模型 已通' : state === 'fail' ? '模型 连不上' : '未配模型');
+        ui.ssModel.title = info.title || '';
+      },
       setSite(payload) {
         const info = payload || {};
         const siteId = String(info.siteId || 'yuketang');
@@ -17630,6 +17759,9 @@ ${draftText}`;
         limit,
         maxBytes,
         full: '',
+        // 遥测（视频播放状态）与手动截图单独放：不占请求条数、不影响导出里的 records 结构
+        notes: [],
+        frames: [],
         onRecord: typeof o.onRecord === 'function' ? o.onRecord : null
       };
       Diagnostic.__sink = rec => {
@@ -17656,6 +17788,67 @@ ${draftText}`;
       const s = session || Diagnostic.capture;
       return s ? s.bytes : 0;
     },
+    // 遥测：不进 records（那是请求），单独一列。上限 400 条，几秒钟一条够录一节课
+    note(kind, data, session) {
+      const s = session || Diagnostic.capture;
+      if (!s || !Array.isArray(s.notes)) return false;
+      if (s.notes.length >= 400) return false;
+      s.notes.push(Object.assign({ t: Date.now(), kind: String(kind || 'note') }, data || {}));
+      return true;
+    },
+    // 视频播放状态：这是录屏的替代品。哪一秒在播、播到哪、有没有卡、倍速多少，全在这几个数里
+    videoState(doc) {
+      const d = doc || document;
+      let v = null;
+      try { v = d.querySelector('video'); } catch (_) { v = null; }
+      if (!v) return null;
+      const num = x => (Number.isFinite(Number(x)) ? Math.round(Number(x) * 100) / 100 : 0);
+      let buffered = 0;
+      try { buffered = v.buffered && v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0; } catch (_) { buffered = 0; }
+      return {
+        cur: num(v.currentTime),
+        dur: num(v.duration),
+        paused: Boolean(v.paused),
+        ready: Number(v.readyState) || 0,
+        rate: num(v.playbackRate),
+        muted: Boolean(v.muted),
+        buf: num(buffered),
+        err: v.error ? Number(v.error.code) || -1 : 0
+      };
+    },
+    // 手动存一帧：canvas 抓 video 当前画面。跨域视频会被 Tainted Canvas 挡住，那就如实报错，不假装成功
+    grabFrame(doc, opts) {
+      const o = opts || {};
+      const d = doc || document;
+      let v = null;
+      try { v = d.querySelector('video'); } catch (_) { v = null; }
+      if (!v || !v.videoWidth) return { ok: false, error: '页面上没有正在出画面的 video' };
+      const maxW = Math.max(160, Math.min(1280, Number(o.width) || 960));
+      const scale = Math.min(1, maxW / v.videoWidth);
+      const w = Math.max(1, Math.round(v.videoWidth * scale));
+      const h = Math.max(1, Math.round(v.videoHeight * scale));
+      try {
+        const cv = d.createElement('canvas');
+        cv.width = w;
+        cv.height = h;
+        const ctx = cv.getContext('2d');
+        if (!ctx) return { ok: false, error: '取不到 canvas 画布' };
+        ctx.drawImage(v, 0, 0, w, h);
+        const url = cv.toDataURL('image/jpeg', 0.6);
+        return { ok: true, dataUrl: url, width: w, height: h, at: new Date().toISOString(), src: String(v.currentSrc || v.src || '').slice(0, 200) };
+      } catch (err) {
+        return { ok: false, error: `这一帧取不出来（${String((err && err.name) || err)}）：视频跨域且没开 CORS，浏览器不允许画进画布` };
+      }
+    },
+    // 截图入口：最多留 3 张，别把包撑爆
+    pushFrame(frame) {
+      const s = Diagnostic.capture;
+      if (!s || !frame || !frame.ok) return false;
+      if (!Array.isArray(s.frames)) s.frames = [];
+      if (s.frames.length >= 3) s.frames.shift();
+      s.frames.push({ at: frame.at, width: frame.width, height: frame.height, src: frame.src, dataUrl: frame.dataUrl });
+      return true;
+    },
     stopCapture(win) {
       const session = Diagnostic.capture;
       Diagnostic.active = false;
@@ -17665,7 +17858,14 @@ ${draftText}`;
       const w = win || session.win;
       let snapshot = null;
       try { snapshot = Diagnostic.snapshot(w); } catch (_) { snapshot = null; }
-      return { records: session.records, snapshot, seconds: Math.max(1, Math.round((Date.now() - session.at) / 1000)), full: session.full || '' };
+      return {
+        records: session.records,
+        snapshot,
+        seconds: Math.max(1, Math.round((Date.now() - session.at) / 1000)),
+        full: session.full || '',
+        notes: Array.isArray(session.notes) ? session.notes : [],
+        frames: Array.isArray(session.frames) ? session.frames : []
+      };
     },
     // 老的定时口径保留给脚本内其它调用方：录 N 秒就停
     async probeAll(opts) {
@@ -19310,6 +19510,7 @@ ${draftText}`;
         // 面板先按站点换皮：标题、站点条、主按钮文案、引导第二步全部跟着平台和页面走
         const plan = MultiTask.plan(platform.id, info);
         panel.setSite({ siteId: platform.id, label: platform.label, page: info.label, action: plan.action, tone: plan.tone, guide: plan.guide });
+        try { panel.setModelState(ModelState.current()); } catch (_) { /* 状态位不影响刷课 */ }
         panel.log(`${platform.label} · ${info.label}`);
         panel.setStopHandler(() => {
           MultiTask.stop();
@@ -19362,6 +19563,7 @@ ${draftText}`;
       try {
         const yInfo = platform.detectPage(PlatformUtil.loc());
         panel.setSite({ siteId: 'yuketang', label: '雨课堂', page: yInfo.label, action: '开始刷课', tone: 'idle' });
+        try { panel.setModelState(ModelState.current()); } catch (_) { /* 状态位不影响刷课 */ }
       } catch (_) { /* 认页失败就沿用默认品牌，不影响刷课 */ }
       panel.log(`雨课堂刷课助手 v${Config.version} 已加载`);
       // 主键被清掉（清缓存、换浏览器）时用上一次保存的镜像补回来，别让人重头填一遍

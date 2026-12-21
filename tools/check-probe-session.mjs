@@ -121,7 +121,7 @@ ok('浮层默认收起', /id="probe-sheet" hidden/.test(html));
 ok('浮层样式跟着面板变量走', /\.probe-sheet\s*\{/.test(css) && /\.probe-sheet\.is-stopped/.test(css) && /\.probe-sheet \.ps-row/.test(css));
 ok('开始取证走会话而不是定时', /Diagnostic\.startCapture\(/.test(handler) && !/probeAll\(\{\s*seconds/.test(handler));
 ok('停止取证走 stopCapture', /Diagnostic\.stopCapture\(/.test(handler));
-ok('每秒刷一次计时', /setInterval\([\s\S]{0,400}?1000\)/.test(handler) && /captureSeconds\(/.test(handler));
+ok('每秒刷一次计时', /setInterval\([\s\S]{0,1200}?\}, 1000\)/.test(handler) && /captureSeconds\(/.test(handler));
 ok('每条请求立刻进列表', /onRecord:\s*rec\s*=>/.test(handler));
 ok('停止之后才导出', /stopProbe[\s\S]{0,1200}?exportBag|exportBag\(probeBag\)/.test(handler));
 ok('到上限自动收尾并说明原因', /probeSession\.full/.test(handler) && /条数已到上限|体积已到上限/.test(handler));
