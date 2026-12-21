@@ -113,7 +113,7 @@ const stableOf = text => {
 ok('两次乱码的稳定指纹一致', stableOf(BOARD) === stableOf(BOARD_AGAIN));
 ok('英文词库确实进了指纹', /commute/.test(stableOf(BOARD)) && /destination/.test(stableOf(BOARD)));
 ok('代码里配对题走稳定指纹', /if \(rows > 0\) \{/.test(src) && /return `matching\|\$\{rows\}\|\$\{words\}`;/.test(src));
-ok('题面文本会剔掉中文乱码行', src.includes('.filter(line => line && !/[\\u3400-\\u9fff]/.test(line))'));
+ok('题面文本在没解出字体时剔掉中文乱码行', src.includes('.filter(line => line && (fontDecoded || !/[\\u3400-\\u9fff]/.test(line)))'));
 ok('提示里明确别拿文本中文对截图', /凡是从页面复制出来的中文都是错的，不要拿它跟截图对/.test(src));
 
 console.log(`\n词汇配对真机夹具：${pass} 通过 / ${fail} 失败`);

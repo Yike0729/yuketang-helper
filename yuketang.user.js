@@ -7766,7 +7766,7 @@
       try {
         const rows = ExamTools.countMatchingRows(cleaned);
         if (rows > 0) {
-          const words = (cleaned.match(/[A-Za-z][A-Za-z'’\-]*(?:\s+[A-Za-z][A-Za-z'’\-]*){0,2}/g) || [])
+          const words = (cleaned.match(/[A-Za-z][A-Za-z\u2019\-]*(?:\s+[A-Za-z][A-Za-z\u2019\-]*){0,2}/g) || [])
             .join(' ')
             .toLowerCase()
             .slice(0, 600);
@@ -8142,6 +8142,283 @@
     return { parseSlideCounter, nextScrollStep };
   })();
   // __COURSEWARE_TOOLS_END__
+
+  // 站点给部分题干套了随机映射的加密字体：页面上人眼看是正常汉字，DOM 里是无关码点，
+  // 而且每次刷新整个映射都换一套（同一道题两次复制的乱码完全不同）。社区做法（超星那套
+  // 81k 安装量的字体解密脚本）是：拿到当次字体二进制 → 解析字形 → 按字形反查真实字符。
+  // 这里先做能确定的那条路：解析 sfnt / woff 的 cmap 与 post 表，只要字形名是 uniXXXX
+  // （绝大多数子集字体都这样）就能零猜测地还原真实字符；解不出就把结果写进日志，别硬猜。
+  const FontCrack = (() => {
+    const u16 = (b, o) => (b[o] << 8) | b[o + 1];
+    const u32 = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+    const tagAt = (b, o) => String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]);
+    const isWoff = b => !!b && b.length > 44 && tagAt(b, 0) === 'wOFF';
+    const isWoff2 = b => !!b && b.length > 48 && tagAt(b, 0) === 'wOF2';
+    const isSfnt = b => !!b && b.length > 12 && (
+      (b[0] === 0 && b[1] === 1 && b[2] === 0 && b[3] === 0) ||
+      tagAt(b, 0) === 'OTTO' || tagAt(b, 0) === 'true' || tagAt(b, 0) === 'ttcf'
+    );
+
+    async function inflate(bytes) {
+      if (typeof DecompressionStream !== 'function') return null;
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
+      const buf = await new Response(stream).arrayBuffer();
+      return new Uint8Array(buf);
+    }
+
+    // 把字体拆成「表名 → 表体」。woff 的表体是 zlib 压缩的，用浏览器自带的 DecompressionStream 解；
+    // woff2 是 brotli，浏览器没有对应 API，直接放弃（真机若只发 woff2，这条路走不通）。
+    async function readTables(bytes) {
+      const tables = new Map();
+      if (isWoff2(bytes)) return { tables, error: 'woff2（brotli 压缩）浏览器解不了' };
+      if (isWoff(bytes)) {
+        const numTables = u16(bytes, 12);
+        let off = 44;
+        for (let i = 0; i < numTables; i++) {
+          const tag = tagAt(bytes, off);
+          const offset = u32(bytes, off + 4);
+          const compLength = u32(bytes, off + 8);
+          const origLength = u32(bytes, off + 12);
+          const body = bytes.subarray(offset, offset + compLength);
+          const raw = compLength === origLength ? body : await inflate(body);
+          if (raw) tables.set(tag, raw);
+          off += 20;
+        }
+        return { tables };
+      }
+      if (isSfnt(bytes)) {
+        const numTables = u16(bytes, 4);
+        for (let i = 0; i < numTables; i++) {
+          const rec = 12 + i * 16;
+          const tag = tagAt(bytes, rec);
+          const offset = u32(bytes, rec + 8);
+          const length = u32(bytes, rec + 12);
+          tables.set(tag, bytes.subarray(offset, offset + length));
+        }
+        return { tables };
+      }
+      return { tables, error: '不是可识别的字体格式' };
+    }
+
+    // cmap：只处理 format 4 与 format 12，覆盖 BMP 与补充平面
+    function parseCmap(data) {
+      const map = new Map();
+      if (!data || data.length < 4) return map;
+      const numSub = u16(data, 2);
+      let best = null;
+      for (let i = 0; i < numSub; i++) {
+        const rec = 4 + i * 8;
+        const platform = u16(data, rec);
+        const encoding = u16(data, rec + 2);
+        const offset = u32(data, rec + 4);
+        const format = u16(data, offset);
+        const unicode = platform === 0 || (platform === 3 && (encoding === 1 || encoding === 10));
+        if (!unicode) continue;
+        if (format === 12) { best = { format, offset, score: 3 }; break; }
+        if (format === 4 && (!best || best.score < 2)) best = { format, offset, score: 2 };
+      }
+      if (!best) return map;
+      if (best.format === 4) {
+        const o = best.offset;
+        const segX2 = u16(data, o + 6);
+        const ends = o + 14;
+        const starts = ends + segX2 + 2;
+        const deltas = starts + segX2;
+        const rangeOffsets = deltas + segX2;
+        for (let i = 0; i < segX2 / 2; i++) {
+          const end = u16(data, ends + i * 2);
+          const start = u16(data, starts + i * 2);
+          const delta = u16(data, deltas + i * 2);
+          const rangeOffset = u16(data, rangeOffsets + i * 2);
+          if (start > end || start === 0xFFFF) continue;
+          for (let cp = start; cp <= end && cp !== 0x10000; cp++) {
+            let gid;
+            if (!rangeOffset) gid = (cp + delta) & 0xFFFF;
+            else {
+              const idx = rangeOffsets + i * 2 + rangeOffset + (cp - start) * 2;
+              if (idx + 1 >= data.length) continue;
+              gid = u16(data, idx);
+              if (gid) gid = (gid + delta) & 0xFFFF;
+            }
+            if (gid) map.set(cp, gid);
+          }
+        }
+        return map;
+      }
+      const o = best.offset;
+      const groups = u32(data, o + 12);
+      for (let i = 0; i < groups; i++) {
+        const g = o + 16 + i * 12;
+        const start = u32(data, g);
+        const end = u32(data, g + 4);
+        const startGid = u32(data, g + 8);
+        if (end - start > 65535) continue;
+        for (let cp = start; cp <= end; cp++) map.set(cp, startGid + (cp - start));
+      }
+      return map;
+    }
+
+    // post 2.0：gid → 字形名。子集字体常把字形名写成 uni4E2D（也可能是 .notdef / uni4E2D.1）
+    function parsePostNames(data) {
+      const names = new Map();
+      if (!data || data.length < 34) return names;
+      const version = u32(data, 0);
+      if (version !== 0x00020000) return names;
+      const numGlyphs = u16(data, 32);
+      const indexes = [];
+      for (let i = 0; i < numGlyphs; i++) indexes.push(u16(data, 34 + i * 2));
+      const extra = [];
+      let off = 34 + numGlyphs * 2;
+      while (off < data.length && extra.length < 65535) {
+        const len = data[off];
+        off += 1;
+        if (off + len > data.length) break;
+        extra.push(String.fromCharCode(...data.subarray(off, off + len)));
+        off += len;
+      }
+      const MAC = 258; // 前 258 个是标准 Macintosh 名字，这里只需要 extra 段
+      indexes.forEach((idx, gid) => {
+        if (idx >= MAC) {
+          const name = extra[idx - MAC];
+          if (name) names.set(gid, name);
+        }
+      });
+      return names;
+    }
+
+    // 把字形名还原成字符：uni4E2D / u4E2D / 形如 "中" 的单个字符也认
+    function charOfGlyphName(name) {
+      if (!name) return '';
+      const m = String(name).match(/^u(?:ni)?([0-9A-Fa-f]{4,6})(?:\.\d+)?$/);
+      if (m) {
+        const cp = parseInt(m[1], 16);
+        try { return String.fromCodePoint(cp); } catch (_) { return ''; }
+      }
+      return '';
+    }
+
+    // 核心：字体字节 + 一段文本 → 还原后的文本与命中率
+    async function decodeText(bytes, text) {
+      const out = { ok: false, text: String(text || ''), hits: 0, total: 0, why: '' };
+      const src = String(text || '');
+      // 加密字体的码点可能是 CJK（真机上是「约花」这类真汉字），也可能落在 PUA；
+      // 所以只要不是 ASCII 一段的字符都算候选，具体能不能替换由 cmap 决定。
+      const chars = [...src].filter(ch => ch.codePointAt(0) >= 0x2e80);
+      out.total = chars.length;
+      if (!bytes || !out.total) { out.why = !bytes ? '没拿到字体二进制' : '文本里没有需要解码的字符'; return out; }
+      const { tables, error } = await readTables(new Uint8Array(bytes));
+      if (error) { out.why = error; return out; }
+      const cmap = parseCmap(tables.get('cmap'));
+      const names = parsePostNames(tables.get('post'));
+      if (!cmap.size) { out.why = 'cmap 解析为空'; return out; }
+      if (!names.size) { out.why = 'post 表没有字形名（子集常写成 glyph0…，这条路解不了，需要按字形轮廓比对）'; return out; }
+      const charByCp = new Map();
+      cmap.forEach((gid, cp) => {
+        const ch = charOfGlyphName(names.get(gid));
+        if (ch) charByCp.set(cp, ch);
+      });
+      if (!charByCp.size) { out.why = '字形名里没有 uniXXXX，解不出来'; return out; }
+      const srcChars = [...src];
+      const decodedChars = srcChars.map(ch => charByCp.get(ch.codePointAt(0)) || ch);
+      out.text = decodedChars.join('');
+      out.hits = decodedChars.filter((ch, i) => ch !== srcChars[i]).length;
+      // 短文本（只有两三个字）时不能要求至少 3 个，否则永远判失败
+      out.ok = out.hits >= Math.max(1, Math.ceil(out.total * 0.6));
+      out.why = out.ok ? `解出 ${out.hits}/${out.total} 个汉字` : `只解出 ${out.hits}/${out.total} 个汉字，不敢用`;
+      return out;
+    }
+
+    // 从元素算出的 font-family 反查 @font-face，取字体地址（data: base64 或 url）
+    function faceSourcesOf(el) {
+      const families = [];
+      try {
+        const fam = getComputedStyle(el).fontFamily || '';
+        fam.split(',').forEach(part => {
+          const name = part.trim().replaceAll("'", '').replaceAll('"', '').trim();
+          if (name) families.push(name.toLowerCase());
+        });
+      } catch (_) { /* ignore */ }
+      const urls = [];
+      // 不用带引号的 url() 正则：文案体检脚本按引号切字符串，正则里出现引号会让它读串行
+      const pullUrls = text => {
+        const found = [];
+        const parts = String(text || '').split('url(');
+        for (let i = 1; i < parts.length; i++) {
+          const end = parts[i].indexOf(')');
+          if (end < 0) continue;
+          const raw = parts[i].slice(0, end).trim().replaceAll("'", '').replaceAll('"', '').trim();
+          if (raw) found.push(raw);
+        }
+        return found;
+      };
+      const scan = rules => {
+        for (const rule of rules || []) {
+          if (rule.type === 5 && rule.style) { // CSSFontFaceRule
+            const famName = String(rule.style.getPropertyValue('font-family') || '').replaceAll("'", '').replaceAll('"', '').trim().toLowerCase();
+            if (families.length && famName && !families.includes(famName)) continue;
+            const src = String(rule.style.getPropertyValue('src') || '');
+            pullUrls(src).forEach(u => urls.push(u));
+          } else if (rule.cssRules) {
+            scan(rule.cssRules);
+          }
+        }
+      };
+      for (const sheet of Array.from(document.styleSheets)) {
+        try { scan(sheet.cssRules); } catch (_) { /* 跨域样式表读不到规则，跳过 */ }
+      }
+      // 页面内联 <style> 也扫一遍，防止 styleSheets 因跨域拿不到
+      document.querySelectorAll('style').forEach(node => {
+        const text = node.textContent || '';
+        if (!/@font-face/i.test(text)) return;
+        const blocks = text.match(/@font-face[^}]*}/g) || [];
+        blocks.forEach(blockText => {
+          const famLine = (blockText.match(/font-family\s*:[^;}]*/i) || [''])[0];
+          const famName = famLine.split(':').slice(1).join(':').replaceAll("'", '').replaceAll('"', '').trim().toLowerCase();
+          if (families.length && famName && !families.includes(famName)) return;
+          pullUrls(blockText).forEach(u => urls.push(u));
+        });
+      });
+      return [...new Set(urls)];
+    }
+
+    function base64ToBytes(dataUrl) {
+      const base64 = String(dataUrl).replace(/^data:[^,]*,/, '');
+      const bin = atob(base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    }
+
+    async function loadFontBytes(url) {
+      if (/^data:/i.test(url)) return base64ToBytes(url);
+      const abs = new URL(url, location.href).href;
+      const res = await fetch(abs, { credentials: 'omit' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return new Uint8Array(await res.arrayBuffer());
+    }
+
+    // 对某个元素：找到它用的加密字体 → 下载 → 还原它自己的文本
+    async function decodeElement(el, text) {
+      const urls = faceSourcesOf(el);
+      if (!urls.length) return { ok: false, text: String(text || ''), hits: 0, total: 0, why: '页面里没找到 @font-face' };
+      const tried = [];
+      for (const url of urls) {
+        // 只试体积合理的字体；woff2 交给 readTables 报错，不在这里硬拦
+        try {
+          const bytes = await loadFontBytes(url);
+          if (!bytes || bytes.length < 64) { tried.push(`${url.slice(0, 30)}: 太小`); continue; }
+          const r = await decodeText(bytes, text);
+          if (r.ok) return r;
+          tried.push(r.why);
+        } catch (err) {
+          tried.push(`${url.slice(0, 30)}: ${String(err?.message || err).slice(0, 40)}`);
+        }
+      }
+      return { ok: false, text: String(text || ''), hits: 0, total: 0, why: tried.join('｜') || '没试成' };
+    }
+
+    return { readTables, parseCmap, parsePostNames, charOfGlyphName, decodeText, decodeElement, faceSourcesOf, isSfnt, isWoff, isWoff2 };
+  })();
 
   // 英语词汇/短语配对题的输出预算：旧公式 expectedRows*40+400 对 5 个编号只给 600 tokens，
   // 而模型光思考就要 350 上下（实测「14 字 / 出 359 tokens」），一天里 5 次有 4 次撞上限被截断，
@@ -14873,7 +15150,22 @@ ${ocrText}
      * 不能走作文/翻译提示或两轮阅卷扩写；必须输出每行两个大写字母并严格校验后写入编辑器。
      */
     async solveEnglishMatching(block, mode, questionInput, opts = {}) {
-      const rawText = String(block.innerText || '');
+      let rawText = String(block.innerText || '');
+      // 站点给这类题套随机加密字体：页面看着正常，DOM 里是「约花」「别做验」这种无关码点，
+      // 每次刷新换一套。先按当次字体尝试还原；还原成功就把真实中文交给模型，不用它去猜字形。
+      let fontDecoded = false;
+      try {
+        const crack = await FontCrack.decodeElement(block, rawText);
+        if (crack && crack.ok) {
+          rawText = crack.text;
+          fontDecoded = true;
+          panel.log(`🔓 已解出加密字体：${crack.why}，题面按真实中文发给模型`);
+        } else if (crack && crack.why) {
+          panel.log(`ℹ️ 字体没解开（${String(crack.why).slice(0, 120)}），题面中文只靠截图辨认`);
+        }
+      } catch (err) {
+        panel.log(`ℹ️ 字体没解开（${String(err?.message || err).slice(0, 80)}），题面中文只靠截图辨认`);
+      }
       const expectedRows = ExamTools.countMatchingRows(rawText);
       if (mode !== 'vision') {
         panel.log('⚠️ 当前为 OCR 模式：页面加密字体可能把中文提示识别成乱码；词汇配对题建议关闭 OCR 用截图直传多模态模型。');
@@ -14899,12 +15191,17 @@ ${ocrText}
       const boardText = String(rawText || '')
         .split('\n')
         .map(line => line.trim())
-        .filter(line => line && !/[\u3400-\u9fff]/.test(line))
+        // 解出真实中文时中文字段可信，照原样给；没解出来就整行剔掉，免得把乱码喂给模型
+        .filter(line => line && (fontDecoded || !/[\u3400-\u9fff]/.test(line)))
         .join('\n')
-        .slice(0, 1200);
+        .slice(0, 1600);
       // 真机这道题：页面文本里的中文提示是加密字体解出来的乱码（如「约花」「别做验」），
       // 但英文词库 A–Q 是正常文本。所以英文以文本为准、中文一律看图，别让模型在乱码上耗预算。
-      const boardHint = boardText ? `\n\n题目原文（英文词库 A–Q 以这份文本为准；站点用随机加密字体换掉了中文，凡是从页面复制出来的中文都是错的，不要拿它跟截图对，中文一律只看截图）：\n${boardText}` : '';
+      const boardHint = boardText
+        ? (fontDecoded
+          ? `\n\n题目原文（从页面读到的文本，中文已按当次字体还原成真实文字，词库与编号都以这份为准）：\n${boardText}`
+          : `\n\n题目原文（英文词库 A–Q 以这份文本为准；站点用随机加密字体换掉了中文，凡是从页面复制出来的中文都是错的，不要拿它跟截图对，中文一律只看截图）：\n${boardText}`)
+        : '';
       // 允许的选项字母：从题面 A–Q 列表里取，防止模型胡编词库外的字母
       // 真机这道题词库是 A–Q 连号，但页面上「I-baggage」常被抄成小写 l（复制出来就是 l），
       // 单靠逐行取字母会漏掉 I，导致答案里的 I 被判成「词库外」打回。够 10 个就按 A…最大字母补齐连号。
