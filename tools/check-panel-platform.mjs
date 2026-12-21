@@ -61,6 +61,24 @@ check('设置里收起雨课堂专用页签', ['stealth', 'queue'].every(t => ro
 check('通用页签还在', ['ai', 'play', 'exam', 'data'].every(t => root.querySelector(`.tab[data-tab="${t}"]`)?.hidden !== true));
 check('收起的理由写在设置副标题里', /雨课堂专用/.test(text('#settings-site-note')), text('#settings-site-note'));
 
+// 答案库：设置里要能贴、能存、能回填
+q('#btn-setting')?.click();
+await new Promise(r => setTimeout(r, 200));
+const bankBox = root.querySelector('#answer_bank');
+const bankSave = root.querySelector('#btn-answer-bank-save');
+const bankState = root.querySelector('#answer_bank_state');
+check('设置里有答案库输入框', Boolean(bankBox) && bankBox.tagName === 'TEXTAREA');
+check('答案库有保存与清空按钮', Boolean(bankSave) && Boolean(root.querySelector('#btn-answer-bank-clear')));
+if (bankBox && bankSave) {
+  bankBox.value = '1.A 2.B 3.C';
+  bankSave.click();
+  await new Promise(r => setTimeout(r, 120));
+  check('保存后回显题数', /已存 3 题/.test(String(bankState?.textContent || '')), String(bankState?.textContent || ''));
+  check('答案库落到本地存储', (window.localStorage.getItem('ykt_answer_bank_v1') || '').includes('"1":"A"'), String(window.localStorage.getItem('ykt_answer_bank_v1') || '').slice(0, 80));
+}
+q('#close_settings2')?.click();
+await new Promise(r => setTimeout(r, 150));
+
 // 未保存改动：第一次关只是在拦，第二次才真关
 q('#btn-setting')?.click();
 await new Promise(r => setTimeout(r, 200));

@@ -19,6 +19,13 @@
 // @connect      api.deepseek.com
 // @connect      dashscope.aliyuncs.com
 // @connect      api.anthropic.com
+// @connect      api.chatanywhere.tech
+// @connect      api.chatanywhere.org
+// @connect      api.openai-proxy.com
+// @connect      api.siliconflow.cn
+// @connect      open.bigmodel.cn
+// @connect      ark.cn-beijing.volces.com
+// @connect      api.minimax.chat
 // @connect      open.feishu.cn
 // @connect      cdn.jsdelivr.net
 // @connect      unpkg.com

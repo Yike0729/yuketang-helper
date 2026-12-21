@@ -35,6 +35,13 @@
 // @connect      api.deepseek.com
 // @connect      dashscope.aliyuncs.com
 // @connect      api.anthropic.com
+// @connect      api.chatanywhere.tech
+// @connect      api.chatanywhere.org
+// @connect      api.openai-proxy.com
+// @connect      api.siliconflow.cn
+// @connect      open.bigmodel.cn
+// @connect      ark.cn-beijing.volces.com
+// @connect      api.minimax.chat
 // @connect      open.feishu.cn
 // @connect      cdn.jsdelivr.net
 // @connect      unpkg.com
@@ -143,6 +150,7 @@
       fingerprint: 'ykt_fingerprint_v1', // 开发者模式：每个站点/页面类型上次的结构指纹，用来发现改版掉选择器
       devMode: 'ykt_dev_mode_v1', // 开发者模式（隐藏）：连点品牌角标 7 次开关，开着才露出诊断/取证入口
       autoDiag: 'ykt_autodiag_v1', // 自动诊断：出错时自己采证据推飞书，开发者栏里可关
+      answerBank: 'ykt_answer_bank_v1', // 答案库：用户自己粘的「1.A 2.B」，作答前先查它，命中就不问模型
     wrongBook: 'ykt_wrongbook_v1',
     lastCourseUrl: 'ykt_last_course_url_v1', // 考试须知（一次性提交/每空一词），跨“须知页→试卷页”导航复用 // 结构化本地运行日志（最近若干条，自动脱敏，不上传）
       aiHandoff: 'ykt_ai_courseware_handoff', // AI 学习空间直连模式下，新标签课件任务交接状态
@@ -3551,6 +3559,19 @@
               </div>
             </div>
             <div class="group">
+              <div class="group-title">答案库（可选）</div>
+              <div class="item">
+                <label class="label" for="answer_bank">手头已有答案就贴这里</label>
+                <textarea id="answer_bank" rows="3" spellcheck="false" placeholder="1.A 2.B 3.C&#10;或 1-5 ABCDA&#10;或多选 7. A,C"></textarea>
+                <div class="hint">按页面上第几题对号，命中就不问模型。<details class="more"><summary>细节</summary><div>支持「1.A 2.B 3.C」一行多题、「1、A」逐行、「1-5 ABCDA」区间；多选写 A,C 或 AC。只对选择题生效，填空与主观题仍走模型。存在本机，不上传。</div></details></div>
+              </div>
+              <div class="item">
+                <button type="button" class="mini-btn" id="btn-answer-bank-save">保存答案库</button>
+                <button type="button" class="mini-btn" id="btn-answer-bank-clear">清空</button>
+                <div class="hint" id="answer_bank_state">还没存过</div>
+              </div>
+            </div>
+            <div class="group">
               <div class="group-title">自动答题</div>
               <div class="item">
                 <label class="check" title="作业、随堂测验、考试"><input type="checkbox" id="feature_auto_ai">用 AI 自动作答</label>
@@ -4106,6 +4127,10 @@
       exportConf: q('#btn-export-conf'),
       importConf: q('#btn-import-conf'),
       confFile: q('#conf-file'),
+      answerBank: q('#answer_bank'),
+      answerBankState: q('#answer_bank_state'),
+      answerBankSave: q('#btn-answer-bank-save'),
+      answerBankClear: q('#btn-answer-bank-clear'),
       aiUrlInput: q('#ai_url'),
       aiKeyInput: q('#ai_key'),
       aiModelInput: q('#ai_model'),
@@ -6634,6 +6659,31 @@
     syncAI();
 
     // ---------- 设置事件 ----------
+    if (ui.answerBankSave) {
+      ui.answerBankSave.addEventListener('click', () => {
+        const text = ui.answerBank ? ui.answerBank.value : '';
+        const parsed = AnswerBank.parse(text);
+        if (!parsed.count) {
+          if (ui.answerBankState) ui.answerBankState.textContent = text.trim() ? '一行都没认出：写成「1.A」或「1-5 ABCDA」' : '还没存过';
+          return;
+        }
+        const saved = AnswerBank.write(parsed.map, text);
+        if (ui.answerBankState) {
+          ui.answerBankState.textContent = saved.ok
+            ? `已存 ${parsed.count} 题${parsed.skipped ? `，${parsed.skipped} 行没认出来` : ''}，作答时按题号先查`
+            : `存不进去：${saved.error}`;
+        }
+        log(`📚 答案库已存 ${parsed.count} 题${parsed.skipped ? `（${parsed.skipped} 行没认出来）` : ''}`);
+      });
+    }
+    if (ui.answerBankClear) {
+      ui.answerBankClear.addEventListener('click', () => {
+        AnswerBank.clear();
+        if (ui.answerBank) ui.answerBank.value = '';
+        if (ui.answerBankState) ui.answerBankState.textContent = '还没存过';
+        log('📚 答案库已清空');
+      });
+    }
     if (ui.testModelButton) {
       ui.testModelButton.addEventListener('click', async () => {
         const conf = {
@@ -17708,6 +17758,95 @@ ${draftText}`;
     }
   };
 
+  // 答案库：社区里最常被提的一句是「我手里有答案，别让模型猜」。
+  // 粘「1.A 2.B」「1-5 ABCDA」「1、A,C」都认，存本地，作答前按题号先查，命中就不发请求。
+  // 只喂选择题：填空/主观题的字面没法按字母对齐，硬套只会写错。
+  const AnswerBank = {
+    LIMIT: 2000,
+    read() {
+      try {
+        const raw = localStorage.getItem(Config.storageKeys.answerBank);
+        const saved = (typeof Utils !== 'undefined' && Utils.safeJSONParse) ? Utils.safeJSONParse(raw, null) : null;
+        if (!saved || typeof saved !== 'object' || !saved.map || typeof saved.map !== 'object') return {};
+        return saved.map;
+      } catch (_) { return {}; }
+    },
+    write(map, text) {
+      const entries = Object.entries(map || {}).slice(0, AnswerBank.LIMIT);
+      const body = JSON.stringify({ at: Date.now(), map: Object.fromEntries(entries), text: String(text || '').slice(0, 8000) });
+      try { localStorage.setItem(Config.storageKeys.answerBank, body); return { ok: true, count: entries.length }; }
+      catch (err) { return { ok: false, error: String(err && err.message || err), count: entries.length }; }
+    },
+    count() { return Object.keys(AnswerBank.read()).length; },
+    // 存过的原文：重新打开设置时要能回填进输入框，否则用户看不见自己贴过什么
+    text() {
+      try {
+        const saved = (typeof Utils !== 'undefined' && Utils.safeJSONParse) ? Utils.safeJSONParse(localStorage.getItem(Config.storageKeys.answerBank), null) : null;
+        return String((saved && saved.text) || '');
+      } catch (_) { return ''; }
+    },
+    clear() { try { localStorage.removeItem(Config.storageKeys.answerBank); } catch (_) { /* ignore */ } },
+    // 把「A,c」这种写成规范形：大写字、去重、升序、多选用逗号
+    shape(letters) {
+      const set = [...new Set(String(letters || '').toUpperCase().replace(/[^A-H]/g, '').split(''))].sort();
+      return set.join(',');
+    },
+    // 解析用户粘贴的文本：返回 { map, count, skipped }
+    parse(text) {
+      const map = {};
+      let skipped = 0;
+      let count = 0;
+      // 只把全角逗号/冒号归一；顿号留着当「题号+答案」的分隔符（1、A），否则「1、A」会被误当多选
+      const body = String(text || '').replace(/，/g, ',').replace(/：/g, ':');
+      body.split(/\n+/).forEach(line => {
+        const raw = line.trim();
+        if (!raw) return;
+        // 区间写法：1-5 ABCDA / 1~5 A,B,C,D,A
+        const range = raw.match(/^(?:第\s*)?(\d{1,4})\s*[-~至到]\s*(\d{1,4})\s*[:.\s]*([A-Ha-h,\s]+)$/);
+        if (range) {
+          const from = Number(range[1]);
+          const to = Number(range[2]);
+          // 区间里同一个字母会重复（1-5 ABCDA），这里不能去重，否则第 5 题没答案
+          const letters = String(range[3]).toUpperCase().replace(/[^A-H]/g, '').split('');
+          if (from > 0 && to >= from && to - from + 1 <= 200 && letters.length) {
+            for (let n = from; n <= to; n++) {
+              const letter = letters[n - from];
+              if (!letter) { skipped++; continue; }
+              map[String(n)] = letter;
+              count++;
+            }
+            return;
+          }
+          skipped++;
+          return;
+        }
+        // 单行可能塞多题：1.A 2.B 3.C
+        const parts = raw.split(/\s+(?=\d{1,4}\s*(?:[:.\-、),）]\s*)?[A-Ha-h])/);
+        let hitAny = false;
+        parts.forEach(part => {
+          // 分隔符全角半角都收（「3）C」「第4题 D」「1-A」），也可以没有分隔符直接「1A」
+          const one = part.match(/^(?:第\s*)?(\d{1,4})\s*(?:题)?\s*(?:[:.\-、),）]\s*)?([A-Ha-h][A-Ha-h,\s、]*)$/);
+          if (!one) return;
+          const no = Number(one[1]);
+          const letters = AnswerBank.shape(one[2]);
+          if (!no || !letters) return;
+          map[String(no)] = letters;
+          count++;
+          hitAny = true;
+        });
+        if (!hitAny) skipped++;
+      });
+      return { map, count, skipped };
+    },
+    // 按「页面上第几题」取：题号 1 起，和考试/作业的题号一致
+    lettersFor(map, index) { return String((map || {})[String(Number(index) + 1)] || ''); },
+    // 形状校验和 AI 缓存同一条标准：单选只收一个字母，多选收逗号分隔
+    accepts(letters, multi) {
+      const s2 = String(letters || '');
+      return multi ? /^[A-H](,[A-H]){0,7}$/.test(s2) : /^[A-H]$/.test(s2);
+    }
+  };
+
   const MultiTask = {
     rules(siteId) { return SiteRules[siteId] || null; },
 
@@ -18193,14 +18332,23 @@ ${draftText}`;
       };
       const picks = [];
       const pending = [];
+      // 答案库优先于缓存和模型：用户自己填的答案没有理由被猜的答案覆盖
+      // 抽模块单测里没有 AnswerBank（模块顺序/裁剪导致），读不到就当空库，照旧走缓存与模型
+      const bankReady = typeof AnswerBank !== 'undefined' && typeof AnswerBank.read === 'function';
+      const bank = (() => { try { return bankReady ? AnswerBank.read() : {}; } catch (_) { return {}; } })();
+      let bankHits = 0;
       pool.forEach((q, i) => {
         lettersOf.set(i, q.options.map((o, k) => `${'ABCDEFGH'[k]}. ${o.text}`).join('\n'));
+        const fromBank = bankReady ? AnswerBank.shape(AnswerBank.lettersFor(bank, i)) : '';
+        const bankOk = bankReady ? AnswerBank.accepts(fromBank, q.multi) : false;
+        if (bankOk) { picks.push({ index: i, letters: fromBank, bank: true }); bankHits++; return; }
         const hit = cacheReady ? String(Store.getCachedAnswer(keyOf(i)) || '').trim().toUpperCase() : '';
         const shaped = q.multi ? /^[A-H](,[A-H]){0,7}$/.test(hit) : /^[A-H]$/.test(hit);
         if (shaped) picks.push({ index: i, letters: hit, cached: true });
         else pending.push(i);
       });
-      const cachedHits = picks.length;
+      if (bankHits) panel.log(`📚 答案库命中 ${bankHits} 题，这几题不问模型`);
+      const cachedHits = picks.filter(p => p.cached).length;
       if (pool.length) {
         panel.log(`📖 本页读到 ${pool.length} 道选择题${pool.some(q => q.decoded) ? '（已还原加密字体）' : ''}${cachedHits ? `，其中 ${cachedHits} 道用上次的答案` : ''}`);
       }
