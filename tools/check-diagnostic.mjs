@@ -141,5 +141,65 @@ ok('0 命中的选择器标 ✗', /submit 0 ✗/.test(icveReport), icveReport);
 ok('不把 rateCap / 文案当成选择器数', !/rateCap/.test(Diagnostic.rulesReport('chaoxing')) && !/label /.test(Diagnostic.rulesReport('chaoxing')), Diagnostic.rulesReport('chaoxing'));
 ok('未知平台直接说不知道', /未知平台/.test(Diagnostic.rulesReport('nope')));
 
+// ---------- 全量取证：同站全收、值保留、凭据打码 ----------
+const deep = Diagnostic.deepOf('/api/user/profile?token=SECRET123&tab=1', 'post');
+ok('取证口径不按课程接口筛', deep !== null && deep.path === '/api/user/profile', JSON.stringify(deep));
+ok('URL 里 token 打码、其他参数照留', deep && !/SECRET123/.test(deep.url) && /tab=1/.test(deep.url) && /\*\*\*/.test(deep.url), deep && deep.url);
+ok('方法记成大写', deep && deep.method === 'POST', deep && deep.method);
+const heads = Diagnostic.headersOf({ Cookie: 'sid=abc', Authorization: 'Bearer zzz', Accept: 'application/json' });
+ok('请求头里 cookie / authorization 打码', heads.Cookie === '***' && heads.Authorization === '***', JSON.stringify(heads));
+ok('其余请求头照抄', heads.Accept === 'application/json', JSON.stringify(heads));
+
+// 全量模式：请求体、响应体（含 HTML）、响应头都收
+const fullSink = [];
+const fullWin = {
+  fetch: async (url, init) => ({
+    status: 200,
+    headers: { get: () => 'text/html', forEach(fn) { fn('x-frame-options', 'SAMEORIGIN'); } },
+    clone() { return { text: async () => '<html><body class="MPreview-page">第 1 页</body></html>' }; }
+  })
+};
+Diagnostic.__sink = rec => fullSink.push(rec);
+Diagnostic.active = true;
+Diagnostic.install(fullWin, true);
+await fullWin.fetch('/study/cellId=902&page=1', { method: 'POST', body: JSON.stringify({ cellId: '902' }), headers: { 'X-Token': 'SECRET' } });
+await new Promise(r => setTimeout(r, 30));
+ok('全量模式连 HTML 响应也收', fullSink.length === 1 && /MPreview-page/.test(String(fullSink[0].body || '')), JSON.stringify(fullSink).slice(0, 160));
+ok('请求体也留一份', /cellId/.test(String(fullSink[0].requestBody || '')), String(fullSink[0].requestBody || ''));
+ok('请求头照留但 token 打码', fullSink[0].requestHeaders && fullSink[0].requestHeaders['X-Token'] === '***', JSON.stringify(fullSink[0].requestHeaders));
+
+// 页面快照：认页 + 选择器 + HTML + iframe
+document.body.innerHTML = '<div class="jwplayer" id="p1"></div><div class="e-q-body"></div><iframe></iframe>';
+const snap = Diagnostic.snapshot(window);
+ok('快照里有 HTML', /jwplayer/.test(String(snap.html || '')), String(snap.html || '').slice(0, 60));
+ok('快照里有选择器命中', /选择器命中/.test(String(snap.rules || '')), String(snap.rules || ''));
+ok('快照结构齐全', typeof snap.at === 'string' && typeof snap.ua === 'string' && Array.isArray(snap.frames), JSON.stringify(Object.keys(snap)));
+ok('导不出文件也不抛错', typeof Diagnostic.download({ a: 1 }).ok === 'boolean', JSON.stringify(Diagnostic.download({ a: 1 })));
+
+// probeAll 端到端：录完停、带回快照
+const bagWin = {
+  fetch: async () => ({ status: 200, headers: { get: () => 'application/json' }, clone() { return { text: async () => JSON.stringify({ cellId: '902', token: 'SECRET' }) }; } })
+};
+const bagPromise = Diagnostic.probeAll({ seconds: 1, win: bagWin });
+setTimeout(() => { void bagWin.fetch('/api/study/anything?token=SECRET'); }, 80);
+const bag = await bagPromise;
+ok('probeAll 录到请求并带回快照', bag.records.length >= 1 && Boolean(bag.snapshot.html), JSON.stringify({ n: bag.records.length, keys: Object.keys(bag.snapshot) }));
+ok('probeAll 录完自己停', Diagnostic.active === false && Diagnostic.__sink === null);
+
+// ---------- 开发者模式：连点 7 次才翻 ----------
+const store = { on: false };
+const buildDev = new Function('Store', `${obj('DevMode')}\nreturn DevMode;`);
+const DevMode = buildDev({
+  getDevMode: () => store.on,
+  setDevMode: v => { store.on = v; return v; }
+});
+let flipped = null;
+for (let i = 0; i < 6; i++) flipped = DevMode.tap(5000);
+ok('连点 6 次不翻转', flipped === null && store.on === false, String(flipped));
+flipped = DevMode.tap(5000);
+ok('第 7 次打开', flipped === true && store.on === true, String(flipped));
+for (let i = 0; i < 7; i++) flipped = DevMode.tap(5000);
+ok('再连点 7 次关掉', flipped === false && store.on === false, String(flipped));
+
 console.log(`\n诊断探针：${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);

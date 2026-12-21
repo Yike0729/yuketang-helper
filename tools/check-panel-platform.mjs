@@ -89,10 +89,16 @@ await new Promise(r => setTimeout(r, 100));
 check('运行中清除进度被按死', q('#btn-clear')?.disabled === true);
 check('运行中重新加载被按死', q('#btn-reload')?.disabled === true);
 
-// 站点条上的两个诊断入口：文案自查 + 点「诊断」后日志里要有选择器命中
+// 取证入口默认藏起来：连点品牌角标 7 次才露出来（手机上开发者模式那套）
 const probeBtn = q('#ss-probe');
-check('站点条有「接口」按钮', probeBtn !== null && /接口/.test(String(probeBtn.textContent || '')));
-check('接口按钮说明只记结构', /只记字段名不记值/.test(String(probeBtn?.getAttribute('title') || '')), String(probeBtn?.getAttribute('title') || ''));
+const diagBtn = q('#ss-diag');
+check('取证入口默认藏着', probeBtn?.hidden === true && diagBtn?.hidden === true);
+check('连点 6 次还不开', (() => { for (let i = 0; i < 6; i++) q('#brand-mark').click(); return probeBtn.hidden === true; })());
+q('#brand-mark').click();
+await new Promise(r => setTimeout(r, 80));
+check('第 7 次连点露出入口', probeBtn.hidden === false && diagBtn.hidden === false, `${probeBtn.hidden} / ${diagBtn.hidden}`);
+check('取证按钮说明录什么、打不打码', /token 打码/.test(String(probeBtn?.getAttribute('title') || '')) && /页面快照/.test(String(probeBtn?.getAttribute('title') || '')), String(probeBtn?.getAttribute('title') || ''));
+check('开关状态记在本地', window.localStorage.getItem('ykt_dev_mode_v1') === '1', String(window.localStorage.getItem('ykt_dev_mode_v1')));
 q('#ss-diag')?.click();
 await new Promise(r => setTimeout(r, 200));
 const logText = String(q('#info')?.textContent || '');
