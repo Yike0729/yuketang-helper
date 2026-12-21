@@ -376,6 +376,19 @@ ok('多选题不进模型、只答单选那一题', examAns.ok === true && examA
 ok('日志点名多选题要人工作答', logs.some(line => /多选题/.test(line)));
 ok('填空/主观题也如实记一笔', logs.some(line => /填空/.test(line)));
 
+// ---------- 学习通：以页面自己的 isUnFinishJob 为准 ----------
+ok('学习通倍速压到 1 倍', navTask.rateFor(SiteRules.chaoxing) === 1);
+ok('智慧职教不额外限速', navTask.rateFor(SiteRules.icve) === 2);
+document.body.innerHTML = '<video></video>';
+let jobCalls = 0;
+window.isUnFinishJob = () => { jobCalls++; return jobCalls < 3; };
+Object.defineProperty(document.querySelector('video'), 'paused', { get: () => false });
+Object.defineProperty(document.querySelector('video'), 'currentTime', { get: () => 5 });
+Object.defineProperty(document.querySelector('video'), 'duration', { get: () => 100 });
+const jobRes = await navTask.playNativeVideo(window, document, { rate: 1 });
+ok('页面说没完成就继续等，页面认账才算完', jobRes.ok === true && jobRes.byJobGate === true && jobCalls >= 3, JSON.stringify(jobRes));
+delete window.isUnFinishJob;
+
 // ---------- 脚本侧接线 ----------
 ok('两个平台都注册了答题钩子',
   /fillChoice\(question, letter\)/.test(src) && (src.match(/fillChoice\(question, letter\)/g) || []).length >= 2);

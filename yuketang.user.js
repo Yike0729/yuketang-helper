@@ -16772,12 +16772,21 @@ ${draftText}`;
       option: '.answerBg, .num_option, .after, .ans-opt, .answer_p',
       submit: '#tempsave, .completeBtn, .btnSubmit',
       submitOk: '.layui-layer-btn0, #popok, #toastok, #okBtn, .bluebtn, .cx_alert-blue, .confirm',
-      richText: 'iframe'
+      richText: 'iframe',
+      // 学习通用 2 倍速经常出现「看完了但计时没走」，站点自己的判定只认 1 倍
+      rateCap: 1
     }
   };
 
   const MultiTask = {
     rules(siteId) { return SiteRules[siteId] || null; },
+
+    // 倍速按站点上限压：站点只认 1 倍时给 2 倍，等于看完也不计时
+    rateFor(rules) {
+      const want = Number(Config.playbackRate) || 2;
+      const cap = Number((rules && rules.rateCap) || 0);
+      return cap > 0 ? Math.min(want, cap) : want;
+    },
 
     // 停止：面板的[停止]只是把开关拨下去，各个等待循环自己退出。
     // 不做「强行关播放器」——那会把页面状态弄脏，下一节反而播不动。
@@ -16815,6 +16824,32 @@ ${draftText}`;
         if (vjs && video.id) vjs(video.id).playbackRate(rate);
       } catch (_) { /* 没装 videojs */ }
       try { await video.play(); } catch (_) { /* 自动播放被浏览器拦，下面照样等 ended */ }
+      // 学习通页面自己带着 isUnFinishJob()：它才是「本节任务点是否都完成了」的判定方，
+      // 视频 ended 早于计时达标时，这里继续等页面认账，而不是自己宣布看完。
+      const jobGate = typeof win.isUnFinishJob === 'function' ? win : null;
+      if (jobGate) {
+        const started = Date.now();
+        let lastLog = started;
+        for (;;) {
+          if (MultiTask.aborted) { try { video.pause(); } catch (_) { /* ignore */ } return { ok: false, error: '已停止' }; }
+          let pending = true;
+          try { pending = Boolean(jobGate.isUnFinishJob()); } catch (_) { pending = true; }
+          if (!pending) return { ok: true, watched: Math.round(video.currentTime || 0), byJobGate: true };
+          if (Date.now() - started > 1000 * 60 * 90) return { ok: false, error: '视频 90 分钟页面仍未标记完成（可能被暂停、弹题或被风控）' };
+          if (video.paused) {
+            const cover = (doc || document).querySelector('.vjs-big-play-button');
+            if (cover) SiteKit.click(cover);
+            try { await video.play(); } catch (_) { /* ignore */ }
+          }
+          if (Date.now() - lastLog > 60000) {
+            lastLog = Date.now();
+            const dur = Math.round(video.duration || 0);
+            const cur = Math.round(video.currentTime || 0);
+            panel.log(`▶ 视频进度 ${cur}/${dur} 秒${dur ? `（${Math.floor(cur / dur * 100)}%）` : ''}，页面还没标记完成`);
+          }
+          await Utils.sleep(1000);
+        }
+      }
       const ended = await SiteKit.until(() => MultiTask.aborted || video.ended || (video.duration > 0 && video.currentTime >= video.duration - 0.6), 1000 * 60 * 90, 2000);
       if (MultiTask.aborted) return { ok: false, error: '已停止' };
       if (!ended) return { ok: false, error: '视频 90 分钟没播完（可能被暂停、弹题或被风控）' };
@@ -17137,11 +17172,11 @@ ${draftText}`;
       const host = SiteKit.win(document.querySelector('iframe, frame')) || window;
       const played = [];
       if (siteId === 'icve') {
-        const jw = await MultiTask.playJwPlayer(host, document, { rate: Config.playbackRate || 2 });
+        const jw = await MultiTask.playJwPlayer(host, document, { rate: MultiTask.rateFor(rules) });
         if (jw.ok) played.push('视频');
       }
       if (!played.length) {
-        const video = await MultiTask.playNativeVideo(host, document, { rate: Config.playbackRate || 2 });
+        const video = await MultiTask.playNativeVideo(host, document, { rate: MultiTask.rateFor(rules) });
         if (video.ok) played.push('视频');
       }
       if (!played.length) {
