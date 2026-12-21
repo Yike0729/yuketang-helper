@@ -3,7 +3,7 @@
 // @name:zh-CN   雨课堂刷课助手
 // @name:en      Yuketang Course Helper
 // @namespace    https://github.com/Yike0729
-// @version      4.20.26
+// @version      4.20.27
 // @description  雨课堂/学堂在线刷课助手 v4：自动播放、倍速解锁、任务点切换、AI 答题、课件翻阅、考试辅助，macOS 风格悬浮面板
 // @description:zh-CN 雨课堂/学堂在线刷课助手 v4：自动播放、倍速解锁、任务点切换、AI 答题、课件翻阅、考试辅助，macOS 风格悬浮面板
 // @description:en Yuketang/XuetangX course helper v4: auto-play, playback-rate unlock, task-point switching, AI answering, courseware paging and exam assist, in a macOS-style floating panel.
@@ -23,6 +23,9 @@
 // @match        *://*.gdufemooc.cn/*
 // @match        *://examination.xuetangx.com/*
 // @match        *://*.xuetangx.com/exam*
+// @match        *://mooc.icve.com.cn/*
+// @match        *://zjy2.icve.com.cn/*
+// @match        *://*.chaoxing.com/*
 // @run-at       document-start
 // @grant        unsafeWindow
 // @grant        GM_xmlhttpRequest
@@ -66,9 +69,52 @@
     flush() { if (this.bucket) this.bucket.flush(); }
   };
 
+  // ---- 平台适配层 ----
+  // 内核（面板/日志/AI/缓存/题目地图/预演/字体解密/去AI味）与站点无关，站点差异全部收进适配器。
+  // 六个钩子：detectPage 认页面、listCourses 找课、playMedia 播视频、readQuestion 读题、
+  // writeAnswer 填答案、confirmSubmit 提交。没实现的钩子返回 ok:false，不抛异常——
+  // 面板照常能用，只是那一步不自动做，不会因为缺一个钩子整体崩掉。
+  const PlatformUtil = {
+    loc(w) {
+      const src = w || location;
+      return { host: String(src.hostname || ''), path: String(src.pathname || ''), search: String(src.search || ''), hash: String(src.hash || ''), href: String(src.href || '') };
+    },
+    // 参数既可能在 ?query 里，也可能在 #hash 里（智慧职教的 #pageSize 那套）
+    param(loc, name) {
+      const pick = text => {
+        const hit = String(text || '').match(new RegExp('[?&#]' + name + '=([^&#]*)'));
+        return hit ? decodeURIComponent(hit[1]) : '';
+      };
+      return pick(loc.search) || pick(loc.hash) || pick(loc.href);
+    }
+  };
+  const Platform = (() => {
+    const adapters = [];
+    const STEP_TEXT = { listCourses: '读取课程列表', playMedia: '播放视频', readQuestion: '读取题目', writeAnswer: '填写答案', confirmSubmit: '提交' };
+    const missing = step => ({ ok: false, error: `本平台还没实现「${STEP_TEXT[step] || step}」` });
+    function define(spec) {
+      const a = Object.assign({}, spec);
+      a.detectPage = typeof spec.detectPage === 'function' ? spec.detectPage : () => ({ kind: 'other', label: '其他页面' });
+      Object.keys(STEP_TEXT).forEach(step => {
+        if (typeof spec[step] !== 'function') a[step] = async () => missing(step);
+      });
+      adapters.push(a);
+      return a;
+    }
+    function current(loc) {
+      const at = loc || PlatformUtil.loc();
+      const host = String(at.host || '').toLowerCase();
+      for (const a of adapters) {
+        try { if (a.match(host, at.href)) return a; } catch (_) { /* 单个适配器出错不影响其它 */ }
+      }
+      return null;
+    }
+    return { define, current, all: () => adapters.slice() };
+  })();
+
   // ---- 脚本配置，用户可修改 ----
   const Config = {
-    version: '4.20.26',  // 4.20.26 AI 学习空间不再每切一节崩（日志折叠器改模块级总线）；英语词汇配对题撞上限先抢救已写出的行、上限抬到 8000；提交成功但没自动翻页先看页面是否已完成。  // 4.20.25 设置不再静默丢：写本地存储失败先清缓存重试、仍失败明确报错；每次保存留一份镜像备份，主键被清掉或读坏时启动自动补回并在日志写明；自检显示存储用量，导出补上「上报」「更新」两组。同批还有：考试先预演可审可核销、主观题少跳（同源 iframe 深查 + 滚到视野复扫）、答案去 AI 味（提示词 v2）、面板文案精简。 上版 4.20.24 修英语作业主观题认不出作答区：过去「未找到选项、填空框或主观题编辑器」一句话把三种完全不同的情况混在一起，看不出该改哪。现在先按几何找题块里的空白块（够大、可见、内部没有按钮/链接/输入框）点一下再看编辑器——写作、翻译区常见「点一下才渲染」；仍找不到就分三类归因：口语/朗读题（Listen and Repeat、Speak and Perform 这类要麦克风的）标「脚本不处理」、作答区在跨域 iframe 里的写出域名并说明写不进去、iframe 里没有编辑器的与真空白各自单列；同时把题块骨架（标签 + class + contenteditable/占位符，去掉全部题干文本）和 iframe / shadow 数量写进日志，下次不用再让人手抄 HTML。三类原因都会进待办并写明「需人工完成」，不再混成一句「没识别到控件」。 上版 4.20.23 加规范化条款：新增 Legal 模块统一存放「用户守则 / 隐私协议 / 免责协议」三份文书（v1.0，2026-12-20），设置里新增「守则与隐私」只读页签，三份用折叠面板展示、打开即写阅读回执（只记版本号），首次使用会提示读一遍；仓库同名 TERMS.md / PRIVACY.md / DISCLAIMER.md 由 tools/gen-legal.mjs 从同一份文案生成，测试逐字比对防漂移。文案按脚本实际行为写：明确更新检查访问 GitHub、题干会发到你自己填的 AI 接口、可选飞书 webhook 会上报含题干的日志，删掉「全部数据不出本机」这类做不到的承诺；免责协议挂到 LICENSE 第 4 条。 上版 4.20.21 修英语课作业主观题被静默跳过：页面「提交/保存」在空答案时本来就是 el-button--info is-disabled is-plain 的禁用态，旧判定把它当「已提交」，整道翻译/写作题只打一行「已完成，跳过」，现在要按钮文案是已完成类、或页面出现参考答案/得分/待批阅才算已作答；作业路径不再读考试设置里的「自动填写主观题」（那是考试系统的开关）；认不出作答区时先点一下作答区再找一次编辑器；实在认不出就记进待办而不是当完成；选项按字数过滤正文列表，少于两个不算有选项。 上版 4.20.20 整体逻辑整理：①新增 StepPolicy 结局表，失败后是继续/记待办/停工统一查表，不再各写一份 break/return；②作业里一道题卡住（提交没确认、提交成功但页面没切题）不再让整份作业剩下全不做——已答的题进 processed 不重复写，先多等 6 秒，仍不动就换下一道未作答题，卡住的题记进待办并在结尾汇总；③课件新标签没接管时先复查点击后的完成态，不再出现「记为需人工」下一行紧跟「已完成，跳过」自相矛盾；④停在未确认的作业上时说明其余题目已答完。 上版 4.20.19 修 4.20.18 真机日志里翻出来的四处问题：词汇配对题的输出上限按 expectedRows*40+400 算，5 个编号只有 600 tokens，模型光思考就要三百多（实测 14 字 / 出 359 tokens），一天 5 次里 4 次撞上限被截断、整题判失败或复核白跑，现在下限 1600（按行数 80+1200 递增、封顶 4000），初答与复核撞上限都自动放宽一倍重试一次；同一份作业被主循环与页面观察器并发跑两遍（同一题连发两次请求、可能重复写入），加作业互斥锁并提示跳过重复启动；一次提交失败原本打 5 条日志（提交诊断 / 已点击未确认 / 有按钮未确认 / 未提交成功 / 已停住），压到 3 条、只留各自不同的信息；quiz 课件每节固定空等 15 秒 PhotoSwipe，改先探 6 秒、页面确有 .pswp 节点才续等 9 秒；结束自动上传没触发时也留一行原因，便于区分「没勾选」与「没触发」；4.20.18 自动上报改成跟手动导出一样能看逐条日志：摘要后面按时间接最近 10 条原始日志（条数可在设置里选 0/10/20/40/80），群里直接看到跑到哪道题、哪一步失败，不用再等人导 jsonl；运行结束（已完成 / 已停止）自动把本次全部日志按 12KB 分片推上去，内容与导出那份一致（已脱敏），过去 phase 不是 running 就直接 return，跑完整门课群里没有任何结束信号；面板新增「上传完整日志」按钮可随时手动推一次；4.20.17 讨论区发帖改成先确认再发：帖子发出去删不掉，之前自动提交了跑题帖只能人工删；现在生成后先填进输入框，面板弹出「待发送」条（显示题目与正文、60 秒倒计时），点「发送」才提交，点「放弃」或超时就跳过并记待办；设置里可关掉该确认恢复全自动；4.20.16 主观题答案瘦身：10 分的简述题此前被写成 1500 字九段式（定义 → 九条编号 → 结论），复核阶段还会继续加长（实测 1297 → 1864 字）；现在按分值与题干给字数区间，简述题压到 300 字内、论述题才允许展开，编号只在真需要时用，并点明术语以本题所用数据库产品的定义为准（MySQL 里 SCHEMA 与 DATABASE 同义）；复核改为只纠错压缩、最多比初稿长 5%，超了就保留初稿；输出预算按区间给，不再诱导模型写满；4.20.15 修讨论区发帖跑题：站点把「考核截止时间：2027-01-31/23:59」和真题目排在同一行，字数还更长，旧逻辑按「离输入框最近的文本块」取，把截止时间当成了题目，于是生成一篇「我会提前几天把帖子发完」；现在先取页面标题、剥掉这类元信息，11 字的短题目也不再被丢弃；发言里出现截止 / 刷课 / 卡顿等词会重新生成一次，仍跑题就不发并记为待办；4.20.14 模型框收敛到官方两档：主模型与强模型输入框都加了提示列表，只列 deepseek-flash 与 deepseek-v4-pro，点一下即填；面板文案去掉旧名与历史沿革，只写两档各自的能力（flash 能识图、v4-pro 必须开 OCR），其它服务商仍可自由填；4.20.13 文案纠偏：deepseek-chat / deepseek-reasoner 的视觉能力官方从未写过，它们只是早期把请求指向 v4-flash 非思考 / 思考模式的旧名，且官方公告的停用日期 2026-07-24 已过、定价表与首页都已移除，面板不再说「同样能识图」，改为「官方未说明，且已停用，建议直接填 deepseek-flash」；识别它们的截图请求若被 400 拒绝，仍按 4.20.12 的兜底给出换模型提示；4.20.12 修模型能力误判：deepseek-chat / deepseek-reasoner 是 deepseek-flash 的非思考 / 思考模式别名，官方定价表里 flash 的图像理解是支持，过去把它们和 v4-pro 一起当纯文本拦截图，现在只拦 v4-pro；带图被 400 拒绝时点明「该模型或中转不收图」，并给出开 OCR 或换 flash 的路径；补 gh-proxy.org、gh.monlor.com 的 @connect；4.20.11 上报内容加厚：摘要行之外补一行运行体征（模型、强模型次数、缓存命中、点错纠正、复核分歧、需人工、已跑时长、待补推条数），只带非零项，空转心跳仍是一行，不会每 5 分钟刷一遍同样的零；4.20.10 检查更新参考社区改成分级打：先同时问 GitHub 直连与上次最好用的镜像，不通再换池子里其他镜像，最后才用带缓存的 CDN 兜底，单一镜像下线不再导致整条更新链全灭；镜像池换成实测还活着的三家（gh-proxy.com / gh-proxy.org / gh.monlor.com，社区流传的 ghfast.top、ghproxy.net、gh.llkk.cc、ghp.ci 已集体 503 或连不上），成功的镜像记下来下次直接排第一；CDN 兜底的结果会标注「可能滞后一版」，不会把缓存当最新；任意一轮答出来就立刻收工，正常 1–3 秒、被墙时约 1 秒；4.20.9 修「检查更新三源全超时」：四条通道（raw / Release，各再挂一层 gh-proxy 镜像）并发竞速，谁先返回用谁、其余立即掐断，最坏从 40 秒压到 8 秒；国内直连被墙时镜像兜住（实测直连全断、仅镜像可用时 845ms 拿到结果）；安装页与管理器自动更新（@updateURL、订阅 @scriptUrl）也改走镜像，不再卡在被墙的 raw；检查失败时仍保留「手动下载」入口，并按通道列出失败原因；4.20.8 文案统一：设置页签更名「AI 与答题」，全脚本五处「设置 → AI 与功能」的过期指引一并修正（照旧名找会找不到入口）；面板与教程约 30 处重写，术语、区间与单位、按钮与提示句式统一，去掉「刷完啦~」这类口语；关于页副标题改为显示真实版本；更新源说明按实测体积改写；4.20.7 继续修同类的模型能力假设：①音频按 wav / mp3 白名单过滤，站点给 m4a / ogg / aac 时不再上传后被 400 拒绝，直接走题干与字幕推断；②关掉 OCR 但当前模型是纯文本（v4-pro / chat / reasoner）时自动落回 OCR，不再发一次注定 400 的截图请求；③推理档模型默认输出预算给到 3072，避免思考吃光预算后正文为空、整题白跑，普通模型维持不传上限、不收紧；4.20.6 按模型真实能力分流：deepseek-flash（V4.1-Flash 起）原生支持图片，不该和 deepseek-v4-pro 一起被拦住；现在只对纯文本模型（v4-pro / deepseek-chat / deepseek-reasoner）拦截图，flash 的视觉题照旧交给强模型；音频仍然一律拦，DeepSeek 没有音频输入；4.20.5 修强模型收到图片/音频：deepseek-v4-pro、deepseek-flash 都是纯文本模型，过去关掉 OCR 用截图直传、或听力题带音频时，强模型会连图片/音频一起收到并被服务商拒绝，这一题直接判失败；现在含截图或音频的题默认仍走当前模型，只有新增的「强模型支持图片 / 音频输入」开关打开后才交给强模型（OCR 后的文字题不受影响，照旧走强模型）；4.20.4 macOS 窗口化：顶栏加红黄绿三点，红点收起为悬浮球、黄点折叠到只剩标题栏、绿点加宽到 600px 再点还原，三个都是真实动作；面板改毛玻璃材质（半透明 + backdrop-filter 26px，不支持时回退不透明渐变）并加顶部内高光，过渡曲线统一为 Apple 的 cubic-bezier(.32,.72,0,1)；4.20.3 面板精修：设置按用途重分页（模型 AI / 播放 / 考试 / 反检测 / 队列 / 上报与更新），上报与版本更新不再挤在模型页；修掉更新说明里「换 GitHub API」「读脚本头部 @version」两处过期文案；「更多」菜单按进度与数据 / 排查与帮助分组；待机指引新增「环境自检」入口；设置搜索命中后清空可回到原页签；4.20.2 上报新增「立即推送状态」：手动发一次自动推送那份摘要，不再只能发测试消息；4.20.1 检查更新改轻量清单：主源只读 version.json（约 150 字节），失败换 Release 清单，再失败才下载整包，修国内网络下检查更新报 404 / 超时；4.20.0 正式版：运行视图待机指引填满空闲区、更新检查改 raw 主源 + Release 兜底、面板与文档一致性整理；4.20.0-beta.4 更新源改用 raw 主源 + Release 兜底（Release 下载链在国内时通时断）；4.20.0-beta.3 修正版权声明表述；4.20.0-beta.1 Aurora Dock：UI/交互重写、日志批处理与筛选、运行概览与统计、设置搜索/校验/导入导出、快捷键与布局记忆；4.0.1 起支持 T/F 判断题；4.0.2 增强懒加载/页面级编辑器识别；4.0.3 修复写入后未确认提交仍切节；4.0.4 识别安全核验并暂停等待人工验证；4.1.0 贝塞尔鼠标轨迹、点击节流、自适应风控降速；4.1.1 讨论区自动发帖；4.1.2 主观题内嵌选择题短答 + 提交确认增强；4.1.3 选择题识别放宽 + 主观题结构诊断；4.1.4 截图像素预算防渲染进程崩溃；4.1.5 讨论区诊断/手动重试/失败不跳过；4.1.6 考试须知约束（仅一次提交、每空一词）；4.1.7 考试须知页识别与进入试卷；4.1.8 日志容量与异常堆栈增强；4.1.9 API 请求/用量明细日志；4.2.0 考试须知跨页记忆（每空一词真正生效）；4.2.1 ASR 重试 + 填空语法/原文用词约束 + 选择题反干扰提示；4.2.2 ASR 失败定位日志；4.2.3 跨域音频三级降级读取（修 Failed to fetch）；4.2.4 长题截图降压与主线程让出（修页面无响应）；4.2.5 已作答判断加稳定窗口（修重复作答）；4.2.6 选项选中态识别不再被隐藏 input 误导；4.2.7 以站点“答案保存成功”标记判定已作答；4.3.0 选择题复核/裁决 + 图片填空照抄词形；4.4.0 内测版：环境自检 + 使用教程 + 首次引导、版本号与日志容量统一常量化、清理死代码；4.4.1 交卷后的结果/阅卷页不再继续作答（此前会重复答题并白烧 API 额度）；4.5.0 分层模型：普通题走当前模型，只有复核分歧裁决、解析失败重试、中文/图片填空才调用强模型，兼顾价格、速度与正确率；4.5.1 强模型示例名改为官方现行 deepseek-v4-pro（deepseek-chat/reasoner 为旧命名）；4.5.2 修请求悬挂：加入与 GM 超时无关的硬性截止，强模型 165s / 普通模型 75s 无响应即放弃本题继续往下，不再整卷卡死；大题填空输出上限放宽；4.6.0 选择题改为按“选项原文”定位后点击，修选项 DOM 顺序与显示字母不一致导致的点错题（AI 答对却被判错）；4.7.0 新增：运行统计与结束报告（API 次数/缓存命中/点错纠正/复核分歧）、结束提示音、未作答日志带完整题干、选项核对失败改为明确告警；4.7.1 课件新标签接管失败自动重试一次（扩展 API 直开），未识别控件的课件改为滚动停留兜底并明确提示；4.7.2 听力音频读取上限 20→45 MiB（长音频此前直接放弃转写），ASR 全失败时明确标注该题建议人工复核；4.8.0 新增节奏档位（快速/标准/稳妥），一键把思考、节流、长休、题间间隔整体缩放到 0.18×，35 题从约 15 分钟压到 4 分钟上下；4.8.1 修“看完一个视频后站点退回未完成清单页就不动了”：识别该页并点回去继续，找不到入口就按课堂号跳回 lms-graph 续跑；4.8.2 修“捕获地址=无”：课件链接在祖先 <a> 上时也能取到直开地址，并输出候选链接诊断；4.8.3 课件打不开时不再整门课停工：记为需人工、跳到下一节继续，结束时集中列出；4.9.0 新增「答案沉淀」：交卷后在阅卷页本地提取错题与正确答案，存成本地错题本可复制，不联网不外发；4.9.1 修“未完成清单页 ↔ 课程根页 来回跳、课程根显示未找到知识图谱”：改用上次小节地址回跳，并加防循环守卫；4.10.0 重做选项点选：只用“当前 DOM 上的目标项是否真被选中”做终检，必要时用原生 input 事件强制选中，并把原文改动限制为「唯一完全相等」才采纳；4.11.0 修“填空字面与正确答案一致却判 0 分”（Z2 Q4、C2 Q21 同型）：填空统一定在清洗+回读，另补课本量词搭配表与中文翻译优先课本原词；4.11.1 把听力/多空填空也纳入强模型，并要求答案代回原句自检；4.12.0 新增「批量预答」（Batch Prompting）：整页渲染的考试里，把后面 2 道短题干选择题合成一次请求预取答案，默认关闭；4.13.0 刷课可按任务类型过滤（只刷视频/图文、不碰作业），课程队列显示每门课上次的未完成明细并默认跳过已全部完成的课；4.13.1 修“日志搜索框被浏览器自动填充成 API 地址导致日志被过滤成空”，并给搜索框加一键清空；4.13.2 修 C3 里 7 道单选“AI 答对却点到别的选项”：选项文字带字母标签导致原文核对永远失败、退回按 DOM 序号推的字母盲点，改为剥字母后精确比对 + 字母可信度判定 + 可信才按字母、否则留空待人工；4.15.0 设置页新增「测试连接」：用最小请求实测地址/Key/模型名（含强模型），直接显示 HTTP 状态与耗时；4.15.1 修两个模型都报 404：API 地址只填域名或 /v1、末尾带斜杠时自动补全为 /chat/completions，404/401/400 改为中文定位提示并回显实际请求地址；4.15.2 修「HTTP 200 但回复为空」：测试连接跳过 Anthropic 的 thinking 块、把 max_tokens 从 8 提到 32 防止推理烧光预算，并在选了 Anthropic 格式连 DeepSeek 时提示改用 OpenAI 格式；4.15.3 日志可读性：未处理异常不再打成 [object Object]（解析 code/msg/嵌套 message），课件项判定“需人工”后不再紧接着打印“已完成”自相矛盾（改报站点已标记完成）；4.15.4 讨论区未开启自动发帖/未配 Key 时不再整晚停在本节，改为记入待办并跳过后续继续推进；4.15.5 不再把“目录处理完但有课件没打开”报成“课程刷完啦”，改为明确列出待人工项并提示到课程页核对进度；4.16.0 新增阅卷记忆：把阅卷页的正确答案按题干相似度（≥0.82）回灌到填空提示词，作为“课本用词参考”，只在本机保存不外发；错题本的多空答案改为整行保留；4.16.1 修英语主观题/阅读配对题整题失败（“Solver.examNotice is not a function”：须知读取提为顶层 readExamNotice，类内方法只做委托），并把阅读配对/判断题输出上限 400→1600、重试 600→2000，避免模型思考烧光上限后 finish_reason=length 被判定截断；4.17.0 新增运行日志上报：进度/当前任务/停滞时长/错误聚类推送到自建 webhook（默认关闭，地址留空则不发任何请求）；状态变化才推 + 5 分钟兜底心跳，error 立即推，失败入本地队列下次启动补推；4.17.1 显式声明 @connect open.feishu.cn（ScriptCat 的权限模型会校验具体域名，仅靠 @connect * 在部分版本会被拦）；4.18.0 上报健壮性：正文统一补「雨课堂」前缀（飞书自定义关键词校验只看字面，漏带会被静默拒收 19024），改按 UTF-8 字节截断到 15KB（原按字符截 18000，中文实际超 20KB 上限报 9499），整点/半点前后 20 秒内不发心跳（避开飞书 11232 批量限流）；4.18.1 上报信息量放开，以“是否影响使用体验”为界，不再用截断控噪音：任务标题 30→200 字、明细 40→200 字、错误正文 200→2000 字（保留完整堆栈与请求参数），离线队列 20→200 条；错误改为指纹聚合（同指纹 60 秒内只详报一条，心跳附带「高频 xxx×N」），取代原来的整句去重；新增出站脱敏，命中 sk-/Bearer/data:image/超长 base64 时打码后再发，避免放开的字数把题干图片或密钥带出去，并修复停滞告警被心跳刷新后失效的死代码；4.19.0 更新通道落地到面板：新增「版本与更新」区，可手动检查更新、看新版说明、一键打开安装页，自动检查每 24 小时一次且可关；更新源可在面板改（默认 GitHub Release，换成自己的镜像不用改代码）；补 @updateURL/@downloadURL 供管理器自动更新，并新增配套订阅脚本走静默更新（订阅模式更新不弹确认）；4.20.0-beta.1 第二版测试版：运行/日志双视图切换、设置未保存提示与搜索空态、弹层焦点管理与 Esc 分层关闭、开关改为 macOS 38×22 规格、青紫渐变收敛为系统蓝单色，版本比较支持预发布号；4.20.0-beta.3 十个核心模块按契约测试完全重写（242 条断言）：修「单项选择题（多选、错选均不得分）」被误判成多选、填空答案双层包装未剥、短语取最长实词在同长度时结果不确定，并统一题号剥离与注释口径
+    version: '4.20.27',  // 4.20.27 新增智慧职教与学习通：页面识别、播视频、读题作答、跳下一节、停止可中断、进页面先自检；学习通答案直接写题目隐藏域、主观题走 UEditor，只要有一题没填就不提交；多选、填空、加密字体没解开的一律不猜。另修英语配对题：题干乱码来自加密字体，改成先解字体、只喂英文词库、指纹换稳定特征。  // 4.20.26 AI 学习空间不再每切一节崩（日志折叠器改模块级总线）；英语词汇配对题撞上限先抢救已写出的行、上限抬到 8000；提交成功但没自动翻页先看页面是否已完成。  // 4.20.25 设置不再静默丢：写本地存储失败先清缓存重试、仍失败明确报错；每次保存留一份镜像备份，主键被清掉或读坏时启动自动补回并在日志写明；自检显示存储用量，导出补上「上报」「更新」两组。同批还有：考试先预演可审可核销、主观题少跳（同源 iframe 深查 + 滚到视野复扫）、答案去 AI 味（提示词 v2）、面板文案精简。 上版 4.20.24 修英语作业主观题认不出作答区：过去「未找到选项、填空框或主观题编辑器」一句话把三种完全不同的情况混在一起，看不出该改哪。现在先按几何找题块里的空白块（够大、可见、内部没有按钮/链接/输入框）点一下再看编辑器——写作、翻译区常见「点一下才渲染」；仍找不到就分三类归因：口语/朗读题（Listen and Repeat、Speak and Perform 这类要麦克风的）标「脚本不处理」、作答区在跨域 iframe 里的写出域名并说明写不进去、iframe 里没有编辑器的与真空白各自单列；同时把题块骨架（标签 + class + contenteditable/占位符，去掉全部题干文本）和 iframe / shadow 数量写进日志，下次不用再让人手抄 HTML。三类原因都会进待办并写明「需人工完成」，不再混成一句「没识别到控件」。 上版 4.20.23 加规范化条款：新增 Legal 模块统一存放「用户守则 / 隐私协议 / 免责协议」三份文书（v1.0，2026-12-20），设置里新增「守则与隐私」只读页签，三份用折叠面板展示、打开即写阅读回执（只记版本号），首次使用会提示读一遍；仓库同名 TERMS.md / PRIVACY.md / DISCLAIMER.md 由 tools/gen-legal.mjs 从同一份文案生成，测试逐字比对防漂移。文案按脚本实际行为写：明确更新检查访问 GitHub、题干会发到你自己填的 AI 接口、可选飞书 webhook 会上报含题干的日志，删掉「全部数据不出本机」这类做不到的承诺；免责协议挂到 LICENSE 第 4 条。 上版 4.20.21 修英语课作业主观题被静默跳过：页面「提交/保存」在空答案时本来就是 el-button--info is-disabled is-plain 的禁用态，旧判定把它当「已提交」，整道翻译/写作题只打一行「已完成，跳过」，现在要按钮文案是已完成类、或页面出现参考答案/得分/待批阅才算已作答；作业路径不再读考试设置里的「自动填写主观题」（那是考试系统的开关）；认不出作答区时先点一下作答区再找一次编辑器；实在认不出就记进待办而不是当完成；选项按字数过滤正文列表，少于两个不算有选项。 上版 4.20.20 整体逻辑整理：①新增 StepPolicy 结局表，失败后是继续/记待办/停工统一查表，不再各写一份 break/return；②作业里一道题卡住（提交没确认、提交成功但页面没切题）不再让整份作业剩下全不做——已答的题进 processed 不重复写，先多等 6 秒，仍不动就换下一道未作答题，卡住的题记进待办并在结尾汇总；③课件新标签没接管时先复查点击后的完成态，不再出现「记为需人工」下一行紧跟「已完成，跳过」自相矛盾；④停在未确认的作业上时说明其余题目已答完。 上版 4.20.19 修 4.20.18 真机日志里翻出来的四处问题：词汇配对题的输出上限按 expectedRows*40+400 算，5 个编号只有 600 tokens，模型光思考就要三百多（实测 14 字 / 出 359 tokens），一天 5 次里 4 次撞上限被截断、整题判失败或复核白跑，现在下限 1600（按行数 80+1200 递增、封顶 4000），初答与复核撞上限都自动放宽一倍重试一次；同一份作业被主循环与页面观察器并发跑两遍（同一题连发两次请求、可能重复写入），加作业互斥锁并提示跳过重复启动；一次提交失败原本打 5 条日志（提交诊断 / 已点击未确认 / 有按钮未确认 / 未提交成功 / 已停住），压到 3 条、只留各自不同的信息；quiz 课件每节固定空等 15 秒 PhotoSwipe，改先探 6 秒、页面确有 .pswp 节点才续等 9 秒；结束自动上传没触发时也留一行原因，便于区分「没勾选」与「没触发」；4.20.18 自动上报改成跟手动导出一样能看逐条日志：摘要后面按时间接最近 10 条原始日志（条数可在设置里选 0/10/20/40/80），群里直接看到跑到哪道题、哪一步失败，不用再等人导 jsonl；运行结束（已完成 / 已停止）自动把本次全部日志按 12KB 分片推上去，内容与导出那份一致（已脱敏），过去 phase 不是 running 就直接 return，跑完整门课群里没有任何结束信号；面板新增「上传完整日志」按钮可随时手动推一次；4.20.17 讨论区发帖改成先确认再发：帖子发出去删不掉，之前自动提交了跑题帖只能人工删；现在生成后先填进输入框，面板弹出「待发送」条（显示题目与正文、60 秒倒计时），点「发送」才提交，点「放弃」或超时就跳过并记待办；设置里可关掉该确认恢复全自动；4.20.16 主观题答案瘦身：10 分的简述题此前被写成 1500 字九段式（定义 → 九条编号 → 结论），复核阶段还会继续加长（实测 1297 → 1864 字）；现在按分值与题干给字数区间，简述题压到 300 字内、论述题才允许展开，编号只在真需要时用，并点明术语以本题所用数据库产品的定义为准（MySQL 里 SCHEMA 与 DATABASE 同义）；复核改为只纠错压缩、最多比初稿长 5%，超了就保留初稿；输出预算按区间给，不再诱导模型写满；4.20.15 修讨论区发帖跑题：站点把「考核截止时间：2027-01-31/23:59」和真题目排在同一行，字数还更长，旧逻辑按「离输入框最近的文本块」取，把截止时间当成了题目，于是生成一篇「我会提前几天把帖子发完」；现在先取页面标题、剥掉这类元信息，11 字的短题目也不再被丢弃；发言里出现截止 / 刷课 / 卡顿等词会重新生成一次，仍跑题就不发并记为待办；4.20.14 模型框收敛到官方两档：主模型与强模型输入框都加了提示列表，只列 deepseek-flash 与 deepseek-v4-pro，点一下即填；面板文案去掉旧名与历史沿革，只写两档各自的能力（flash 能识图、v4-pro 必须开 OCR），其它服务商仍可自由填；4.20.13 文案纠偏：deepseek-chat / deepseek-reasoner 的视觉能力官方从未写过，它们只是早期把请求指向 v4-flash 非思考 / 思考模式的旧名，且官方公告的停用日期 2026-07-24 已过、定价表与首页都已移除，面板不再说「同样能识图」，改为「官方未说明，且已停用，建议直接填 deepseek-flash」；识别它们的截图请求若被 400 拒绝，仍按 4.20.12 的兜底给出换模型提示；4.20.12 修模型能力误判：deepseek-chat / deepseek-reasoner 是 deepseek-flash 的非思考 / 思考模式别名，官方定价表里 flash 的图像理解是支持，过去把它们和 v4-pro 一起当纯文本拦截图，现在只拦 v4-pro；带图被 400 拒绝时点明「该模型或中转不收图」，并给出开 OCR 或换 flash 的路径；补 gh-proxy.org、gh.monlor.com 的 @connect；4.20.11 上报内容加厚：摘要行之外补一行运行体征（模型、强模型次数、缓存命中、点错纠正、复核分歧、需人工、已跑时长、待补推条数），只带非零项，空转心跳仍是一行，不会每 5 分钟刷一遍同样的零；4.20.10 检查更新参考社区改成分级打：先同时问 GitHub 直连与上次最好用的镜像，不通再换池子里其他镜像，最后才用带缓存的 CDN 兜底，单一镜像下线不再导致整条更新链全灭；镜像池换成实测还活着的三家（gh-proxy.com / gh-proxy.org / gh.monlor.com，社区流传的 ghfast.top、ghproxy.net、gh.llkk.cc、ghp.ci 已集体 503 或连不上），成功的镜像记下来下次直接排第一；CDN 兜底的结果会标注「可能滞后一版」，不会把缓存当最新；任意一轮答出来就立刻收工，正常 1–3 秒、被墙时约 1 秒；4.20.9 修「检查更新三源全超时」：四条通道（raw / Release，各再挂一层 gh-proxy 镜像）并发竞速，谁先返回用谁、其余立即掐断，最坏从 40 秒压到 8 秒；国内直连被墙时镜像兜住（实测直连全断、仅镜像可用时 845ms 拿到结果）；安装页与管理器自动更新（@updateURL、订阅 @scriptUrl）也改走镜像，不再卡在被墙的 raw；检查失败时仍保留「手动下载」入口，并按通道列出失败原因；4.20.8 文案统一：设置页签更名「AI 与答题」，全脚本五处「设置 → AI 与功能」的过期指引一并修正（照旧名找会找不到入口）；面板与教程约 30 处重写，术语、区间与单位、按钮与提示句式统一，去掉「刷完啦~」这类口语；关于页副标题改为显示真实版本；更新源说明按实测体积改写；4.20.7 继续修同类的模型能力假设：①音频按 wav / mp3 白名单过滤，站点给 m4a / ogg / aac 时不再上传后被 400 拒绝，直接走题干与字幕推断；②关掉 OCR 但当前模型是纯文本（v4-pro / chat / reasoner）时自动落回 OCR，不再发一次注定 400 的截图请求；③推理档模型默认输出预算给到 3072，避免思考吃光预算后正文为空、整题白跑，普通模型维持不传上限、不收紧；4.20.6 按模型真实能力分流：deepseek-flash（V4.1-Flash 起）原生支持图片，不该和 deepseek-v4-pro 一起被拦住；现在只对纯文本模型（v4-pro / deepseek-chat / deepseek-reasoner）拦截图，flash 的视觉题照旧交给强模型；音频仍然一律拦，DeepSeek 没有音频输入；4.20.5 修强模型收到图片/音频：deepseek-v4-pro、deepseek-flash 都是纯文本模型，过去关掉 OCR 用截图直传、或听力题带音频时，强模型会连图片/音频一起收到并被服务商拒绝，这一题直接判失败；现在含截图或音频的题默认仍走当前模型，只有新增的「强模型支持图片 / 音频输入」开关打开后才交给强模型（OCR 后的文字题不受影响，照旧走强模型）；4.20.4 macOS 窗口化：顶栏加红黄绿三点，红点收起为悬浮球、黄点折叠到只剩标题栏、绿点加宽到 600px 再点还原，三个都是真实动作；面板改毛玻璃材质（半透明 + backdrop-filter 26px，不支持时回退不透明渐变）并加顶部内高光，过渡曲线统一为 Apple 的 cubic-bezier(.32,.72,0,1)；4.20.3 面板精修：设置按用途重分页（模型 AI / 播放 / 考试 / 反检测 / 队列 / 上报与更新），上报与版本更新不再挤在模型页；修掉更新说明里「换 GitHub API」「读脚本头部 @version」两处过期文案；「更多」菜单按进度与数据 / 排查与帮助分组；待机指引新增「环境自检」入口；设置搜索命中后清空可回到原页签；4.20.2 上报新增「立即推送状态」：手动发一次自动推送那份摘要，不再只能发测试消息；4.20.1 检查更新改轻量清单：主源只读 version.json（约 150 字节），失败换 Release 清单，再失败才下载整包，修国内网络下检查更新报 404 / 超时；4.20.0 正式版：运行视图待机指引填满空闲区、更新检查改 raw 主源 + Release 兜底、面板与文档一致性整理；4.20.0-beta.4 更新源改用 raw 主源 + Release 兜底（Release 下载链在国内时通时断）；4.20.0-beta.3 修正版权声明表述；4.20.0-beta.1 Aurora Dock：UI/交互重写、日志批处理与筛选、运行概览与统计、设置搜索/校验/导入导出、快捷键与布局记忆；4.0.1 起支持 T/F 判断题；4.0.2 增强懒加载/页面级编辑器识别；4.0.3 修复写入后未确认提交仍切节；4.0.4 识别安全核验并暂停等待人工验证；4.1.0 贝塞尔鼠标轨迹、点击节流、自适应风控降速；4.1.1 讨论区自动发帖；4.1.2 主观题内嵌选择题短答 + 提交确认增强；4.1.3 选择题识别放宽 + 主观题结构诊断；4.1.4 截图像素预算防渲染进程崩溃；4.1.5 讨论区诊断/手动重试/失败不跳过；4.1.6 考试须知约束（仅一次提交、每空一词）；4.1.7 考试须知页识别与进入试卷；4.1.8 日志容量与异常堆栈增强；4.1.9 API 请求/用量明细日志；4.2.0 考试须知跨页记忆（每空一词真正生效）；4.2.1 ASR 重试 + 填空语法/原文用词约束 + 选择题反干扰提示；4.2.2 ASR 失败定位日志；4.2.3 跨域音频三级降级读取（修 Failed to fetch）；4.2.4 长题截图降压与主线程让出（修页面无响应）；4.2.5 已作答判断加稳定窗口（修重复作答）；4.2.6 选项选中态识别不再被隐藏 input 误导；4.2.7 以站点“答案保存成功”标记判定已作答；4.3.0 选择题复核/裁决 + 图片填空照抄词形；4.4.0 内测版：环境自检 + 使用教程 + 首次引导、版本号与日志容量统一常量化、清理死代码；4.4.1 交卷后的结果/阅卷页不再继续作答（此前会重复答题并白烧 API 额度）；4.5.0 分层模型：普通题走当前模型，只有复核分歧裁决、解析失败重试、中文/图片填空才调用强模型，兼顾价格、速度与正确率；4.5.1 强模型示例名改为官方现行 deepseek-v4-pro（deepseek-chat/reasoner 为旧命名）；4.5.2 修请求悬挂：加入与 GM 超时无关的硬性截止，强模型 165s / 普通模型 75s 无响应即放弃本题继续往下，不再整卷卡死；大题填空输出上限放宽；4.6.0 选择题改为按“选项原文”定位后点击，修选项 DOM 顺序与显示字母不一致导致的点错题（AI 答对却被判错）；4.7.0 新增：运行统计与结束报告（API 次数/缓存命中/点错纠正/复核分歧）、结束提示音、未作答日志带完整题干、选项核对失败改为明确告警；4.7.1 课件新标签接管失败自动重试一次（扩展 API 直开），未识别控件的课件改为滚动停留兜底并明确提示；4.7.2 听力音频读取上限 20→45 MiB（长音频此前直接放弃转写），ASR 全失败时明确标注该题建议人工复核；4.8.0 新增节奏档位（快速/标准/稳妥），一键把思考、节流、长休、题间间隔整体缩放到 0.18×，35 题从约 15 分钟压到 4 分钟上下；4.8.1 修“看完一个视频后站点退回未完成清单页就不动了”：识别该页并点回去继续，找不到入口就按课堂号跳回 lms-graph 续跑；4.8.2 修“捕获地址=无”：课件链接在祖先 <a> 上时也能取到直开地址，并输出候选链接诊断；4.8.3 课件打不开时不再整门课停工：记为需人工、跳到下一节继续，结束时集中列出；4.9.0 新增「答案沉淀」：交卷后在阅卷页本地提取错题与正确答案，存成本地错题本可复制，不联网不外发；4.9.1 修“未完成清单页 ↔ 课程根页 来回跳、课程根显示未找到知识图谱”：改用上次小节地址回跳，并加防循环守卫；4.10.0 重做选项点选：只用“当前 DOM 上的目标项是否真被选中”做终检，必要时用原生 input 事件强制选中，并把原文改动限制为「唯一完全相等」才采纳；4.11.0 修“填空字面与正确答案一致却判 0 分”（Z2 Q4、C2 Q21 同型）：填空统一定在清洗+回读，另补课本量词搭配表与中文翻译优先课本原词；4.11.1 把听力/多空填空也纳入强模型，并要求答案代回原句自检；4.12.0 新增「批量预答」（Batch Prompting）：整页渲染的考试里，把后面 2 道短题干选择题合成一次请求预取答案，默认关闭；4.13.0 刷课可按任务类型过滤（只刷视频/图文、不碰作业），课程队列显示每门课上次的未完成明细并默认跳过已全部完成的课；4.13.1 修“日志搜索框被浏览器自动填充成 API 地址导致日志被过滤成空”，并给搜索框加一键清空；4.13.2 修 C3 里 7 道单选“AI 答对却点到别的选项”：选项文字带字母标签导致原文核对永远失败、退回按 DOM 序号推的字母盲点，改为剥字母后精确比对 + 字母可信度判定 + 可信才按字母、否则留空待人工；4.15.0 设置页新增「测试连接」：用最小请求实测地址/Key/模型名（含强模型），直接显示 HTTP 状态与耗时；4.15.1 修两个模型都报 404：API 地址只填域名或 /v1、末尾带斜杠时自动补全为 /chat/completions，404/401/400 改为中文定位提示并回显实际请求地址；4.15.2 修「HTTP 200 但回复为空」：测试连接跳过 Anthropic 的 thinking 块、把 max_tokens 从 8 提到 32 防止推理烧光预算，并在选了 Anthropic 格式连 DeepSeek 时提示改用 OpenAI 格式；4.15.3 日志可读性：未处理异常不再打成 [object Object]（解析 code/msg/嵌套 message），课件项判定“需人工”后不再紧接着打印“已完成”自相矛盾（改报站点已标记完成）；4.15.4 讨论区未开启自动发帖/未配 Key 时不再整晚停在本节，改为记入待办并跳过后续继续推进；4.15.5 不再把“目录处理完但有课件没打开”报成“课程刷完啦”，改为明确列出待人工项并提示到课程页核对进度；4.16.0 新增阅卷记忆：把阅卷页的正确答案按题干相似度（≥0.82）回灌到填空提示词，作为“课本用词参考”，只在本机保存不外发；错题本的多空答案改为整行保留；4.16.1 修英语主观题/阅读配对题整题失败（“Solver.examNotice is not a function”：须知读取提为顶层 readExamNotice，类内方法只做委托），并把阅读配对/判断题输出上限 400→1600、重试 600→2000，避免模型思考烧光上限后 finish_reason=length 被判定截断；4.17.0 新增运行日志上报：进度/当前任务/停滞时长/错误聚类推送到自建 webhook（默认关闭，地址留空则不发任何请求）；状态变化才推 + 5 分钟兜底心跳，error 立即推，失败入本地队列下次启动补推；4.17.1 显式声明 @connect open.feishu.cn（ScriptCat 的权限模型会校验具体域名，仅靠 @connect * 在部分版本会被拦）；4.18.0 上报健壮性：正文统一补「雨课堂」前缀（飞书自定义关键词校验只看字面，漏带会被静默拒收 19024），改按 UTF-8 字节截断到 15KB（原按字符截 18000，中文实际超 20KB 上限报 9499），整点/半点前后 20 秒内不发心跳（避开飞书 11232 批量限流）；4.18.1 上报信息量放开，以“是否影响使用体验”为界，不再用截断控噪音：任务标题 30→200 字、明细 40→200 字、错误正文 200→2000 字（保留完整堆栈与请求参数），离线队列 20→200 条；错误改为指纹聚合（同指纹 60 秒内只详报一条，心跳附带「高频 xxx×N」），取代原来的整句去重；新增出站脱敏，命中 sk-/Bearer/data:image/超长 base64 时打码后再发，避免放开的字数把题干图片或密钥带出去，并修复停滞告警被心跳刷新后失效的死代码；4.19.0 更新通道落地到面板：新增「版本与更新」区，可手动检查更新、看新版说明、一键打开安装页，自动检查每 24 小时一次且可关；更新源可在面板改（默认 GitHub Release，换成自己的镜像不用改代码）；补 @updateURL/@downloadURL 供管理器自动更新，并新增配套订阅脚本走静默更新（订阅模式更新不弹确认）；4.20.0-beta.1 第二版测试版：运行/日志双视图切换、设置未保存提示与搜索空态、弹层焦点管理与 Esc 分层关闭、开关改为 macOS 38×22 规格、青紫渐变收敛为系统蓝单色，版本比较支持预发布号；4.20.0-beta.3 十个核心模块按契约测试完全重写（242 条断言）：修「单项选择题（多选、错选均不得分）」被误判成多选、填空答案双层包装未剥、短语取最长实词在同长度时结果不确定，并统一题号剥离与注释口径
     release: {            // 更新通道：改仓库就改这里（订阅脚本与面板默认值同源）
       owner: 'Yike0729',
       repo: 'yuketang-helper',
@@ -6976,6 +7022,8 @@
         startHandler = fn;
         ui.btnStart.onclick = invokeStart;
       },
+      // 非雨课堂平台的运行结束复位：invokeStart 里把 running 置了 true，没这个口就永远点不动第二次
+      finishRun() { running = false; },
       setStopHandler(fn) { stopHandler = fn; },
       // 题目地图：items = [{index,no,label,state}]；onPick(index) 在点方块时回调。
       setQuestionMap(payload) {
@@ -7757,10 +7805,23 @@
     getExerciseFingerprint(root = this.getExerciseContainer()) {
       const questionRoot = this.getExerciseQuestionBody(root);
       const text = this.normalizeText(questionRoot?.innerText || '');
-      return text
+      const cleaned = text
         .replace(/已提交|已作答|已完成|回答正确|回答错误/g, '')
         .replace(/(?:正确答案|你的答案)[：:]?\s*[A-Fa-f、,，\s]*/g, '')
         .trim();
+      // 词汇配对题的题干里中文是随机加密字体的产物，同一题每刷新一次全文都不一样：拿全文当指纹，
+      // 预演算出来的答案每次回填都会被判「题干和预演时不一致」而作废。改用稳定特征：编号数 + 英文词库。
+      try {
+        const rows = ExamTools.countMatchingRows(cleaned);
+        if (rows > 0) {
+          const words = (cleaned.match(/[A-Za-z][A-Za-z\u2019\-]*(?:\s+[A-Za-z][A-Za-z\u2019\-]*){0,2}/g) || [])
+            .join(' ')
+            .toLowerCase()
+            .slice(0, 600);
+          if (words) return `matching|${rows}|${words}`;
+        }
+      } catch (_) { /* 认不出就退回全文指纹 */ }
+      return cleaned;
     },
     // 提交后的二次确认弹窗：仅在弹窗文本包含“提交”时点确定，避免误点其它弹窗
     confirmSubmitDialog(root = this.getExerciseContainer()) {
@@ -8129,6 +8190,305 @@
     return { parseSlideCounter, nextScrollStep };
   })();
   // __COURSEWARE_TOOLS_END__
+
+  // 站点给部分题干套了随机映射的加密字体：页面上人眼看是正常汉字，DOM 里是无关码点，
+  // 而且每次刷新整个映射都换一套（同一道题两次复制的乱码完全不同）。社区做法（超星那套
+  // 81k 安装量的字体解密脚本）是：拿到当次字体二进制 → 解析字形 → 按字形反查真实字符。
+  // 这里先做能确定的那条路：解析 sfnt / woff 的 cmap 与 post 表，只要字形名是 uniXXXX
+  // （绝大多数子集字体都这样）就能零猜测地还原真实字符；解不出就把结果写进日志，别硬猜。
+  const FontCrack = (() => {
+    const u16 = (b, o) => (b[o] << 8) | b[o + 1];
+    const u32 = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+    const tagAt = (b, o) => String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]);
+    const isWoff = b => !!b && b.length > 44 && tagAt(b, 0) === 'wOFF';
+    const isWoff2 = b => !!b && b.length > 48 && tagAt(b, 0) === 'wOF2';
+    const isSfnt = b => !!b && b.length > 12 && (
+      (b[0] === 0 && b[1] === 1 && b[2] === 0 && b[3] === 0) ||
+      tagAt(b, 0) === 'OTTO' || tagAt(b, 0) === 'true' || tagAt(b, 0) === 'ttcf'
+    );
+
+    async function inflate(bytes) {
+      if (typeof DecompressionStream !== 'function') return null;
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
+      const buf = await new Response(stream).arrayBuffer();
+      return new Uint8Array(buf);
+    }
+
+    // 把字体拆成「表名 → 表体」。woff 的表体是 zlib 压缩的，用浏览器自带的 DecompressionStream 解；
+    // woff2 是 brotli，浏览器没有对应 API，直接放弃（真机若只发 woff2，这条路走不通）。
+    async function readTables(bytes) {
+      const tables = new Map();
+      if (isWoff2(bytes)) return { tables, error: 'woff2（brotli 压缩）浏览器解不了' };
+      if (isWoff(bytes)) {
+        const numTables = u16(bytes, 12);
+        let off = 44;
+        for (let i = 0; i < numTables; i++) {
+          const tag = tagAt(bytes, off);
+          const offset = u32(bytes, off + 4);
+          const compLength = u32(bytes, off + 8);
+          const origLength = u32(bytes, off + 12);
+          const body = bytes.subarray(offset, offset + compLength);
+          const raw = compLength === origLength ? body : await inflate(body);
+          if (raw) tables.set(tag, raw);
+          off += 20;
+        }
+        return { tables };
+      }
+      if (isSfnt(bytes)) {
+        const numTables = u16(bytes, 4);
+        for (let i = 0; i < numTables; i++) {
+          const rec = 12 + i * 16;
+          const tag = tagAt(bytes, rec);
+          const offset = u32(bytes, rec + 8);
+          const length = u32(bytes, rec + 12);
+          tables.set(tag, bytes.subarray(offset, offset + length));
+        }
+        return { tables };
+      }
+      return { tables, error: '不是可识别的字体格式' };
+    }
+
+    // cmap：只处理 format 4 与 format 12，覆盖 BMP 与补充平面
+    function parseCmap(data) {
+      const map = new Map();
+      if (!data || data.length < 4) return map;
+      const numSub = u16(data, 2);
+      let best = null;
+      for (let i = 0; i < numSub; i++) {
+        const rec = 4 + i * 8;
+        const platform = u16(data, rec);
+        const encoding = u16(data, rec + 2);
+        const offset = u32(data, rec + 4);
+        const format = u16(data, offset);
+        const unicode = platform === 0 || (platform === 3 && (encoding === 1 || encoding === 10));
+        if (!unicode) continue;
+        if (format === 12) { best = { format, offset, score: 3 }; break; }
+        if (format === 4 && (!best || best.score < 2)) best = { format, offset, score: 2 };
+      }
+      if (!best) return map;
+      if (best.format === 4) {
+        const o = best.offset;
+        const segX2 = u16(data, o + 6);
+        const ends = o + 14;
+        const starts = ends + segX2 + 2;
+        const deltas = starts + segX2;
+        const rangeOffsets = deltas + segX2;
+        for (let i = 0; i < segX2 / 2; i++) {
+          const end = u16(data, ends + i * 2);
+          const start = u16(data, starts + i * 2);
+          const delta = u16(data, deltas + i * 2);
+          const rangeOffset = u16(data, rangeOffsets + i * 2);
+          if (start > end || start === 0xFFFF) continue;
+          for (let cp = start; cp <= end && cp !== 0x10000; cp++) {
+            let gid;
+            if (!rangeOffset) gid = (cp + delta) & 0xFFFF;
+            else {
+              const idx = rangeOffsets + i * 2 + rangeOffset + (cp - start) * 2;
+              if (idx + 1 >= data.length) continue;
+              gid = u16(data, idx);
+              if (gid) gid = (gid + delta) & 0xFFFF;
+            }
+            if (gid) map.set(cp, gid);
+          }
+        }
+        return map;
+      }
+      const o = best.offset;
+      const groups = u32(data, o + 12);
+      for (let i = 0; i < groups; i++) {
+        const g = o + 16 + i * 12;
+        const start = u32(data, g);
+        const end = u32(data, g + 4);
+        const startGid = u32(data, g + 8);
+        if (end - start > 65535) continue;
+        for (let cp = start; cp <= end; cp++) map.set(cp, startGid + (cp - start));
+      }
+      return map;
+    }
+
+    // post 2.0：gid → 字形名。子集字体常把字形名写成 uni4E2D（也可能是 .notdef / uni4E2D.1）
+    function parsePostNames(data) {
+      const names = new Map();
+      if (!data || data.length < 34) return names;
+      const version = u32(data, 0);
+      if (version !== 0x00020000) return names;
+      const numGlyphs = u16(data, 32);
+      const indexes = [];
+      for (let i = 0; i < numGlyphs; i++) indexes.push(u16(data, 34 + i * 2));
+      const extra = [];
+      let off = 34 + numGlyphs * 2;
+      while (off < data.length && extra.length < 65535) {
+        const len = data[off];
+        off += 1;
+        if (off + len > data.length) break;
+        extra.push(String.fromCharCode(...data.subarray(off, off + len)));
+        off += len;
+      }
+      const MAC = 258; // 前 258 个是标准 Macintosh 名字，这里只需要 extra 段
+      indexes.forEach((idx, gid) => {
+        if (idx >= MAC) {
+          const name = extra[idx - MAC];
+          if (name) names.set(gid, name);
+        }
+      });
+      return names;
+    }
+
+    // 把字形名还原成字符：uni4E2D / u4E2D / 形如 "中" 的单个字符也认
+    function charOfGlyphName(name) {
+      if (!name) return '';
+      const m = String(name).match(/^u(?:ni)?([0-9A-Fa-f]{4,6})(?:\.\d+)?$/);
+      if (m) {
+        const cp = parseInt(m[1], 16);
+        try { return String.fromCodePoint(cp); } catch (_) { return ''; }
+      }
+      return '';
+    }
+
+    // 核心：字体字节 + 一段文本 → 还原后的文本与命中率
+    async function decodeText(bytes, text) {
+      const out = { ok: false, text: String(text || ''), hits: 0, total: 0, why: '' };
+      const src = String(text || '');
+      // 加密字体的码点可能是 CJK（真机上是「约花」这类真汉字），也可能落在 PUA；
+      // 所以只要不是 ASCII 一段的字符都算候选，具体能不能替换由 cmap 决定。
+      const chars = [...src].filter(ch => ch.codePointAt(0) >= 0x2e80);
+      out.total = chars.length;
+      if (!bytes || !out.total) { out.why = !bytes ? '没拿到字体二进制' : '文本里没有需要解码的字符'; return out; }
+      const { tables, error } = await readTables(new Uint8Array(bytes));
+      if (error) { out.why = error; return out; }
+      const cmap = parseCmap(tables.get('cmap'));
+      const names = parsePostNames(tables.get('post'));
+      if (!cmap.size) { out.why = 'cmap 解析为空'; return out; }
+      if (!names.size) { out.why = 'post 表没有字形名（子集常写成 glyph0…，这条路解不了，需要按字形轮廓比对）'; return out; }
+      const charByCp = new Map();
+      cmap.forEach((gid, cp) => {
+        const ch = charOfGlyphName(names.get(gid));
+        if (ch) charByCp.set(cp, ch);
+      });
+      if (!charByCp.size) { out.why = '字形名里没有 uniXXXX，解不出来'; return out; }
+      const srcChars = [...src];
+      const decodedChars = srcChars.map(ch => charByCp.get(ch.codePointAt(0)) || ch);
+      out.text = decodedChars.join('');
+      out.hits = decodedChars.filter((ch, i) => ch !== srcChars[i]).length;
+      // 短文本（只有两三个字）时不能要求至少 3 个，否则永远判失败
+      out.ok = out.hits >= Math.max(1, Math.ceil(out.total * 0.6));
+      out.why = out.ok ? `解出 ${out.hits}/${out.total} 个汉字` : `只解出 ${out.hits}/${out.total} 个汉字，不敢用`;
+      return out;
+    }
+
+    // 从元素算出的 font-family 反查 @font-face，取字体地址（data: base64 或 url）
+    function faceSourcesOf(el) {
+      const families = [];
+      try {
+        const fam = getComputedStyle(el).fontFamily || '';
+        fam.split(',').forEach(part => {
+          const name = part.trim().replaceAll("'", '').replaceAll('"', '').trim();
+          if (name) families.push(name.toLowerCase());
+        });
+      } catch (_) { /* ignore */ }
+      const urls = [];
+      // 不用带引号的 url() 正则：文案体检脚本按引号切字符串，正则里出现引号会让它读串行
+      const pullUrls = text => {
+        const found = [];
+        const parts = String(text || '').split('url(');
+        for (let i = 1; i < parts.length; i++) {
+          const end = parts[i].indexOf(')');
+          if (end < 0) continue;
+          const raw = parts[i].slice(0, end).trim().replaceAll("'", '').replaceAll('"', '').trim();
+          if (raw) found.push(raw);
+        }
+        return found;
+      };
+      const scan = rules => {
+        for (const rule of rules || []) {
+          if (rule.type === 5 && rule.style) { // CSSFontFaceRule
+            const famName = String(rule.style.getPropertyValue('font-family') || '').replaceAll("'", '').replaceAll('"', '').trim().toLowerCase();
+            if (families.length && famName && !families.includes(famName)) continue;
+            const src = String(rule.style.getPropertyValue('src') || '');
+            pullUrls(src).forEach(u => urls.push(u));
+          } else if (rule.cssRules) {
+            scan(rule.cssRules);
+          }
+        }
+      };
+      for (const sheet of Array.from(document.styleSheets)) {
+        try { scan(sheet.cssRules); } catch (_) { /* 跨域样式表读不到规则，跳过 */ }
+      }
+      // 页面内联 <style> 也扫一遍，防止 styleSheets 因跨域拿不到
+      document.querySelectorAll('style').forEach(node => {
+        const text = node.textContent || '';
+        if (!/@font-face/i.test(text)) return;
+        const blocks = text.match(/@font-face[^}]*}/g) || [];
+        blocks.forEach(blockText => {
+          const famLine = (blockText.match(/font-family\s*:[^;}]*/i) || [''])[0];
+          const famName = famLine.split(':').slice(1).join(':').replaceAll("'", '').replaceAll('"', '').trim().toLowerCase();
+          if (families.length && famName && !families.includes(famName)) return;
+          pullUrls(blockText).forEach(u => urls.push(u));
+        });
+      });
+      return [...new Set(urls)];
+    }
+
+    function base64ToBytes(dataUrl) {
+      const base64 = String(dataUrl).replace(/^data:[^,]*,/, '');
+      const bin = atob(base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    }
+
+    async function loadFontBytes(url) {
+      if (/^data:/i.test(url)) return base64ToBytes(url);
+      const abs = new URL(url, location.href).href;
+      const res = await fetch(abs, { credentials: 'omit' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return new Uint8Array(await res.arrayBuffer());
+    }
+
+    // 所有可能的字体地址：@font-face 里的 + 浏览器实际加载过的字体资源
+    function allFontUrls() {
+      const urls = new Set(faceSourcesOf(document.body || document.documentElement));
+      try {
+        performance.getEntriesByType('resource').forEach(e => {
+          if (/\.(woff2?|ttf|otf)(\?|#|$)/i.test(e.name)) urls.add(e.name);
+        });
+      } catch (_) { /* ignore */ }
+      return [...urls];
+    }
+
+    // 对某个元素：找到它用的加密字体 → 下载 → 还原它自己的文本
+    // 不靠 font-family 认字体：雨课堂会把加密字体冒名注册成「Source Han Sans SC」这类真名，
+    // 按家族名匹配会认错。改成按 cmap 覆盖率甄别——哪个字体覆盖了这段乱码的码位，哪个就是它。
+    async function decodeElement(el, text) {
+      const urls = allFontUrls();
+      if (!urls.length) return { ok: false, text: String(text || ''), hits: 0, total: 0, why: '页面里没找到 @font-face' };
+      const src = String(text || '');
+      const need = [...new Set([...src].filter(ch => ch.codePointAt(0) >= 0x2e80).map(ch => ch.codePointAt(0)))];
+      const coverOf = cmap => (need.length ? need.filter(cp => cmap.has(cp)).length / need.length : 0);
+      const tried = [];
+      let best = null;
+      for (const url of urls) {
+        try {
+          const bytes = await loadFontBytes(url);
+          if (!bytes || bytes.length < 64) { tried.push(`${url.slice(0, 30)}: 太小`); continue; }
+          const tables = await readTables(bytes);
+          if (tables.error) { tried.push(`${url.slice(0, 24)}: ${tables.error}`); continue; }
+          const cover = coverOf(parseCmap(tables.get('cmap')));
+          if (cover < 0.5) { tried.push(`${url.slice(0, 24)}: 只覆盖 ${Math.round(cover * 100)}%`); continue; }
+          const r = await decodeText(bytes, text);
+          if (r.ok) return r;
+          if (!best) best = r;
+          tried.push(`${url.slice(0, 24)}: ${r.why}`);
+        } catch (err) {
+          tried.push(`${url.slice(0, 24)}: ${String(err?.message || err).slice(0, 40)}`);
+        }
+      }
+      if (best) return best;
+      return { ok: false, text: src, hits: 0, total: need.length, why: tried.join('｜') || '没试成' };
+    }
+
+    return { readTables, parseCmap, parsePostNames, charOfGlyphName, decodeText, decodeElement, faceSourcesOf, isSfnt, isWoff, isWoff2 };
+  })();
 
   // 英语词汇/短语配对题的输出预算：旧公式 expectedRows*40+400 对 5 个编号只给 600 tokens，
   // 而模型光思考就要 350 上下（实测「14 字 / 出 359 tokens」），一天里 5 次有 4 次撞上限被截断，
@@ -12073,7 +12433,9 @@ ${ocrText}
         return { ok: true, submitted: true, skipped: false, aiFailed: false, fingerprint: AiWorkspace.getExerciseFingerprint() || fingerprint };
       }
 
-      const cacheKey = AiWorkspace.normalizeText(questionRoot.innerText || '') || fingerprint;
+      // 缓存键优先用题干指纹：配对题的中文是随机加密字体的产物，每刷新一次全文都不同，
+      // 拿全文当键等于这题永远不命中缓存、每次都重新烧一次配额。指纹对配对题已换成稳定特征。
+      const cacheKey = fingerprint || AiWorkspace.normalizeText(questionRoot.innerText || '');
       // 回填：预演已经算好这一题的答案，直接点选；写进本次运行缓存，页面回退时不重复请求
       const plannedAnswer = plan && plan.kind === 'choice' ? String(plan.answer || '') : '';
       let aiText = plannedAnswer || cache?.get(cacheKey) || '';
@@ -14858,7 +15220,22 @@ ${ocrText}
      * 不能走作文/翻译提示或两轮阅卷扩写；必须输出每行两个大写字母并严格校验后写入编辑器。
      */
     async solveEnglishMatching(block, mode, questionInput, opts = {}) {
-      const rawText = String(block.innerText || '');
+      let rawText = String(block.innerText || '');
+      // 站点给这类题套随机加密字体：页面看着正常，DOM 里是「约花」「别做验」这种无关码点，
+      // 每次刷新换一套。先按当次字体尝试还原；还原成功就把真实中文交给模型，不用它去猜字形。
+      let fontDecoded = false;
+      try {
+        const crack = await FontCrack.decodeElement(block, rawText);
+        if (crack && crack.ok) {
+          rawText = crack.text;
+          fontDecoded = true;
+          panel.log(`🔓 已解出加密字体：${crack.why}，题面按真实中文发给模型`);
+        } else if (crack && crack.why) {
+          panel.log(`ℹ️ 字体没解开（${String(crack.why).slice(0, 120)}），题面中文只靠截图辨认`);
+        }
+      } catch (err) {
+        panel.log(`ℹ️ 字体没解开（${String(err?.message || err).slice(0, 80)}），题面中文只靠截图辨认`);
+      }
       const expectedRows = ExamTools.countMatchingRows(rawText);
       if (mode !== 'vision') {
         panel.log('⚠️ 当前为 OCR 模式：页面加密字体可能把中文提示识别成乱码；词汇配对题建议关闭 OCR 用截图直传多模态模型。');
@@ -14876,31 +15253,109 @@ ${ocrText}
       const lowerRaw = rawText.toLowerCase();
       const glossary = travelGlossary.filter(entry => lowerRaw.includes(entry[1])).map(entry => `${entry[0]} ${entry[1]} = ${entry[2]}`);
       const glossaryHint = glossary.length >= 4 ? `\n参考词义（根据当前题面词库中的英文识别，仅作核对）：\n${glossary.join('\n')}` : '';
+      // 4.20.26 真机：同一个 5 行答案连撞 1600 / 3200 / 6400 / 8000 全被截断，7 次同指纹。
+      // 截图只截到题块，词库 A–Q 常常不在图里，模型就在“找不到词库”里反复自检、把预算写光。
+      // 页面文本本来就带词库与编号，直接一起给它，省掉“在图里找”。
+      // 站点给这类题套了随机的加密字体：同一道题每刷新一次，复制出来的中文都不一样（真机两次复制
+      // 分别是「约花/别做验」和「执践/议例技」）。所以中文文本是纯噪音，一律不进提示词，只留英文词库。
+      const boardText = String(rawText || '')
+        .split('\n')
+        .map(line => line.trim())
+        // 解出真实中文时中文字段可信，照原样给；没解出来就整行剔掉，免得把乱码喂给模型
+        .filter(line => line && (fontDecoded || !/[\u3400-\u9fff]/.test(line)))
+        .join('\n')
+        .slice(0, 1600);
+      // 真机这道题：页面文本里的中文提示是加密字体解出来的乱码（如「约花」「别做验」），
+      // 但英文词库 A–Q 是正常文本。所以英文以文本为准、中文一律看图，别让模型在乱码上耗预算。
+      const boardHint = boardText
+        ? (fontDecoded
+          ? `\n\n题目原文（从页面读到的文本，中文已按当次字体还原成真实文字，词库与编号都以这份为准）：\n${boardText}`
+          : `\n\n题目原文（英文词库 A–Q 以这份文本为准；站点用随机加密字体换掉了中文，凡是从页面复制出来的中文都是错的，不要拿它跟截图对，中文一律只看截图）：\n${boardText}`)
+        : '';
+      // 允许的选项字母：从题面 A–Q 列表里取，防止模型胡编词库外的字母
+      // 真机这道题词库是 A–Q 连号，但页面上「I-baggage」常被抄成小写 l（复制出来就是 l），
+      // 单靠逐行取字母会漏掉 I，导致答案里的 I 被判成「词库外」打回。够 10 个就按 A…最大字母补齐连号。
+      const allowedLetters = new Set();
+      String(rawText || '').replace(/(^|\n)\s*([A-Za-z])\s*[-–—.、]\s*\S/g, (all, lead, cap) => {
+        allowedLetters.add(cap.toUpperCase());
+        return all;
+      });
+      if (allowedLetters.size >= 10) {
+        const maxCode = Math.max(...[...allowedLetters].map(c => c.charCodeAt(0)));
+        for (let code = 65; code <= Math.min(maxCode, 90); code++) allowedLetters.add(String.fromCharCode(code));
+      }
       const prompt = `这是一道英语词汇/短语配对题，可能被平台标成“主观题”，但它绝对不是作文、翻译或简答题。
 请根据${source}完成配对：
 1. 先逐项阅读词库（A、B、C…各英文词/短语）；再读每个编号括号里的两个中文提示，从左到右各选一个最匹配的英文选项字母。
 2. 形近/近义选项要按准确含义区分，例如 arrival(到达)/departure(出发)、round trip(往返)/one-way ticket(单程票)、tour guide(导游)/tourist office(旅游咨询处)、package tour(跟团游)/road trip(自驾游)、baggage(行李)/customs officer(海关人员)、transfer(转乘/转机)/platform(站台)、wanderlust(旅行癖)。
 3. 只能使用题目词库中实际出现的选项字母；同一个选项通常只能使用一次；每个编号的两个字母必须不同。
 4. 输给页面的答案是纯文本：每个编号恰好一行，每行只写两个大写字母（按题目中两个中文提示从左到右），不要序号、括号、横线、空格、中文、英文解释、作文或 Markdown 代码围栏。${expectedRows ? `本题共 ${expectedRows} 个编号，必须恰好输出 ${expectedRows} 行。` : '按题目编号数量逐行输出。'}
-只输出配对字母答案，格式示意（不要照抄示例字母，必须根据题目实际内容求解）：
-UV
-WX`;
+5. 输出顺序是硬要求：**第一行就是第 1 个编号的两个字母**，接着第 2 行、第 3 行……写满${expectedRows || '编号数'}行立刻停止。不许写“分析 / 词库 / 结论 / 以下是答案”这类前后文，不许重复输出同一组答案，也不许在结尾补解释——多写的字会被当成答案而作废。`;
+      // 极简版：前几次都撞上限时用，只留最少的话，减少“逐条分析”的诱因
+      const minimalPrompt = `英语词汇配对题，直接给出答案。${source}${boardHint}
+每个编号一行，每行两个大写字母，按编号 1→${expectedRows || 'N'} 顺序；第一行就是第 1 个编号，写完就停，不写任何解释、分析、词库抄写或结论。`.trim();
+      // 一行一问：整题请求不管给多大预算都可能被“话痨”写光（真机 1600/3200/6400/8000 全截断），
+      // 而单行请求的输出只有两个字母、写不满预算，也不可能被截断。
+      const askRowsOneByOne = async () => {
+        const rows = [];
+        for (let i = 1; i <= expectedRows; i++) {
+          const rowPrompt = `英语词汇配对题，只回答第 ${i} 个编号，别的不写。
+${source}${boardHint}
+第 ${i} 个编号括号里有两个中文提示（文本里是加密字体的乱码，以截图中的真实字形为准），按从左到右各选一个最匹配的英文选项字母。
+只输出两个大写字母，例如 AB；不要序号、空格、中文、解释。`;
+          let letters = '';
+          for (let k = 0; k < 2 && !letters; k++) {
+            let out = '';
+            try {
+              out = await Solver.askAI(questionInput, 0, {
+                prompt: k
+                  ? `${rowPrompt}\n上一轮没按格式回。这次不许逐个分析选项、不许解释，凭词义直接给出两个字母。`
+                  : `${rowPrompt}\n不要逐个分析选项，凭词义直接给出两个字母。`,
+                systemPrompt: '你是英语词汇配对答题器，只输出两个大写选项字母。',
+                // 单行也要留出“它偏要分析一遍 17 个选项”的空间（真机整题那轮 8000 都不够），
+                // 但第一轮给 1500 足以覆盖正常作答；截断了第二轮放宽到 3000。
+                maxTokens: k ? 3000 : 1500,
+              });
+            } catch (_) { continue; }
+            const bare = String(out || '').replace(/[^A-Za-z]/g, '').toUpperCase();
+            const pick = (a, b) => (a !== b && (!allowedLetters.size || (allowedLetters.has(a) && allowedLetters.has(b))) ? a + b : '');
+            if (bare.length === 2) letters = pick(bare[0], bare[1]);
+            if (!letters) {
+              const m = String(out || '').toUpperCase().match(/([A-Z])[^A-Z]{0,4}([A-Z])/);
+              if (m) letters = pick(m[1], m[2]);
+            }
+          }
+          if (!letters) { panel.log(`⚠️ 第 ${i} 个编号一行一问也没拿到两个字母，这题留给人工`); return []; }
+          rows.push(letters);
+          panel.log(`🔤 第 ${i} 个编号：${letters}`);
+        }
+        return rows;
+      };
       let pairs = [];
       let lastRaw = '';
       // 旧公式 expectedRows*40+400 对 5 个编号只给 600 tokens，模型的思考过程就能吃掉大半，
       // 实测 5 次里 4 次撞上限被截断整题失败。改为按行数留出思考空间，下限 1600。
       let budget = MatchingPairs.outputBudget(expectedRows);
+      try {
       for (let attempt = 0; attempt < 3; attempt++) {
         const retryHint = attempt > 0 ? `\n上一次输出格式不合格。现在只重新输出${expectedRows ? ` ${expectedRows} ` : ''}行，每行恰好两个大写字母，其他什么都不写；不要写推理过程、不要解释。` : '';
         let raw;
+        const useMinimal = attempt >= 2;
+        // 极简那轮只要 5 行字母，预算给到 4000 就够；再大只会让“话痨”拖到硬超时（真机见过 8000 撞 75s 无响应）
+        const budgetForCall = useMinimal ? Math.min(budget, 4000) : budget;
         try {
           raw = await Solver.askAI(questionInput, 0, {
-            prompt: prompt + glossaryHint + retryHint,
+            prompt: useMinimal ? minimalPrompt : (prompt + glossaryHint + boardHint + retryHint),
             systemPrompt: '你是英语词汇配对答题器，只输出每行两个大写选项字母，绝不写作文、翻译、解释或序号。',
-            maxTokens: budget,
+            maxTokens: budgetForCall,
           });
         } catch (err) {
           const truncated = MatchingPairs.isTruncation(err);
+          if (truncated) {
+            // 取证：只报“被截断”看不出模型到底在写什么，下次还得靠猜
+            const got = err && err.partial ? String(err.partial) : '';
+            panel.log(`🚨 截断在 ${budgetForCall} tokens，已生成 ${got.length} 字${got ? `，开头是「${got.replace(/\s+/g, ' ').slice(0, 190)}」` : '（一个字都没写出来）'}`);
+          }
           // 截断前模型可能已经把行写全了：先按现有内容解析，够数就直接用，省一次 15 秒重试
           const salvaged = truncated && err && err.partial
             ? ExamTools.normalizeMatchingPairs(String(err.partial), { expectedRows })
@@ -14925,6 +15380,16 @@ WX`;
         if (attempt === 0) panel.log(`⚠️ 配对答案格式校验未通过（期望每行两个不同的大写选项字母${expectedRows ? `，共 ${expectedRows} 行` : ''}），正在重试一次，不写入不合格答案…`);
       }
       if (!pairs.length) throw new Error(`AI 返回的不是有效配对答案（期望每行两个大写字母${expectedRows ? `，共 ${expectedRows} 行` : ''}），已拒绝写入；原始回复片段：${lastRaw.slice(0, 120)}`);
+      } catch (loopErr) {
+        if (!expectedRows) throw loopErr;
+        panel.log(`🔁 整题请求没给出可用答案（${String(loopErr?.message || loopErr).slice(0, 80)}），改成一行一问：${expectedRows} 次小请求，每次只要两个字母`);
+        const rows = await askRowsOneByOne();
+        if (rows.length !== expectedRows) {
+          throw new Error(`${String(loopErr?.message || loopErr).slice(0, 80)}｜一行一问也没凑齐（${rows.length}/${expectedRows}）`);
+        }
+        pairs = rows;
+        lastRaw = rows.join('\n');
+      }
       // 第二次独立复核：同一道配对题首答很容易把行号/提示左右顺序串位，再让多模态模型对照截图逐行核对并重写。
       const draftPairs = [...pairs];
       try {
@@ -16139,6 +16604,624 @@ ${draftText}`;
   }
 
   // ---- 启动 ----
+  // ---- 三个平台的适配器（雨课堂已完成；智慧职教 / 学习通目前只做到页面识别） ----
+  const PlatformAdapters = [
+    {
+      id: 'yuketang',
+      label: '雨课堂',
+      match: (host, href) => /(^|\.)(yuketang\.cn|gdufemooc\.cn)$/.test(host) || /(^|\.)xuetangx\.com$/.test(host),
+      detectPage(loc) {
+        if (/^examination\.xuetangx\.com$/i.test(loc.host)) {
+          // /exam/{id} 是考试须知/封面，再往下带子路径才是试卷
+          if (/^\/exam\/\d+\/?$/i.test(loc.path)) return { kind: 'exam-cover', label: '考试须知' };
+          return /\/exam\//i.test(loc.path) ? { kind: 'exam-paper', label: '学堂在线试卷页' } : { kind: 'exam-cover', label: '考试须知' };
+        }
+        if (/\/ai-workspace\/lms-graph\//.test(loc.path)) return { kind: 'workspace', label: 'AI 学习空间（作业 / 课件 / 讨论）' };
+        if (/\/v2\/web\//.test(loc.path) || /\/pro\/lms\//.test(loc.path)) return { kind: 'course', label: '课程页（视频 / 课件）' };
+        return { kind: 'other', label: '其他页面' };
+      }
+    },
+    {
+      id: 'icve',
+      label: '智慧职教',
+      // mooc=智慧职教 MOOC 学院，zjy2=职教云，www=资源库
+      match: host => /(^|\.)(mooc|zjy2|www)\.icve\.com\.cn$/.test(host),
+      detectPage(loc) {
+        const ids = {
+          courseOpenId: PlatformUtil.param(loc, 'courseOpenId'),
+          cellId: PlatformUtil.param(loc, 'cellId') || PlatformUtil.param(loc, 'cellIdHash'),
+          moduleId: PlatformUtil.param(loc, 'moduleId')
+        };
+        if (/\/workExam\/testWork\//i.test(loc.path)) return { kind: 'work-exam', label: '作业 / 考试作答页', ids };
+        if (/\/workExam\//i.test(loc.path)) return { kind: 'work-exam-list', label: '作业 / 考试列表页', ids };
+        if (/\/resourcesStudy\.html/i.test(loc.path)) return { kind: 'study-resource', label: '课件学习页', ids };
+        if (/\/courseLearn\//i.test(loc.path)) return { kind: 'course-learn', label: '课程学习页（目录 / 视频）', ids };
+        if (/^\/study\//i.test(loc.path)) return { kind: 'study-home', label: '学习首页', ids };
+        return { kind: 'other', label: '其他页面', ids };
+      },
+      listCourses: () => ({ ok: true, courses: MultiTask.scan(document, SiteRules.icve) }),
+      playMedia: () => MultiTask.playJwPlayer(window, document, { rate: Config.playbackRate }),
+      readQuestion: () => MultiTask.readQuestions(document, SiteRules.icve),
+      writeAnswer: (question, letter) => MultiTask.fillChoice(question, letter),
+      confirmSubmit: () => MultiTask.submit(document, SiteRules.icve)
+    },
+    {
+      id: 'chaoxing',
+      label: '学习通',
+      match: host => /(^|\.)chaoxing\.com$/.test(host),
+      detectPage(loc) {
+        const courseId = PlatformUtil.param(loc, 'courseId');
+        const chapterId = PlatformUtil.param(loc, 'chapterId');
+        const workId = PlatformUtil.param(loc, 'workId');
+        const ids = { courseId, chapterId, workId };
+        // 学习通的作业/考试都在 iframe 里，顶层认不出题目，只能先认页面
+        if (/\/work\/doHomeWork/i.test(loc.path)) return { kind: 'homework', label: '作业作答页', ids };
+        if (/\/exam\/test\//i.test(loc.path)) return { kind: 'exam', label: '考试作答页（不建议自动作答）', ids };
+        if (/\/work\//i.test(loc.path)) return { kind: 'work-list', label: '作业 / 测验列表页', ids };
+        if (/\/knowledge\/cards/i.test(loc.path)) return { kind: 'study-cards', label: '章节学习页（任务点）', ids };
+        if (/\/mycourse\//i.test(loc.path)) return { kind: 'course-home', label: '课程首页', ids };
+        return { kind: 'other', label: '其他页面', ids };
+      },
+      listCourses: () => ({ ok: true, courses: MultiTask.scan(document, SiteRules.chaoxing) }),
+      playMedia: () => MultiTask.playNativeVideo(window, document, { rate: Config.playbackRate }),
+      readQuestion: () => MultiTask.readQuestions(document, SiteRules.chaoxing),
+      writeAnswer: (question, letter) => MultiTask.fillChoice(question, letter),
+      confirmSubmit: () => MultiTask.submit(document, SiteRules.chaoxing)
+    }
+  ];
+  PlatformAdapters.forEach(adapter => Platform.define(adapter));
+
+  // ---- 多平台任务引擎 ----
+  // 三个站的任务点、播放器、题块完全不一样，但「找未完成的 → 做完 → 下一个」是同一条链。
+  // 这里只写一条链，站点差异放进 SiteRules 的选择器表；选择器取自社区已在用的实现，不是我编的。
+  const SiteKit = {
+    doc(host) { try { return (host && host.contentDocument) || null; } catch (_) { return null; } },
+    win(host) { try { return (host && host.contentWindow) || null; } catch (_) { return null; } },
+    text(el) {
+      return String((el && (el.innerText || el.textContent)) || '')
+        .replace(/[ \t\u00a0]+/g, ' ')
+        .replace(/\n{2,}/g, '\n')
+        .trim();
+    },
+    visible(el) {
+      if (!el) return false;
+      try {
+        const rect = el.getBoundingClientRect();
+        if (!rect || (!rect.width && !rect.height)) return false;
+        const win = el.ownerDocument && el.ownerDocument.defaultView;
+        const style = win && win.getComputedStyle ? win.getComputedStyle(el) : null;
+        return !style || (style.display !== 'none' && style.visibility !== 'hidden');
+      } catch (_) { return false; }
+    },
+    click(el) {
+      if (!el) return false;
+      try {
+        const doc = el.ownerDocument;
+        const win = (doc && doc.defaultView) || window;
+        const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+        const base = {
+          bubbles: true, cancelable: true, view: win, button: 0,
+          clientX: rect ? rect.left + rect.width / 2 : 0,
+          clientY: rect ? rect.top + rect.height / 2 : 0
+        };
+        ['pointerover', 'pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach(type => {
+          const Ctor = /^pointer/.test(type) ? (win.PointerEvent || win.MouseEvent) : win.MouseEvent;
+          if (!Ctor) return;
+          try { el.dispatchEvent(new Ctor(type, base)); } catch (_) { /* 浏览器不支持该事件就跳过 */ }
+        });
+        el.click();
+        return true;
+      } catch (_) { return false; }
+    },
+    frameDocs(root) {
+      const out = [];
+      const walk = (doc, depth) => {
+        if (!doc || depth > 3) return;
+        const frames = doc.querySelectorAll('iframe, frame');
+        for (const frame of frames) {
+          const inner = SiteKit.doc(frame);
+          if (!inner) continue; // 跨域 iframe：读不到就不读，不报错
+          out.push(inner);
+          walk(inner, depth + 1);
+        }
+      };
+      walk(root || document, 0);
+      return out;
+    },
+    // 顶层 + 各层同源 iframe，学习通的题全在 iframe 里，少了这一层就一道都读不到
+    scopes(root) {
+      return [root || document, ...SiteKit.frameDocs(root)];
+    },
+    async until(fn, ms = 8000, step = 250) {
+      const deadline = Date.now() + ms;
+      for (;;) {
+        let value = null;
+        try { value = await fn(); } catch (_) { value = null; }
+        if (value) return value;
+        if (Date.now() > deadline) return null;
+        await Utils.sleep(step);
+      }
+    }
+  };
+
+  // 选择器表。每条后面的注释是它在线下真实页面里代表什么，改之前先确认站点还是这个样子。
+  const SiteRules = {
+    icve: {
+      label: '智慧职教',
+      // 真机目录页还有两层：process.html（学习进度）与 directory.html（课程目录），少了它们扫不到章节
+      catalogLink: 'a[href*="resourcesStudy"], a[href*="courseLearn"], a[href*="workExam"], a[href*="process.html"], a[href*="directory.html"]',
+      taskDone: ['finished', 'complete', 'icon-finish', 'ok'],
+      videoHost: '.jwplayer',
+      // 作业页是 .e-q-body，考试页是另一套模板 .q_content，两边都要认
+      question: '.e-q-body, .q_content',
+      stem: '.e-q-title, .e-q-body .title, .stem, .divQuestionTitle',
+      option: '.e-choice-a .ErichText, .e-choice-a, .q_option',
+      submit: '#submitHomeWork, .btnArea .submit',
+      submitOk: '.btnArea .ok, .confirm .ok',
+      richText: 'iframe#ueditor_0',
+      docNext: '.MPreview-pageNext'
+    },
+    chaoxing: {
+      label: '学习通',
+      catalogLink: '.posCatalog_select, .chapter_item a, .catalog_points a',
+      taskDone: ['finish', 'icon_Completed', 'completed'],
+      videoHost: '#video_html5_api, video',
+      // 学习通一套模板多个版本：题块外层的 .singleQuesId[data=qid] 是当前模板的稳定锚点
+      question: '.TiMu, .singleQuesId, .topic-item, .ans-topic',
+      stem: '.Zy_TItle, .mark_name, .clearfix.font-cxsecret, .TiMu .title',
+      option: '.answerBg, .num_option, .after, .ans-opt, .answer_p',
+      submit: '#tempsave, .completeBtn, .btnSubmit',
+      submitOk: '.layui-layer-btn0, #popok, #toastok, #okBtn, .bluebtn, .cx_alert-blue, .confirm',
+      richText: 'iframe',
+      // 学习通用 2 倍速经常出现「看完了但计时没走」，站点自己的判定只认 1 倍
+      rateCap: 1
+    }
+  };
+
+  const MultiTask = {
+    rules(siteId) { return SiteRules[siteId] || null; },
+
+    // 倍速按站点上限压：站点只认 1 倍时给 2 倍，等于看完也不计时
+    rateFor(rules) {
+      const want = Number(Config.playbackRate) || 2;
+      const cap = Number((rules && rules.rateCap) || 0);
+      return cap > 0 ? Math.min(want, cap) : want;
+    },
+
+    // 停止：面板的[停止]只是把开关拨下去，各个等待循环自己退出。
+    // 不做「强行关播放器」——那会把页面状态弄脏，下一节反而播不动。
+    aborted: false,
+    stop() { MultiTask.aborted = true; },
+    reset() { MultiTask.aborted = false; },
+
+    // 目录 / 章节页上的任务点：只认 href 命中目录链接的 <a>，完成态看图标 class
+    scan(doc, rules) {
+      const items = [];
+      const seen = new Set();
+      (doc || document).querySelectorAll(rules.catalogLink).forEach(link => {
+        const href = String(link.getAttribute('href') || '');
+        if (!href || href.startsWith('javascript') || seen.has(href)) return;
+        seen.add(href);
+        const box = link.closest('li, tr, .item, .chapter_item') || link;
+        const marks = String(box.className || '') + ' ' + String((box.querySelector('[class]') || {}).className || '');
+        // 两个站点都在目录上写「100%」或「已完成」而不止靠图标，单看 class 会漏判
+        const done = rules.taskDone.some(mark => marks.includes(mark)) || /100\s*%|已完成|已学完/.test(SiteKit.text(box));
+        items.push({ href, name: SiteKit.text(link).slice(0, 60) || href, done, el: link });
+      });
+      return items;
+    },
+
+    // 视频：原生 <video> 直接接管，静音 + 倍速 + 等结束；播不动就如实返回原因
+    async playNativeVideo(win, doc, opts) {
+      const video = (doc || document).querySelector('video');
+      if (!video) return { ok: false, error: '页面里没有 <video>' };
+      const rate = Math.min(4, Math.max(1, Number(opts && opts.rate) || 2));
+      try { video.muted = true; } catch (_) { /* 有些站点禁用静音属性 */ }
+      try { video.playbackRate = rate; } catch (_) { /* ignore */ }
+      // videojs 管的播放器，直接改 playbackRate 会被它覆盖回去
+      try {
+        const vjs = win && win.videojs;
+        if (vjs && video.id) vjs(video.id).playbackRate(rate);
+      } catch (_) { /* 没装 videojs */ }
+      try { await video.play(); } catch (_) { /* 自动播放被浏览器拦，下面照样等 ended */ }
+      // 学习通页面自己带着 isUnFinishJob()：它才是「本节任务点是否都完成了」的判定方，
+      // 视频 ended 早于计时达标时，这里继续等页面认账，而不是自己宣布看完。
+      const jobGate = typeof win.isUnFinishJob === 'function' ? win : null;
+      if (jobGate) {
+        const started = Date.now();
+        let lastLog = started;
+        for (;;) {
+          if (MultiTask.aborted) { try { video.pause(); } catch (_) { /* ignore */ } return { ok: false, error: '已停止' }; }
+          let pending = true;
+          try { pending = Boolean(jobGate.isUnFinishJob()); } catch (_) { pending = true; }
+          if (!pending) return { ok: true, watched: Math.round(video.currentTime || 0), byJobGate: true };
+          if (Date.now() - started > 1000 * 60 * 90) return { ok: false, error: '视频 90 分钟页面仍未标记完成（可能被暂停、弹题或被风控）' };
+          if (video.paused) {
+            const cover = (doc || document).querySelector('.vjs-big-play-button');
+            if (cover) SiteKit.click(cover);
+            try { await video.play(); } catch (_) { /* ignore */ }
+          }
+          if (Date.now() - lastLog > 60000) {
+            lastLog = Date.now();
+            const dur = Math.round(video.duration || 0);
+            const cur = Math.round(video.currentTime || 0);
+            panel.log(`▶ 视频进度 ${cur}/${dur} 秒${dur ? `（${Math.floor(cur / dur * 100)}%）` : ''}，页面还没标记完成`);
+          }
+          await Utils.sleep(1000);
+        }
+      }
+      const ended = await SiteKit.until(() => MultiTask.aborted || video.ended || (video.duration > 0 && video.currentTime >= video.duration - 0.6), 1000 * 60 * 90, 2000);
+      if (MultiTask.aborted) return { ok: false, error: '已停止' };
+      if (!ended) return { ok: false, error: '视频 90 分钟没播完（可能被暂停、弹题或被风控）' };
+      return { ok: true, duration: Math.round(video.duration || 0) };
+    },
+
+    // 智慧职教用的是 jwplayer：拿到实例才能静音、倍速、跳到末尾
+    async playJwPlayer(win, doc, opts) {
+      const host = (doc || document).querySelector(SiteRules.icve.videoHost);
+      const jw = (win && (win.jwplayer || (win.top && win.top.jwplayer))) || null;
+      if (!host || !jw) return { ok: false, error: '没找到 jwplayer 实例' };
+      const player = jw(host.id || host.getAttribute('id') || '');
+      if (!player || typeof player.getState !== 'function') return { ok: false, error: 'jwplayer 实例不可用' };
+      if (player.getState() === 'complete') return { ok: true, alreadyDone: true };
+      // 真机上「时长 0」有两种：课件本来就是空的，和元数据还没到。先给 8 秒等元数据，仍为 0 才算空。
+      const durationNow = () => { try { return Number(player.getDuration()) || 0; } catch (_) { return 0; } };
+      if (!durationNow()) {
+        await SiteKit.until(() => durationNow() > 0 || MultiTask.aborted, 8000, 400);
+        if (MultiTask.aborted) return { ok: false, error: '已停止' };
+        if (!durationNow()) return { ok: false, error: '本节没有可播的视频（时长为 0）' };
+      }
+      try { player.setMute(true); } catch (_) { /* ignore */ }
+      try { player.setPlaybackRate(Math.min(4, Math.max(1, Number(opts && opts.rate) || 2))); } catch (_) { /* ignore */ }
+      return await new Promise(resolve => {
+        const timer = setTimeout(() => resolve({ ok: false, error: '视频 90 分钟没播完' }), 1000 * 60 * 90);
+        const finish = payload => { clearTimeout(timer); resolve(payload); };
+        try {
+          player.on('playlistComplete', () => finish({ ok: true }));
+          player.on('complete', () => finish({ ok: true }));
+          player.play();
+        } catch (err) {
+          finish({ ok: false, error: `jwplayer 播放失败：${String(err && err.message || err)}` });
+        }
+        // 兜底轮询：有的播放器不发 playlistComplete
+        const poll = setInterval(() => {
+          if (MultiTask.aborted) { clearInterval(poll); finish({ ok: false, error: '已停止' }); return; }
+          try {
+            if (player.getState() === 'complete') { clearInterval(poll); finish({ ok: true }); }
+          } catch (_) { /* ignore */ }
+        }, 5000);
+        setTimeout(() => clearInterval(poll), 1000 * 60 * 90);
+      });
+    },
+
+    // 图文课件：智慧职教的翻页按钮带 current 类表示「还有下一页」，一直点到它掉类为止
+    async playDocPages(doc, rules) {
+      const next = (rules && rules.docNext) || '#next, .MPreview-pageNext';
+      const btn = (doc || document).querySelector(next);
+      if (!btn) return { ok: false, error: '本节没有翻页课件' };
+      let pages = 0;
+      for (let i = 0; i < 400; i++) {
+        if (MultiTask.aborted) return { ok: false, error: '已停止' };
+        const live = (doc || document).querySelector(next);
+        if (!live || !/(^|\s)current(\s|$)/.test(String(live.className || ''))) break;
+        SiteKit.click(live);
+        pages++;
+        await Utils.sleep(600);
+      }
+      if (pages) return { ok: true, pages };
+      return { ok: false, error: '翻页按钮不在可翻状态（可能已经是末页）' };
+    },
+
+    // 读题：题干 + 选项。学习通的题干常带 font-cxsecret（加密字体），先解再读。
+    readQuestions(doc, rules) {
+      const out = [];
+      SiteKit.scopes(doc).forEach(scope => {
+        // 选择器同时写了外层题块（.singleQuesId，答案隐藏域挂在它身上）和内层（.TiMu），
+        // 两层都命中会让同一道题被读两遍。只保留最外层，别把答案域丢掉。
+        const blocks = Array.from(scope.querySelectorAll(rules.question));
+        const tops = blocks.filter(el => !blocks.some(other => other !== el && other.contains(el)));
+        tops.forEach(block => {
+          const stemEl = block.querySelector(rules.stem) || block;
+          // 职教云填空题把空位写成「※~_~_~_~_※」，直接喂给模型只会读成乱码，换成可见的下划线
+          let stem = SiteKit.text(stemEl).replace(/※~_~_~_~_※/g, '____');
+          let decoded = false;
+          const masked = block.querySelector('.font-cxsecret') || (/font-cxsecret/.test(String(block.className || '')) ? block : null);
+          if (masked && typeof FontCrack !== 'undefined' && FontCrack.decodeElement) {
+            // 加密字体是按当次字体还原的，解不出来就照原样读，绝不猜字
+            const cracked = FontCrack.decodeElement(masked, SiteKit.text(masked));
+            if (cracked && cracked.ok) { stem = stem.replace(SiteKit.text(masked), cracked.text); decoded = true; }
+          }
+          const rawOptions = Array.from(block.querySelectorAll(rules.option));
+          // 选择器里同时写了「外层选项」和「内层文字」，两个都命中会让选项数翻倍、字母整体错位。
+          // 这里只保留最内层那批：凡是包着别的候选项的，一律丢掉。
+          const options = rawOptions
+            .filter(el => !rawOptions.some(other => other !== el && el.contains(other)))
+            .map(el => ({ text: SiteKit.text(el), el }))
+            .filter(o => o.text);
+          if (!stem) return;
+          // 没有选项的是填空/主观题：不丢，单独记成 blank，让自检和日志如实反映页面上有几道
+          if (!options.length) {
+            out.push({ stem: stem.slice(0, 1200), options: [], decoded, masked: Boolean(masked), kind: 'blank', block });
+            return;
+          }
+          // 题型：职教云把 answertype 写在 input 上（singlechoice / multichoice / fillblank / bijudgement）
+          const hintEl = block.querySelector('input[name="answertype"], input[name="questionId"][answertype]');
+          const hint = String((hintEl && (hintEl.getAttribute('answertype') || hintEl.value)) || '');
+          const boxes = block.querySelectorAll('input[type="checkbox"]').length;
+          // 多选题只填一个字母就是错的，宁可不填，也别把「少选」当完成
+          const multi = /multi|多选|多项/i.test(hint) || boxes > 1;
+          out.push({ stem: stem.slice(0, 1200), options, decoded, masked: Boolean(masked), multi, block });
+        });
+      });
+      return out;
+    },
+
+    // 学习通把「选了哪项」存在题块内的隐藏域 #answer<qid> 里，提交和「还有未做完的」校验只读这个值。
+    // 只点一下只改样式，模型里还是空的——真机上就表现为提交时弹「您还有未做完的」。
+    // 注意 id 前缀会同时命中 answertype<qid>，必须精确匹配 answer + 纯数字。
+    answerInput(block) {
+      if (!block || typeof block.querySelectorAll !== 'function') return null;
+      const list = Array.from(block.querySelectorAll('input[id^="answer"]'));
+      return list.find(el => /^answer\d+$/.test(String(el.id || ''))) || null;
+    },
+
+    // 选择题：优先把答案写进题目自己的模型并回读；模型不存在（智慧职教这类）才退回点击。
+    fillChoice(question, letter) {
+      const index = 'ABCDEFGH'.indexOf(String(letter || '').toUpperCase());
+      if (index < 0 || index >= question.options.length) return { ok: false, error: `字母 ${letter} 不在选项范围内` };
+      const target = question.options[index].el;
+      const span = el => (el && /(^|\s)num_option(_dx)?(\s|$)/.test(String(el.className || '')) ? el : (el && el.querySelector ? el.querySelector('.num_option, .num_option_dx') : null));
+      const model = MultiTask.answerInput(question.block);
+      if (model) {
+        const value = String.fromCharCode(65 + index);
+        try {
+          // 先清后设：残留的旧选中会让「单选互斥」判定错乱
+          question.options.forEach(option => {
+            const el = span(option.el) || option.el;
+            if (el && el.classList) el.classList.remove('check_answer', 'check_answer_dx');
+          });
+          const hit = span(target) || target;
+          if (hit && hit.classList) hit.classList.add('check_answer');
+          model.value = value;
+          model.setAttribute('value', value);
+          if (String(model.value || '') === value) return { ok: true, via: 'model' };
+          return { ok: false, error: `答案没写进题目的隐藏域（应为 ${value}，实际 ${String(model.value || '空')}）` };
+        } catch (err) {
+          return { ok: false, error: `写隐藏域出错：${String(err && err.message || err)}` };
+        }
+      }
+      // 已经选过的不重复点：学习通的选项是点一下切换，点第二次会把答案反选成空
+      if (/(^|\s)(check_answer|check_answer_dx|active|selected|checked|ans-opt-checked)(\s|$)/.test(String(target.className || ''))) return { ok: true, already: true };
+      SiteKit.click(target);
+      const active = /(^|\s)(check_answer|check_answer_dx|active|selected|checked|ans-opt-checked)(\s|$)/.test(String(target.className || ''))
+        || Boolean(target.querySelector && target.querySelector('input:checked'));
+      return active ? { ok: true, via: 'click' } : { ok: true, unconfirmed: true };
+    },
+
+    // 填空/简答：写进富文本编辑器（学习通、职教云都是 UEditor，正文在 iframe 里）
+    fillRichText(doc, rules, text) {
+      const top = doc || document;
+      // 学习通的答题区是 UEditor：它有自己的内容模型，只改 iframe 里的 body 提交时会被它自己那份覆盖掉。
+      // 有 UE 就走 UE 写，写完回读；没有 UE 才退回直写 body（智慧职教的 ueditor 也可能没暴露 UE）。
+      try {
+        const frame0 = top.querySelector(rules.richText);
+        const win = (frame0 && frame0.ownerDocument && frame0.ownerDocument.defaultView) || window;
+        const UE = win.UE || (win.top && win.top.UE);
+        if (UE && typeof UE.getEditor === 'function') {
+          const area = top.querySelector('textarea[name]');
+          const name = area && area.getAttribute('name');
+          const editor = name ? UE.getEditor(name) : null;
+          if (editor && typeof editor.setContent === 'function') {
+            const html = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\r?\n/g, '<br>');
+            editor.setContent(html);
+            const got = String(typeof editor.getContent === 'function' ? editor.getContent() : '').replace(/<[^>]+>/g, '');
+            if (got.includes(String(text).slice(0, 8))) return { ok: true, via: 'ueditor' };
+          }
+        }
+      } catch (_) { /* 没有 UEditor 就走下面的直写 */ }
+      const frame = (doc || document).querySelector(rules.richText);
+      const inner = SiteKit.doc(frame);
+      const body = inner && (inner.querySelector('body.view, body[contenteditable], .view') || inner.body);
+      if (!body) return { ok: false, error: '没找到富文本编辑器' };
+      body.focus();
+      body.innerText = text;
+      try { body.dispatchEvent(new (inner.defaultView || window).Event('input', { bubbles: true })); } catch (_) { /* ignore */ }
+      const back = SiteKit.text(body);
+      return back.includes(String(text).slice(0, 8)) ? { ok: true } : { ok: false, error: '写入后回读对不上' };
+    },
+
+    // 提交：点提交，再点确认框。提交按钮找不到就明确失败，不假装提交过。
+    async submit(doc, rules) {
+      const btn = (doc || document).querySelector(rules.submit);
+      if (!btn) return { ok: false, error: '没找到提交按钮' };
+      SiteKit.click(btn);
+      const confirm = await SiteKit.until(() => (doc || document).querySelector(rules.submitOk), 6000, 300);
+      if (confirm) { SiteKit.click(confirm); await Utils.sleep(800); }
+      return { ok: true, confirmed: Boolean(confirm) };
+    },
+
+    // 整页答题：读题 → 一次问模型 → 按字母点选 → 提交。任何一步失败都不写"已完成"。
+    async answerPage(siteId, doc, opts) {
+      const rules = SiteRules[siteId];
+      if (!rules) return { ok: false, error: `未知平台 ${siteId}` };
+      const all = MultiTask.readQuestions(doc || document, rules);
+      if (!all.length) return { ok: false, error: '这一页没读到题目' };
+      // 加密字体没解开时，题干和选项都是一堆乱码。发给模型只会换回一个错的字母，
+      // 还得真人回来改——宁可空着记待办，也不猜。
+      const blocked = all.filter(q => q.masked && !q.decoded);
+      const blanks = all.filter(q => q.kind === 'blank');
+      const multi = all.filter(q => q.multi && !(q.masked && !q.decoded));
+      const questions = all.filter(q => !(q.masked && !q.decoded) && !q.multi && q.kind !== 'blank');
+      if (blanks.length) panel.log(`⚠️ ${blanks.length} 道填空/主观题没有选项可点，先空着请人工作答`);
+      if (multi.length) {
+        panel.log(`⚠️ ${multi.length} 道多选题只能选一个字母，填了也是错的，先空着请人工作答`);
+      }
+      if (blocked.length) {
+        panel.log(`⚠️ ${blocked.length} 道题的加密字体没解开（题干是乱码），先空着不猜，请人工作答`);
+      }
+      if (!questions.length) {
+        if (blanks.length) return { ok: false, error: `这页只有填空/主观题（${blanks.length} 道），选择题逻辑填不了，先人工作答`, blocked: blocked.length, blanks: blanks.length };
+        if (multi.length) return { ok: false, error: `这页只有多选题（${multi.length} 道），单选逻辑填不了，先人工作答`, blocked: blocked.length, multi: multi.length };
+        return { ok: false, error: `${all.length} 道题的加密字体都没解开，先人工作答`, blocked: blocked.length };
+      }
+      panel.log(`📖 本页读到 ${questions.length} 道题${questions.some(q => q.decoded) ? '（已还原加密字体）' : ''}`);
+      const batch = questions.map((q, i) => {
+        const letters = q.options.map((o, k) => `${'ABCDEFGH'[k]}. ${o.text}`).join('\n');
+        return `第 ${i + 1} 题：${q.stem}\n${letters}`;
+      }).join('\n\n');
+      const prompt = `这是一份网课选择题，共 ${questions.length} 题。逐题给出正确选项的字母，每行一题，格式如「1. B」，不要解释、不要写别的。\n\n${batch}`;
+      let raw = '';
+      try {
+        raw = await Solver.askAI(prompt, 0, { prompt: Solver.buildTextPrompt(prompt, 0), maxTokens: 800 });
+      } catch (err) {
+        return { ok: false, error: `模型没答出来：${String(err && err.message || err)}` };
+      }
+      const picks = [];
+      String(raw || '').split('\n').forEach(line => {
+        const hit = line.match(/(\d+)\s*[.、:：]\s*([A-H])/i);
+        if (hit) picks.push({ index: Number(hit[1]) - 1, letter: hit[2].toUpperCase() });
+      });
+      if (!picks.length) return { ok: false, error: `模型回复里取不到「1. B」这种格式：${String(raw).slice(0, 80)}` };
+      let filled = 0;
+      picks.forEach(pick => {
+        const q = questions[pick.index];
+        if (!q) return;
+        const filledOne = MultiTask.fillChoice(q, pick.letter);
+        if (filledOne.ok) filled++;
+      });
+      panel.log(`✍️ 已填 ${filled}/${questions.length} 题${picks.length < questions.length ? '（模型少给了几题）' : ''}`);
+      // 提交前的最后一道闸：题目自己记着「选了哪项」，只要还有一道空着，交上去就是缺题的成绩。
+      // 真机上这种时候会弹「您还有未做完的」，一路点确定等于把不完整的作业交掉。
+      const holes = questions.filter(q => {
+        const model = MultiTask.answerInput(q.block);
+        return model && !String(model.value || '').trim();
+      });
+      if (holes.length) {
+        panel.log(`⛔ 还有 ${holes.length} 道题没填进题目模型，先不提交，请核对后手动交`);
+        return { ok: true, filled, total: questions.length, submitted: false, holes: holes.length };
+      }
+      if (opts && opts.submit) {
+        const done = await MultiTask.submit(doc || document, rules);
+        panel.log(done.ok ? `📤 已提交${done.confirmed ? '' : '（没弹确认框，请人工看一眼）'}` : `⚠️ ${done.error}`);
+      }
+      return { ok: true, filled, total: questions.length };
+    },
+
+    // 自检：只报告「这一页看到了什么」，不下结论、不假装能跑。
+    // 真机上选择器一失效，日志第一行就能看出是哪个环节空着。
+    inspect(siteId) {
+      const rules = SiteRules[siteId];
+      if (!rules) return `未知平台 ${siteId}`;
+      const parts = [];
+      try {
+        const host = document.querySelector(rules.videoHost);
+        if (host) {
+          const isJw = /jwplayer/.test(rules.videoHost + ' ' + String(host.className || '') + ' ' + String(host.id || ''));
+          const hasApi = isJw && typeof (window.jwplayer || (window.top && window.top.jwplayer)) === 'function';
+          parts.push(isJw ? `播放器 jwplayer${hasApi ? '' : '（实例还没就绪）'}` : '播放器 <video>');
+        } else if (document.querySelector('video')) {
+          parts.push('播放器 <video>');
+        } else {
+          parts.push('本页没有播放器');
+        }
+      } catch (_) { parts.push('播放器没测出来'); }
+      let questions = [];
+      try { questions = MultiTask.readQuestions(document, rules); } catch (_) { questions = []; }
+      const decoded = questions.filter(q => q.decoded).length;
+      parts.push(questions.length ? `题目 ${questions.length} 道${decoded ? `（其中 ${decoded} 道解开了加密字体）` : ''}` : '本页没有题目');
+      let items = [];
+      try { items = MultiTask.scan(document, rules); } catch (_) { items = []; }
+      const todo = items.filter(item => !item.done).length;
+      parts.push(items.length ? `目录 ${items.length} 节，未完成 ${todo} 节` : '本页没有目录');
+      return parts.join('；');
+    },
+
+    // 下一节：只挑「没完成」的第一条，跳过去。
+    // 跳转前先记住意图，新页面加载后自己接着跑；记不住就会变成「每节都要人点一次」。
+    pickNext(items) {
+      const list = Array.isArray(items) ? items : [];
+      return list.find(item => !item.done) || null;
+    },
+
+    resumeKey: 'ykt_multitask_resume',
+    markResume(siteId, href) {
+      try {
+        window.localStorage.setItem(MultiTask.resumeKey, JSON.stringify({ siteId, href, at: Date.now() }));
+      } catch (_) { /* 隐私模式禁用存储就算了，最多不自动续跑 */ }
+    },
+    clearResume() {
+      try { window.localStorage.removeItem(MultiTask.resumeKey); } catch (_) { /* ignore */ }
+    },
+    readResume(siteId, maxAgeMs = 1000 * 60 * 20) {
+      try {
+        const raw = window.localStorage.getItem(MultiTask.resumeKey);
+        if (!raw) return null;
+        const saved = JSON.parse(raw);
+        if (!saved || saved.siteId !== siteId) return null;
+        if (!saved.at || Date.now() - saved.at > maxAgeMs) return null;
+        return saved;
+      } catch (_) { return null; }
+    },
+
+    // 主循环：当前页把能做的做完。不猜状态，做完就报告做完什么、还剩什么。
+    async run(siteId, opts) {
+      const rules = SiteRules[siteId];
+      if (!rules) return { ok: false, error: `未知平台 ${siteId}` };
+      if (MultiTask.aborted) return { ok: false, error: '已停止' };
+      const options = opts || {};
+      const host = SiteKit.win(document.querySelector('iframe, frame')) || window;
+      const played = [];
+      if (siteId === 'icve') {
+        const jw = await MultiTask.playJwPlayer(host, document, { rate: MultiTask.rateFor(rules) });
+        if (jw.ok) played.push('视频');
+      }
+      if (!played.length) {
+        const video = await MultiTask.playNativeVideo(host, document, { rate: MultiTask.rateFor(rules) });
+        if (video.ok) played.push('视频');
+      }
+      if (!played.length) {
+        const doc2 = await MultiTask.playDocPages(document, rules);
+        if (doc2.ok) played.push(`图文 ${doc2.pages} 页`);
+      }
+      if (MultiTask.aborted) return { ok: false, error: '已停止' };
+      const pending = MultiTask.readQuestions(document, rules);
+      let answered = null;
+      if (pending.length) {
+        answered = await MultiTask.answerPage(siteId, document, { submit: Boolean(options.submit) });
+        if (!answered.ok) panel.log(`⚠️ 本页题目没做完：${answered.error}`);
+      }
+      const questions = pending.length;
+      const items = MultiTask.scan(document, rules);
+      const todo = items.filter(item => !item.done).length;
+      const parts = [
+        played.length ? `已看完 ${played.join('、')}` : '本页没有可播放的视频或图文',
+        questions ? `本页有 ${questions} 道题` : '本页没有题目',
+        items.length ? `目录 ${items.length} 节，还剩 ${todo} 节未完成` : '本页没有目录'
+      ];
+      if (answered && answered.ok) parts.push(`已答 ${answered.filled}/${answered.total} 题${options.submit ? '并提交' : '（未提交，请核对后手动交）'}`);
+      // 还有没做完的节：把意图写下来，再跳到第一节去。同一节不重复跳，否则会原地打转。
+      let advanced = null;
+      if (options.advance !== false && todo > 0) {
+        const next = MultiTask.pickNext(items);
+        const here = String(location.href || '');
+        if (next && next.href && String(next.href) !== here) {
+          MultiTask.markResume(siteId, String(next.href));
+          advanced = next;
+          parts.push(`跳到下一节「${next.name}」`);
+        } else if (next) {
+          parts.push('下一节就是本页，先别跳，免得原地打转');
+        }
+      }
+      if (!advanced) MultiTask.clearResume();
+      const result = { ok: true, summary: parts.join('；'), played: played.length, questions, todo, advanced };
+      if (advanced) {
+        // 交给页面自己跳，脚本只负责把地址算对
+        try { location.href = new URL(advanced.href, location.href).href; } catch (_) { location.href = advanced.href; }
+      }
+      return result;
+    }
+  };
+
   async function boot() {
     // 主要是规避firefox会创建多个iframe的问题
     if (window.top !== window.self) return;
@@ -16167,6 +17250,54 @@ ${draftText}`;
         return;
       }
     } catch (_) { /* 非致命，继续挂载 */ }
+    const platform = Platform.current();
+    if (!platform) {
+      console.warn('[网课助手] 当前站点不在支持范围，本次注入跳过');
+      return;
+    }
+    if (platform.id !== 'yuketang') {
+      // 新平台先只做页面识别：看清自己在哪一页，但不假装能刷课。
+      try {
+        panel = createPanel();
+        const info = platform.detectPage(PlatformUtil.loc());
+        panel.log(`${platform.label} · ${info.label}`);
+        panel.setStopHandler(() => {
+          MultiTask.stop();
+          MultiTask.clearResume();
+          panel.log('已停止本页任务（当前等待中的视频会在 2 秒内退出）');
+          panel.resetStartButton('开始刷课');
+          panel.finishRun();
+        });
+        panel.setStartHandler(() => {
+          void (async () => {
+            MultiTask.reset();
+            panel.resetStartButton('运行中');
+            try {
+              const result = await MultiTask.run(platform.id, { submit: true });
+              panel.log(result.ok ? `✅ ${result.summary}` : `⚠️ ${result.error}`);
+            } catch (err) {
+              panel.log(`⚠️ 运行出错：${err && err.message || err}`);
+            } finally {
+              panel.resetStartButton('开始刷课');
+              panel.finishRun();
+            }
+          })();
+        });
+        panel.log(`🔎 自检：${MultiTask.inspect(platform.id)}`);
+        if (platform.id === 'chaoxing') panel.log('提示：学习通对倍速敏感，进度不上就调低倍速或改成 1 倍');
+        panel.log('点[开始刷课]：先播本页视频，再按题目作答并提交');
+        panel.resetStartButton('开始刷课');
+        // 上一节点过来的：到页就接着跑，不用人再点一次
+        const resume = MultiTask.readResume(platform.id);
+        if (resume && !Session.isStopped()) {
+          panel.log('接上一节继续跑…');
+          setTimeout(() => { try { panel.start(); } catch (_) { /* 面板还没就绪就手动点 */ } }, 1200);
+        }
+      } catch (err) {
+        console.warn('[网课助手] 新平台面板挂载失败', err);
+      }
+      return;
+    }
     try {
       panel = createPanel();
       panel.log(`雨课堂刷课助手 v${Config.version} 已加载`);
