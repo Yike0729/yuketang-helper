@@ -7195,6 +7195,8 @@
         }
         if (ui.ssText) ui.ssText.textContent = [label, page].filter(Boolean).join(' · ');
         if (action) idleStartLabel = `▶ ${action}`;
+        // 课程队列是雨课堂独有的（按课堂 ID 排课），别的平台上挂着只会点了没反应
+        if (ui.btnQueue) ui.btnQueue.hidden = siteId !== 'yuketang';
         // 三个平台的入口页不一样：雨课堂在课程目录，职教云 v2 在课程首页，学习通在章节页
         if (ui.igStep1Title && siteId !== 'yuketang') {
           ui.igStep1Title.textContent = '打开课程页';
