@@ -457,7 +457,8 @@ ok('跑完能复位，按钮点得动第二次', /finishRun\(\)/.test(src));
 ok('学习通题干带 font-cxsecret 时会先解字体', /FontCrack\.decodeElement\(masked/.test(src));
 ok('新平台的[停止]真的能停', /panel\.setStopHandler\(\(\) => \{\s*MultiTask\.stop\(\)/.test(src));
 ok('新平台到页会自动接着上一节跑', /MultiTask\.readResume\(platform\.id\)/.test(src));
-ok('面板一打开就自检一行', /panel\.log\(`🔎 自检：\$\{MultiTask\.inspect\(platform\.id\)\}`\)/.test(src));
+ok('面板一打开就自检一行（并说明这是哪类页面）',
+  /panel\.log\(`🔎 自检：\$\{MultiTask\.inspect\(platform\.id,\s*info && info\.kind\)\}`\)/.test(src));
 
 // ---------- 页面分派：作业页不戳播放器，v2 首页先展开 ----------
 const platformStub = {

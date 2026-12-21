@@ -4026,13 +4026,32 @@
     ].join(';');
     document.body.appendChild(host);
 
+    // 站点换页（SPA 重挂 body）时会把面板连同旧 body 一起摘掉：
+    // 过去靠 3 秒轮询补回，用户看到的就是「面板忽然被刷新/消失」。
+    // 现在监听 body 与 documentElement 的子节点变动，变动即补；轮询只做兜底。
+    let bodyObserver = null;
+    let bodyTarget = null;
+    const watchBody = () => {
+      if (!document.body || bodyTarget === document.body) return;
+      try {
+        if (!bodyObserver) bodyObserver = new MutationObserver(() => keepMounted());
+        bodyObserver.disconnect();
+        bodyObserver.observe(document.body, { childList: true });
+        bodyTarget = document.body;
+      } catch (_) { /* 不支持就继续靠轮询 */ }
+    };
     const keepMounted = () => {
       if (!host.isConnected && document.body) {
         try { document.body.appendChild(host); } catch (_) { /* ignore */ }
       }
+      watchBody();
     };
     window.addEventListener('load', keepMounted, { once: true });
-    setInterval(keepMounted, 3000);
+    try {
+      const docObserver = new MutationObserver(() => keepMounted());
+      docObserver.observe(document.documentElement, { childList: true });
+    } catch (_) { /* ignore */ }
+    setInterval(keepMounted, 1000);
 
     const doc = shadow;
     doc.innerHTML = `<style>${PANEL_CSS}</style>${PANEL_HTML}`;
@@ -7437,6 +7456,52 @@
         log('📦 取证开始：同站全部请求 + 页面快照；token / cookie 打码，只存本机');
         toast('开始取证：录多久都行，看够了点「停止并导出」', 'ok');
       };
+      // 跨页导航会换掉整个文档，正在录的会话必然中断：不能让它静默消失。
+      // 先把已录到的落到本地（只留请求，不留整页 HTML），回到同站任意页面时提示「救回来了，可以导出」。
+      const PROBE_CARRY_KEY = 'ykt_probe_carry_v1';
+      window.addEventListener('pagehide', () => {
+        if (!probeSession) return;
+        let bag = null;
+        try { bag = Diagnostic.stopCapture(); } catch (_) { bag = null; }
+        probeSession = null;
+        if (probeTimer) { clearInterval(probeTimer); probeTimer = null; }
+        if (!bag || !bag.records || !bag.records.length) return;
+        try {
+          const slim = {
+            at: Date.now(),
+            from: String(location.href),
+            seconds: bag.seconds,
+            records: bag.records.slice(0, 260),
+            snapshot: { url: String(location.href), rules: (bag.snapshot && bag.snapshot.rules) || '' }
+          };
+          const text = JSON.stringify(slim);
+          // localStorage 一般 5 MB：超了就不写，绝不因为赶着落盘把导航搞坏
+          if (text.length <= 3 * 1024 * 1024) localStorage.setItem(PROBE_CARRY_KEY, text);
+        } catch (_) { /* ignore */ }
+      });
+
+      // 上一页被打断的取证：同站回来时摆回浮层，点「再导一次」直接导出（跨站存储不通，只能同站续）
+      try {
+        const raw = localStorage.getItem(PROBE_CARRY_KEY);
+        if (raw) {
+          localStorage.removeItem(PROBE_CARRY_KEY);
+          const saved = JSON.parse(raw);
+          const fresh = saved && saved.at && Date.now() - saved.at < 30 * 60 * 1000;
+          if (fresh && Array.isArray(saved.records) && saved.records.length) {
+            probeBag = { records: saved.records, snapshot: saved.snapshot || {}, seconds: Number(saved.seconds) || 0, full: '' };
+            if (ui.probeSheet) { ui.probeSheet.hidden = false; ui.probeSheet.classList.add('is-stopped'); }
+            if (ui.psTitle) ui.psTitle.textContent = '已停止（上一页导航打断）';
+            if (ui.psStop) ui.psStop.hidden = true;
+            if (ui.psClose) ui.psClose.hidden = false;
+            if (ui.psAgain) ui.psAgain.hidden = false;
+            paintMeta();
+            const from = String(saved.from || '').replace(/^https?:\/\//, '');
+            if (ui.psFoot) ui.psFoot.textContent = `上一页（${from}）被导航打断，已救回 ${saved.records.length} 条请求；点「再导一次」导出。`;
+            log(`📦 上一页的取证被导航打断，已救回 ${saved.records.length} 条 / ${saved.seconds} 秒；点「再导一次」导出`);
+          }
+        }
+      } catch (_) { /* ignore */ }
+
       ui.dvProbe.addEventListener('click', () => {
         if (typeof Diagnostic === 'undefined') return;
         if (!(typeof DevMode !== 'undefined' && DevMode.on)) { toast('开发者模式没开', 'warn'); return; }
@@ -17161,6 +17226,9 @@ ${draftText}`;
       match: (host, href) => /(^|\.)(yuketang\.cn|gdufemooc\.cn)$/.test(host) || /(^|\.)xuetangx\.com$/.test(host),
       detectPage(loc) {
         if (/^examination\.xuetangx\.com$/i.test(loc.host)) {
+          // /result/{id} 是交卷后的结果/阅卷页：过去落到下面那条兜底，被认成「考试须知」，
+          // 面板于是提示人去读须知——真机上这一页是「刚交完卷，看分数」，不是任务页。
+          if (/^\/result(\/|$)/i.test(loc.path)) return { kind: 'exam-result', label: '结果 / 阅卷页' };
           // /exam/{id} 是考试须知/封面，再往下带子路径才是试卷
           if (/^\/exam\/\d+\/?$/i.test(loc.path)) return { kind: 'exam-cover', label: '考试须知' };
           return /\/exam\//i.test(loc.path) ? { kind: 'exam-paper', label: '学堂在线试卷页' } : { kind: 'exam-cover', label: '考试须知' };
@@ -17173,6 +17241,9 @@ ${draftText}`;
           if (/report|stat/i.test(tab)) return { kind: 'student-log', label: '学习报告（课程进度统计）' };
           return { kind: 'student-log', label: '学习日志（课程列表 / 未完成清单）' };
         }
+        // 首页 / 课程列表：过去按 /v2/web/ 前缀被认成「课程页（视频 / 课件）」，
+        // 于是自检说「本页没有播放器/题目/目录」。首页本来就没有任务点，要单列。
+        if (/^\/v2\/web\/(index|home)\/?$/i.test(loc.path)) return { kind: 'home', label: '首页（课程列表）' };
         if (/\/v2\/web\//.test(loc.path) || /\/pro\/lms\//.test(loc.path)) return { kind: 'course', label: '课程页（视频 / 课件）' };
         return { kind: 'other', label: '其他页面' };
       }
@@ -18964,10 +19035,13 @@ ${draftText}`;
 
     // 自检：只报告「这一页看到了什么」，不下结论、不假装能跑。
     // 真机上选择器一失效，日志第一行就能看出是哪个环节空着。
-    inspect(siteId) {
+    inspect(siteId, kind) {
       const rules = SiteRules[siteId];
       if (!rules) return `未知平台 ${siteId}`;
       const parts = [];
+      // 这几类页面本来就没有播放器/题目/目录：先说明，免得「本页没有播放器」被当成故障
+      const NOT_TASK_PAGE = { home: '首页', 'student-log': '学习日志', 'exam-result': '结果页', 'work-exam-list': '作业列表', 'course-home': '课程首页' };
+      if (NOT_TASK_PAGE[String(kind || '')]) parts.push(`这一页是${NOT_TASK_PAGE[String(kind)]}，本来就没有任务点`);
       try {
         const host = document.querySelector(rules.videoHost);
         if (host) {
@@ -19053,6 +19127,9 @@ ${draftText}`;
         },
         yuketang: {
           'student-log': { action: '去课程页', tone: 'warn', guide: '这一页只显示进度统计，刷课要点进具体课堂' },
+          home: { action: '去课程页', tone: 'warn', guide: '这是课程列表，点进具体课堂再运行' },
+          'exam-result': { action: '看结果', tone: 'done', guide: '已经交卷了：这一页只有分数与解析，回课程页继续' },
+          workspace: { action: '开始作答', tone: 'idle', guide: '作业 / 讨论 / 课件都在学习空间里，按页面提示运行' },
           course: { action: '开始刷课', tone: 'idle', guide: '在课堂页里播视频、做题、跳下一节' }
         }
       };
@@ -19237,7 +19314,7 @@ ${draftText}`;
             }
           })();
         });
-        panel.log(`🔎 自检：${MultiTask.inspect(platform.id)}`);
+        panel.log(`🔎 自检：${MultiTask.inspect(platform.id, info && info.kind)}`);
         // 开发者模式开着：每次到页跟上次记的结构对一遍，改版了当场就说，不用等人去点诊断
         if (typeof DevMode !== 'undefined' && DevMode.on && typeof Diagnostic !== 'undefined') {
           try {

@@ -47,8 +47,11 @@ ok('#34 AI 答题网络错误：有分级重试与硬超时，不整卷卡死',
   has('const ErrorLadder = {') && has('75') && has('165'));
 
 // ---------- 面板与注入（上游 #30 #29 #27）----------
-ok('#30 / #29 悬浮窗不显示：面板被站点重渲染摘掉后自动挂回',
-  has('const keepMounted = () =>') && has('setInterval(keepMounted, 3000)'));
+ok('#30 / #29 悬浮窗不显示：面板被站点重渲染摘掉后自动挂回（变动即补，1 秒兜底）',
+  has('const keepMounted = () =>')
+  && has('MutationObserver')
+  && /observe\(document\.body,\s*\{\s*childList:\s*true\s*\}\)/.test(src)
+  && has('setInterval(keepMounted, 1000)'));
 
 ok('#27 刷新后不自动加载：document-start 注入 + load 后再挂一次',
   /@run-at\s+document-start/.test(src) && has("window.addEventListener('load', keepMounted"));
