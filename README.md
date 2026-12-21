@@ -81,8 +81,11 @@
   - 学习通选项：补到 `ul li .after` / `ul li label:not(.before)` / `.stem_answer .answer_p` / `.answerBg .answer_p`（同上来源）。真机取证里的 `option 0` 是选择器没覆盖到，不是页面没题；补完仍需要一次「选项已渲染」的取证确认。
   - 学习通与职教云填空：新增单行填空框写入（学习通 `ul .InpDIV input`、职教云 `input[name="fillblankTitle"]` / v2 `.tkInput`），走原生 setter + `input/change/blur` 再回读；往 `div`/`span` 上写 `value` 一律判失败，不计为已填。
   - 职教云 v2 课件：新增页码翻页（`.preview .page` 读 `1/25`，翻页调阅读器组件的 `next()`/`skip()`，退化为点「下一页」），每页之间等「播放 → ppt 翻页间隔」。读不到页码或翻不动都会明说停在哪一页。
-  - 职教云 v2 下一节：v2 页面没有 `<a href>` 目录，旧的扫链接逻辑必然扫出 0 节，刷完一节就停。现在改读页面自身那棵目录树（`.coursePreviewIndex` 的 Vue 数据，与社区实现同源）取下一节并带 `id` + `courseDesignId` 跳转；**读不到树就明确报「需要手动进下一节」，不硬拼地址**。
+  - 职教云 v2 下一节：v2 页面没有 `<a href>` 目录，旧的扫链接逻辑必然扫出 0 节，刷完一节就停。**4.20.32 起改走接口**：`GET /prod-api/spoc/courseDesign/getStudyCellInfo?id=<cellId>&classId=<classId>` 的 `data.next` 直接就是下一节完整节点（真机 200 已确认），页面那棵 Vue 树退为兜底；两条都读不到才报「需要手动进下一节」，不硬拼地址。
   - 倍速：学习通从锁 1 倍放宽到 2 倍（社区口径「2 倍及以下安全，>2 会被判拖动进度导致进度回退」）；职教云反过来锁 1 倍（改 `playbackRate` 只改画面，站点按真实秒数记账）。
+- **职教云 v2 视频「必须实看」，这是站点记账方式决定的，不是脚本没做**：真机取证（`13-37-47`）里 `POST /prod-api/spoc/studyRecord` 每 5 秒一次、响应 `data` 依次是 5/10/15…90，和真实秒数 1:1；一个 24:30 的片子跑 85 秒只记到 90 秒。所以面板里报的是「站点已记 X 秒」而不是百分比虚数——想让 24 分钟的课立刻记满，任何客户端都做不到。
+- **职教云 v2 视频页的播放器容器仍未取证**：那一页确实在播（56.6 秒请求 `720p.m3u8`、随后 18 次 studyRecord），但当时 `videoHost` 命中 0——规则此前只写了 `.jwplayer`。4.20.32 把 `.video-js / video / #video_html5_api / .xt_video_player / .prism-player` 并进去，属于按「站点是 Element Plus + HLS」推的**放宽**，还缺一份「播放器已挂载时的 DOM」取证来确认到底命中哪一个。
+- **取证包的「页面 0 KB」已修**：跨页导航时为了省 localStorage 空间，旧实现只留 `url + rules`，把结构丢了——而分析播放器最需要的正是那一刻的 DOM。4.20.32 起救援会带最多 120 KB 的结构（超 3 MB 先丢结构、再退化为不写，绝不把导航搞坏）。
 - **学习通视频心跳仍未观测到**：`POST /mooc-ans/multimedia/log/...` 只在代码里当作 `beat` 类观察，真机取证（`11-54-58`）没有一条，说明当时视频没真播。要确认这一段，需要在学习通里让视频实播 15–20 秒再取一次证。
 - **职教云 v2 的答题模板未验证**：`.q_content` / `.optionList > div` / `.optionList .el-radio` 这些是社区在用的选择器，已并进 `SiteRules.icve`（老版 `.q_option` / `.e-choice-a` 保留，不会因 v2 覆盖掉老版），但**没有一份 v2 作业 / 测验页的取证**确认命中。
 - **学习通的全局待办入口还没有**：目前只做「当前这一页」，没有像 CXpowerX 那样把 `work/task-list`、`exam-ans/exam/phone/task-list` 拉一遍、一次列出所有课的未交作业与待考考试。这两个接口的必填参数我们手上没有可核验样本，**不按猜的参数发请求**。

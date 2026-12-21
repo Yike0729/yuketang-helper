@@ -7473,7 +7473,9 @@
           else {
             ui.psVideo.hidden = false;
             // 一行把「播到哪 / 总长 / 在不在播 / 倍速 / 有没有报错」说完
-            ui.psVideo.textContent = `视频 ${mmss(st.cur)}/${mmss(st.dur)} ${st.paused ? '暂停' : '播放'} ${st.rate}x${st.err ? ` 错误${st.err}` : ''}`;
+            // 带「记时」：职教云按秒记账，播到哪不重要，站点记到哪才决定进度条走不走
+            const rec = (typeof ProgressProbe !== 'undefined' && ProgressProbe.secondsText) ? ProgressProbe.secondsText() : '';
+            ui.psVideo.textContent = `视频 ${mmss(st.cur)}/${mmss(st.dur)} ${st.paused ? '暂停' : '播放'} ${st.rate}x${rec ? ` · 记时 ${rec}` : ''}${st.err ? ` 错误${st.err}` : ''}`;
           }
         }
         if (ui.dvProbe && s) ui.dvProbe.textContent = `取证 ${mmss(Diagnostic.captureSeconds(s))}`;
@@ -7564,7 +7566,7 @@
         toast('开始取证：录多久都行，看够了点「停止并导出」', 'ok');
       };
       // 跨页导航会换掉整个文档，正在录的会话必然中断：不能让它静默消失。
-      // 先把已录到的落到本地（只留请求，不留整页 HTML），回到同站任意页面时提示「救回来了，可以导出」。
+      // 先把已录到的落到本地，回到同站任意页面时提示「救回来了，可以导出」。
       const PROBE_CARRY_KEY = 'ykt_probe_carry_v1';
       window.addEventListener('pagehide', () => {
         if (!probeSession) return;
@@ -7572,16 +7574,30 @@
         const bag = stopProbe('pagehide', { silent: true });
         if (!bag || !bag.records || !bag.records.length) return;
         try {
+          // 结构也要带上：上一版为了省空间只留 url + rules，结果真机导出来的包「页面 0 KB」，
+          // 而最需要看结构的恰恰是「点了播放/切了节」那一刻。截到 120 KB，跟请求一起塞进 5 MB 额度里。
+          const html = String((bag.snapshot && bag.snapshot.html) || '').slice(0, 120000);
           const slim = {
             at: Date.now(),
             from: String(location.href),
             seconds: bag.seconds,
             records: bag.records.slice(0, 260),
-            snapshot: { url: String(location.href), rules: (bag.snapshot && bag.snapshot.rules) || '' }
+            snapshot: {
+              url: String(location.href),
+              title: String((bag.snapshot && bag.snapshot.title) || ''),
+              page: String((bag.snapshot && bag.snapshot.page) || ''),
+              rules: (bag.snapshot && bag.snapshot.rules) || '',
+              html
+            }
           };
           const text = JSON.stringify(slim);
-          // localStorage 一般 5 MB：超了就不写，绝不因为赶着落盘把导航搞坏
+          // localStorage 一般 5 MB：超了就先丢结构，再超就干脆不写，绝不因为赶着落盘把导航搞坏
           if (text.length <= 3 * 1024 * 1024) localStorage.setItem(PROBE_CARRY_KEY, text);
+          else if (html) {
+            slim.snapshot.html = '';
+            const smaller = JSON.stringify(slim);
+            if (smaller.length <= 3 * 1024 * 1024) localStorage.setItem(PROBE_CARRY_KEY, smaller);
+          }
         } catch (_) { /* ignore */ }
       });
 
@@ -17604,7 +17620,10 @@ ${draftText}`;
       // 真机目录页还有两层：process.html（学习进度）与 directory.html（课程目录），少了它们扫不到章节
       catalogLink: 'a[href*="resourcesStudy"], a[href*="courseLearn"], a[href*="workExam"], a[href*="process.html"], a[href*="directory.html"]',
       taskDone: ['finished', 'complete', 'icon-finish', 'ok'],
-      videoHost: '.jwplayer',
+      // 播放器两代并存：老版是 jwplayer，v2（Element Plus）换成 video.js / 原生 video。
+      // 真机取证（13-37-47，v2 视频课件页）里 videoHost 命中 0：规则只写了 `.jwplayer`，
+      // 而那一页确实在播（56.6s 请求 720p.m3u8、随后 18 次 studyRecord），只是容器不叫 jwplayer。
+      videoHost: '.jwplayer, .video-js, video, #video_html5_api, .xt_video_player, .prism-player',
       // 作业页是 .e-q-body，考试页是另一套模板 .q_content，两边都要认
       question: '.e-q-body, .q_content, .question-item',
       // 题干：老版 .e-q-title / .q_content 里的 .divQuestionTitle，填空题的题干挂在 [name=fillblankTitle] 上
@@ -17716,6 +17735,66 @@ ${draftText}`;
       const l = loc || location;
       return String(PlatformUtil.param(l, 'id') || PlatformUtil.param(l, 'cellId') || '');
     },
+    // 地址里的三个 id：真机（13-37-47）的 v2 课件页长这样
+    // /study/v2/coursePreview/spoccourseIndex/courseware?id=<cellId>&classId=<classId>&fileType=video
+    ctx(loc) {
+      const l = loc || location;
+      const pick = names => {
+        for (let i = 0; i < names.length; i++) {
+          const v = PlatformUtil.param(l, names[i]);
+          if (v) return String(v);
+        }
+        return '';
+      };
+      return {
+        id: pick(['id', 'cellId']),
+        classId: pick(['classId']),
+        courseInfoId: pick(['courseInfoId']),
+        fileType: pick(['fileType'])
+      };
+    },
+    // 本节信息：接口直接把「下一节」带回来了（data.next 是完整节点），不用读页面渲染出来的目录树。
+    // 真机参数只有两个：id + classId（GET，同源带 cookie，没有自定义头）。
+    async cellInfo(loc) {
+      const c = IcveV2.ctx(loc);
+      if (!c.id) return { ok: false, error: '地址里没有 id，查不了本节信息' };
+      const qs = `id=${encodeURIComponent(c.id)}${c.classId ? `&classId=${encodeURIComponent(c.classId)}` : ''}`;
+      try {
+        const res = await fetch(`/prod-api/spoc/courseDesign/getStudyCellInfo?${qs}`, {
+          credentials: 'include',
+          headers: { Accept: 'application/json' }
+        });
+        if (!res || !res.ok) return { ok: false, error: `本节信息接口回了 ${res ? res.status : '空响应'}` };
+        const body = await res.json();
+        const data = body && body.data;
+        if (!data) return { ok: false, error: `本节信息接口没给 data（code ${body && body.code}）` };
+        return { ok: true, cell: data, ctx: c };
+      } catch (err) {
+        return { ok: false, error: `本节信息接口没连上：${String(err && err.message || err)}` };
+      }
+    },
+    // 接口版「下一节」：比页面树稳，因为它不要求页面先把目录渲染出来。
+    // 跳过测验 / 讨论 / 考试 / 作业——那几类需要真答，跟着跳只会把答题那套流程搅乱。
+    async nextByApi(loc) {
+      const got = await IcveV2.cellInfo(loc);
+      if (!got.ok) return got;
+      const next = got.cell && got.cell.next;
+      if (!next || !next.id) return { ok: false, error: '接口说这一节后面没有节点了' };
+      const fileType = String(next.fileType || '');
+      if (/测验|讨论|考试|作业/.test(fileType) || /测验|讨论|考试|作业/.test(String(next.name || ''))) {
+        return { ok: false, error: `下一节是「${next.name || fileType}」，要答题/讨论，脚本不自动跳` };
+      }
+      return {
+        ok: true,
+        node: {
+          id: String(next.id),
+          name: String(next.name || ''),
+          fileType,
+          courseDesignId: String(next.designId || ''),
+          from: 'api'
+        }
+      };
+    },
     // 往下找第一个「不是测验 / 讨论 / 考试」的节点：那几类要么要答题，要么不该被跳过时连播
     next(loc, doc) {
       const all = IcveV2.tree(doc);
@@ -17731,12 +17810,22 @@ ${draftText}`;
       }
       return { ok: false, error: '这一门已经到最后一节' };
     },
-    // 跳转前先记下「还要接着跑」，新页面加载后自动续上；URL 参数沿用页面自己用的那两个
+    // 先问接口，接口不行再退回页面树：两条路都只保留「已经渲染/已确认存在」的节点
+    async nextAsync(loc, doc) {
+      const api = await IcveV2.nextByApi(loc);
+      if (api.ok) return api;
+      const tree = IcveV2.next(loc, doc);
+      if (tree.ok) return Object.assign({}, tree, { node: Object.assign({}, tree.node, { from: 'tree' }) });
+      return { ok: false, error: `${api.error}；页面目录也没给出来：${tree.error}` };
+    },
+    // 跳转地址照页面自己的写法拼：换 id 与 fileType，其余参数（classId / courseDesignId）原样带上。
+    // 走到 v2 之前那一版是「set id + set courseDesignId」，真机 URL 里其实没有 courseDesignId 而是 fileType。
     goto(node, loc) {
       const l = loc || location;
       try {
         const url = new URL(l.href);
         url.searchParams.set('id', node.id);
+        if (node.fileType) url.searchParams.set('fileType', node.fileType);
         if (node.courseDesignId) url.searchParams.set('courseDesignId', node.courseDesignId);
         if (typeof MultiTask !== 'undefined' && MultiTask.markResume) MultiTask.markResume('icve', url.href);
         l.replace(url.href);
@@ -18666,6 +18755,31 @@ ${draftText}`;
     },
     leafSince(from) { return ProgressProbe.since(from).filter(h => h.kind === 'leaf' && h.status >= 200 && h.status < 400); },
     beatSince(from) { return ProgressProbe.since(from).filter(h => h.kind === 'beat'); },
+    // 职教云 SPOC 的 studyRecord 响应体：data 就是「本节已累计记了多少秒」。
+    // 真机 18 个样本 5 / 10 / 15 … 90，每 5 秒 +5，和真实观看秒数 1:1——24:30 的片子跑 85 秒只记到 90 秒，
+    // 说明倍速对记账完全无效，只有真等。这个数比页面上的「已完成」标记可信，拿它报进度。
+    seconds: 0,
+    secondsAt: 0,
+    noteSeconds(text) {
+      const raw = String(text || '');
+      if (!raw) return 0;
+      try {
+        const body = JSON.parse(raw);
+        const n = Number(body && body.data);
+        if (!isFinite(n) || n < 0) return ProgressProbe.seconds;
+        // 站点会按 cell 重置为 0：变小了就跟着变小，别把上一节的时间串到这一节
+        ProgressProbe.seconds = n;
+        ProgressProbe.secondsAt = Date.now();
+        return n;
+      } catch (_) { return ProgressProbe.seconds; }
+    },
+    secondsText() {
+      const n = Number(ProgressProbe.seconds) || 0;
+      if (!n) return '';
+      const mm = Math.floor(n / 60);
+      const ss = n % 60;
+      return mm ? `${mm} 分 ${ss} 秒` : `${ss} 秒`;
+    },
     // 学习时长心跳：只证明「平台在按秒记账」，绝不等于本节学完
     tickSince(from) { return ProgressProbe.since(from).filter(h => h.kind === 'tick' && h.status >= 200 && h.status < 400); },
     guessSince(from) { return ProgressProbe.since(from).filter(h => h.guess); },
@@ -18694,6 +18808,15 @@ ${draftText}`;
               const method = String((args[1] && args[1].method) || 'GET');
               promise.then(res => { try { ProgressProbe.note(url, res && res.status, method); } catch (_) { /* ignore */ } })
                 .catch(() => { try { ProgressProbe.note(url, 0, method); } catch (_) { /* ignore */ } });
+              // 职教云的「已记多少秒」在响应体里：只对这一个路径读一次 clone，别的不碰（不读正文最省）
+              if (/\/spoc\/studyRecord/.test(String(url || ''))) {
+                promise.then(res => {
+                  try {
+                    if (!res || !res.clone) return;
+                    res.clone().text().then(t => ProgressProbe.noteSeconds(t)).catch(() => { /* ignore */ });
+                  } catch (_) { /* ignore */ }
+                }).catch(() => { /* ignore */ });
+              }
             } catch (_) { /* ignore */ }
             return promise;
           };
@@ -18713,6 +18836,9 @@ ${draftText}`;
               if (url) {
                 this.addEventListener('loadend', () => {
                   try { ProgressProbe.note(url, self.status, self.__yktProgressMethod); } catch (_) { /* ignore */ }
+                  try {
+                    if (/\/spoc\/studyRecord/.test(String(url))) ProgressProbe.noteSeconds(self.responseText);
+                  } catch (_) { /* 不是文本响应就算了 */ }
                 });
               }
             } catch (_) { /* ignore */ }
@@ -18864,7 +18990,12 @@ ${draftText}`;
       // 播完立刻查一眼：这条链路上一份学习记录都没有，就当场说清，别让用户回头发现进度没动
       await Utils.sleep(1500);
       if (typeof ProgressProbe === 'undefined' || !ProgressProbe.okSince(endedAt - 1500)) {
-        panel.log('⚠️ 视频播完了，但没看到平台的学习记录回执；若课程页进度没动，请在开发者栏点「取证」把这一段发我');
+        // 职教云没有「学完」回执，只有按秒累加的心跳：把站点自己记的秒数摆出来，
+        // 比一句「没看到回执」有用——它直接回答「到底记上了没有、记了多少」。
+        const secs = (typeof ProgressProbe !== 'undefined' && ProgressProbe.secondsText) ? ProgressProbe.secondsText() : '';
+        panel.log(secs
+          ? `ℹ️ 本节没有「学完」回执，站点按秒记账：已记 ${secs}（共 ${Math.round(video.duration || 0)} 秒），页面进度会按这个数走`
+          : '⚠️ 视频播完了，但没看到平台的学习记录回执；若课程页进度没动，请在开发者栏点「取证」把这一段发我');
       }
       return { ok: true, duration: Math.round(video.duration || 0) };
     },
@@ -19583,9 +19714,13 @@ ${draftText}`;
       try {
         const host = document.querySelector(rules.videoHost);
         if (host) {
-          const isJw = /jwplayer/.test(rules.videoHost + ' ' + String(host.className || '') + ' ' + String(host.id || ''));
+          // 别拿规则字符串判 jwplayer：videoHost 已经是多选择器并集，里面一定含 `.jwplayer` 这个词，
+          // 按字符串判会把 v2 的 video.js 也报成 jwplayer（「实例还没就绪」这种假故障就是这么来的）。
+          const mark = `${String(host.className || '')} ${String(host.id || '')} ${String(host.tagName || '')}`;
+          const isJw = /jwplayer/i.test(mark);
           const hasApi = isJw && typeof (window.jwplayer || (window.top && window.top.jwplayer)) === 'function';
-          parts.push(isJw ? `播放器 jwplayer${hasApi ? '' : '（实例还没就绪）'}` : '播放器 <video>');
+          if (isJw) parts.push(`播放器 jwplayer${hasApi ? '' : '（实例还没就绪）'}`);
+          else parts.push(`播放器 ${host.tagName ? `<${String(host.tagName).toLowerCase()}>` : '<video>'}`);
         } else if (document.querySelector('video')) {
           parts.push('播放器 <video>');
         } else {
@@ -19799,12 +19934,13 @@ ${draftText}`;
       // 上面那条「还有没做完的节」永远为假——过去的结果就是 v2 刷完一节停在那里等人点。
       // 这里改读页面自己那棵树找下一节；读不到就明说读不到，不硬拼地址赌一把。
       if (!advanced && !todo && options.advance !== false && siteId === 'icve' && /^v2-/.test(kind) && played.length) {
-        const nx = IcveV2.next(location, document);
+        // 先问接口（getStudyCellInfo 的 data.next 直接就是下一节），读不到再退回页面树
+        const nx = await IcveV2.nextAsync(location, document);
         if (nx.ok) {
           const moved = IcveV2.goto(nx.node, location);
           if (moved.ok) {
             advanced = { name: nx.node.name, href: moved.href };
-            parts.push(`跳到下一节「${nx.node.name}」`);
+            parts.push(`跳到下一节「${nx.node.name}」${nx.node.from === 'api' ? '' : '（按页面目录）'}`);
           } else {
             panel.log(`➡️ 没法自动进下一节：${moved.error}`);
           }
