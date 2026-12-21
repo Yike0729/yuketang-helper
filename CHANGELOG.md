@@ -1,3 +1,17 @@
+## 4.20.32
+
+职教云 v2 视频页从「脚本什么都不做」修到「自己点掉弹窗、自己续播、自己报站点记了多少秒」。这一版全部按真机取证改，没有一条是靠猜。
+
+- **进下一节改走接口**：`GET /prod-api/spoc/courseDesign/getStudyCellInfo?id=<cellId>&classId=<classId>` 的 `data.next` 直接就是下一节的完整节点（真机 200，带 `id` / `name` / `fileType` / `designId`），不用再要求页面先把目录渲染出来；页面那棵 Vue 目录树退为兜底，两条都读不到才说「需要手动进下一节」。
+- **跳转地址照页面自己的形状拼**：真机 URL 是 `courseware?id=…&classId=…&fileType=video`，现在写 `id` + `fileType` 并保留 `classId`；此前只 set `courseDesignId`，遇到真实路由等于白跳。
+- **播放器认到实物**：那页是阿里播放器（Aliplayer）——`.prism-player` 里一个 `src="blob:…"` 的 `<video>`，默认静音自动播。`videoHost` 从只写 `.jwplayer` 补成 `.jwplayer, .video-js, video, #video_html5_api, .xt_video_player, .prism-player`。
+- **暂停时点得动了**：兜底按钮补 `.prism-big-play-btn`，此前只认 video.js 的 `.vjs-big-play-button`，v2 一被暂停就再也回不来。
+- **开播前点掉续播弹窗**：`上次观看到"01:29"，是否继续播放?` 是 Element Plus 的 MessageBox，浮在播放器上面，不点掉视频就停在原地。现在点「确定」接着上次位置播；`display:none` 的历史节点与文案不相关的弹窗都不碰。
+- **进度按站点记账报**：`POST /prod-api/spoc/studyRecord` 的响应 `data` 就是「本节已累计记了多少秒」——真机 18 个样本 5/10/15…90，每 5 秒 +5，和真实秒数 1:1。所以取证浮层显示 `记时 1 分 30 秒`，播完提示改成「站点按秒记账：已记 X 秒 / 共 1470 秒」，不再用页面百分比假装。一个 24:30 的片子只能实看，倍速对记账无效——这是站点规则，不是脚本没做。
+- **取证包不再出「页面 0 KB」**：跨页导航时为了省 localStorage，旧实现只留 `url + rules`，把结构丢了——而分析播放器最需要的正是那一刻的 DOM。现在救援带最多 120 KB 结构，超 3 MB 先丢结构、再退化为不写，绝不把导航搞坏。
+- **自检不再误报 jwplayer**：`inspect` 原来拿 `rules.videoHost` 这个**字符串**判 jwplayer，规则一变并集就会把 v2 的播放器报成「jwplayer 实例还没就绪」；改成按命中的元素自己判。
+- 回归：新增 `check-icve-live`（33 条，断言值全部取自两份取证的原文：URL 参数、`next` 节点、`data` 序列、`goto` 拼出的地址形状、续播弹窗文案）；全量 64 个判定文件 2013 条断言 0 失败。
+
 ## 4.20.31
 
 学习通与智慧职教（职教云）补到跟雨课堂同一水平。这一版主要修一个**确定性错误**：学习通的多选题此前必错。

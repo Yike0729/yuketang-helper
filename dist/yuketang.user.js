@@ -3,7 +3,7 @@
 // @name:zh-CN   雨课堂刷课助手
 // @name:en      Yuketang Course Helper
 // @namespace    https://github.com/Yike0729
-// @version      4.20.31
+// @version      4.20.32
 // @description  雨课堂/学堂在线刷课助手 v4：自动播放、倍速解锁、任务点切换、AI 答题、课件翻阅、考试辅助，macOS 风格悬浮面板
 // @description:zh-CN 雨课堂/学堂在线刷课助手 v4：自动播放、倍速解锁、任务点切换、AI 答题、课件翻阅、考试辅助，macOS 风格悬浮面板
 // @description:en Yuketang/XuetangX course helper v4: auto-play, playback-rate unlock, task-point switching, AI answering, courseware paging and exam assist, in a macOS-style floating panel.
@@ -121,7 +121,7 @@
 
   // ---- 脚本配置，用户可修改 ----
   const Config = {
-    version: '4.20.31',  // 4.20.31 学习通与职教云对齐雨课堂完成度：①学习通题型改按 input[id^="answertype"] 的**数字值**判（0 单选/1 多选/3 判断/2·4-10 填空/11 连线/13 排序/14 填空作答/15 阅读/20 共用选项），过去读的是字符值判不出多选、多选题只填一个字母必错；选项补到真实结构（ul li .after、ul li label:not(.before)、.stem_answer .answer_p、.answerBg .answer_p），填空题单独走 ul .InpDIV 里的 input/textarea 不并入选项；倍速按社区实测放到 2 倍（>2 会被判拖动进度、进度回退）。②职教云 v2 补两件过去完全没有的：课件按「1/25」页码调阅读器 next()/skip() 翻页（不再只是滚一滚），本节学完按页面自身目录树找下一节并跳过测验讨论；倍速按站点口径锁 1 倍。③填空题写入只认 input/textarea，选择器命中 span/div 时向下找，回读前 6 字校验，避免往容器上挂 value 造成假成功。④自检改报任务点（视频/测验/文档/课件/链接/计时阅读各几个），一道题都没有时给出顶层/iframe/跨域 iframe 的分层统计。依据取自 OCS 网课助手（MIT）与 SimpleIcveMoocHelper 的选择器与站点语义，未抄代码。  // 4.20.30 取证改成会话式：点开始就在面板里看到计时、条数、抓到的请求（时间 / 方法 / 路径 / 状态码），什么时候停由人点「停止并导出」，不再固定 60 秒；导出始终全量，400 条 / 12 MB 只做兜底上限、到顶会说明是条数还是体积；停止后可「再导一次」，旧的定时口径 probeAll 保留兼容。  // 4.20.29 按真机取证修三处：雨课堂补进站点规则表（诊断不再报「未知平台」，能报选择器命中数）；学习日志 / 学习报告页单独识别（过去按 /v2/web/ 前缀认成刷课页，自检就说「本页没有播放器/题目/目录」）；进度回执对没公开接口的平台改广谱观察，只收 POST 到 logs / progress / study 类路径，先记录不当判据。  // 4.20.28 答案库：手头已有的答案按题号贴进设置就命中，不问模型（1.A 2.B / 1-5 ABCDA / 多选 A,C 都认）；进度回执：盯职教云 SPOC、MOOC 学院与学习通自己的学习记录接口，播到片尾拿到 2xx 才算本节记上，播完没回执当场说清原因，不再干等页面标记；视频弹题出现时先答再续播，只填不交、同题只答一次；@connect 补 7 个中转域名。  // 4.20.27 新增智慧职教与学习通：页面识别、播视频、读题作答、跳下一节、停止可中断、进页面先自检；学习通答案直接写题目隐藏域、主观题走 UEditor，只要有一题没填就不提交；多选、填空、加密字体没解开的一律不猜。另修英语配对题：题干乱码来自加密字体，改成先解字体、只喂英文词库、指纹换稳定特征。  // 4.20.26 AI 学习空间不再每切一节崩（日志折叠器改模块级总线）；英语词汇配对题撞上限先抢救已写出的行、上限抬到 8000；提交成功但没自动翻页先看页面是否已完成。  // 4.20.25 设置不再静默丢：写本地存储失败先清缓存重试、仍失败明确报错；每次保存留一份镜像备份，主键被清掉或读坏时启动自动补回并在日志写明；自检显示存储用量，导出补上「上报」「更新」两组。同批还有：考试先预演可审可核销、主观题少跳（同源 iframe 深查 + 滚到视野复扫）、答案去 AI 味（提示词 v2）、面板文案精简。 上版 4.20.24 修英语作业主观题认不出作答区：过去「未找到选项、填空框或主观题编辑器」一句话把三种完全不同的情况混在一起，看不出该改哪。现在先按几何找题块里的空白块（够大、可见、内部没有按钮/链接/输入框）点一下再看编辑器——写作、翻译区常见「点一下才渲染」；仍找不到就分三类归因：口语/朗读题（Listen and Repeat、Speak and Perform 这类要麦克风的）标「脚本不处理」、作答区在跨域 iframe 里的写出域名并说明写不进去、iframe 里没有编辑器的与真空白各自单列；同时把题块骨架（标签 + class + contenteditable/占位符，去掉全部题干文本）和 iframe / shadow 数量写进日志，下次不用再让人手抄 HTML。三类原因都会进待办并写明「需人工完成」，不再混成一句「没识别到控件」。 上版 4.20.23 加规范化条款：新增 Legal 模块统一存放「用户守则 / 隐私协议 / 免责协议」三份文书（v1.0，2026-12-20），设置里新增「守则与隐私」只读页签，三份用折叠面板展示、打开即写阅读回执（只记版本号），首次使用会提示读一遍；仓库同名 TERMS.md / PRIVACY.md / DISCLAIMER.md 由 tools/gen-legal.mjs 从同一份文案生成，测试逐字比对防漂移。文案按脚本实际行为写：明确更新检查访问 GitHub、题干会发到你自己填的 AI 接口、可选飞书 webhook 会上报含题干的日志，删掉「全部数据不出本机」这类做不到的承诺；免责协议挂到 LICENSE 第 4 条。 上版 4.20.21 修英语课作业主观题被静默跳过：页面「提交/保存」在空答案时本来就是 el-button--info is-disabled is-plain 的禁用态，旧判定把它当「已提交」，整道翻译/写作题只打一行「已完成，跳过」，现在要按钮文案是已完成类、或页面出现参考答案/得分/待批阅才算已作答；作业路径不再读考试设置里的「自动填写主观题」（那是考试系统的开关）；认不出作答区时先点一下作答区再找一次编辑器；实在认不出就记进待办而不是当完成；选项按字数过滤正文列表，少于两个不算有选项。 上版 4.20.20 整体逻辑整理：①新增 StepPolicy 结局表，失败后是继续/记待办/停工统一查表，不再各写一份 break/return；②作业里一道题卡住（提交没确认、提交成功但页面没切题）不再让整份作业剩下全不做——已答的题进 processed 不重复写，先多等 6 秒，仍不动就换下一道未作答题，卡住的题记进待办并在结尾汇总；③课件新标签没接管时先复查点击后的完成态，不再出现「记为需人工」下一行紧跟「已完成，跳过」自相矛盾；④停在未确认的作业上时说明其余题目已答完。 上版 4.20.19 修 4.20.18 真机日志里翻出来的四处问题：词汇配对题的输出上限按 expectedRows*40+400 算，5 个编号只有 600 tokens，模型光思考就要三百多（实测 14 字 / 出 359 tokens），一天 5 次里 4 次撞上限被截断、整题判失败或复核白跑，现在下限 1600（按行数 80+1200 递增、封顶 4000），初答与复核撞上限都自动放宽一倍重试一次；同一份作业被主循环与页面观察器并发跑两遍（同一题连发两次请求、可能重复写入），加作业互斥锁并提示跳过重复启动；一次提交失败原本打 5 条日志（提交诊断 / 已点击未确认 / 有按钮未确认 / 未提交成功 / 已停住），压到 3 条、只留各自不同的信息；quiz 课件每节固定空等 15 秒 PhotoSwipe，改先探 6 秒、页面确有 .pswp 节点才续等 9 秒；结束自动上传没触发时也留一行原因，便于区分「没勾选」与「没触发」；4.20.18 自动上报改成跟手动导出一样能看逐条日志：摘要后面按时间接最近 10 条原始日志（条数可在设置里选 0/10/20/40/80），群里直接看到跑到哪道题、哪一步失败，不用再等人导 jsonl；运行结束（已完成 / 已停止）自动把本次全部日志按 12KB 分片推上去，内容与导出那份一致（已脱敏），过去 phase 不是 running 就直接 return，跑完整门课群里没有任何结束信号；面板新增「上传完整日志」按钮可随时手动推一次；4.20.17 讨论区发帖改成先确认再发：帖子发出去删不掉，之前自动提交了跑题帖只能人工删；现在生成后先填进输入框，面板弹出「待发送」条（显示题目与正文、60 秒倒计时），点「发送」才提交，点「放弃」或超时就跳过并记待办；设置里可关掉该确认恢复全自动；4.20.16 主观题答案瘦身：10 分的简述题此前被写成 1500 字九段式（定义 → 九条编号 → 结论），复核阶段还会继续加长（实测 1297 → 1864 字）；现在按分值与题干给字数区间，简述题压到 300 字内、论述题才允许展开，编号只在真需要时用，并点明术语以本题所用数据库产品的定义为准（MySQL 里 SCHEMA 与 DATABASE 同义）；复核改为只纠错压缩、最多比初稿长 5%，超了就保留初稿；输出预算按区间给，不再诱导模型写满；4.20.15 修讨论区发帖跑题：站点把「考核截止时间：2027-01-31/23:59」和真题目排在同一行，字数还更长，旧逻辑按「离输入框最近的文本块」取，把截止时间当成了题目，于是生成一篇「我会提前几天把帖子发完」；现在先取页面标题、剥掉这类元信息，11 字的短题目也不再被丢弃；发言里出现截止 / 刷课 / 卡顿等词会重新生成一次，仍跑题就不发并记为待办；4.20.14 模型框收敛到官方两档：主模型与强模型输入框都加了提示列表，只列 deepseek-flash 与 deepseek-v4-pro，点一下即填；面板文案去掉旧名与历史沿革，只写两档各自的能力（flash 能识图、v4-pro 必须开 OCR），其它服务商仍可自由填；4.20.13 文案纠偏：deepseek-chat / deepseek-reasoner 的视觉能力官方从未写过，它们只是早期把请求指向 v4-flash 非思考 / 思考模式的旧名，且官方公告的停用日期 2026-07-24 已过、定价表与首页都已移除，面板不再说「同样能识图」，改为「官方未说明，且已停用，建议直接填 deepseek-flash」；识别它们的截图请求若被 400 拒绝，仍按 4.20.12 的兜底给出换模型提示；4.20.12 修模型能力误判：deepseek-chat / deepseek-reasoner 是 deepseek-flash 的非思考 / 思考模式别名，官方定价表里 flash 的图像理解是支持，过去把它们和 v4-pro 一起当纯文本拦截图，现在只拦 v4-pro；带图被 400 拒绝时点明「该模型或中转不收图」，并给出开 OCR 或换 flash 的路径；补 gh-proxy.org、gh.monlor.com 的 @connect；4.20.11 上报内容加厚：摘要行之外补一行运行体征（模型、强模型次数、缓存命中、点错纠正、复核分歧、需人工、已跑时长、待补推条数），只带非零项，空转心跳仍是一行，不会每 5 分钟刷一遍同样的零；4.20.10 检查更新参考社区改成分级打：先同时问 GitHub 直连与上次最好用的镜像，不通再换池子里其他镜像，最后才用带缓存的 CDN 兜底，单一镜像下线不再导致整条更新链全灭；镜像池换成实测还活着的三家（gh-proxy.com / gh-proxy.org / gh.monlor.com，社区流传的 ghfast.top、ghproxy.net、gh.llkk.cc、ghp.ci 已集体 503 或连不上），成功的镜像记下来下次直接排第一；CDN 兜底的结果会标注「可能滞后一版」，不会把缓存当最新；任意一轮答出来就立刻收工，正常 1–3 秒、被墙时约 1 秒；4.20.9 修「检查更新三源全超时」：四条通道（raw / Release，各再挂一层 gh-proxy 镜像）并发竞速，谁先返回用谁、其余立即掐断，最坏从 40 秒压到 8 秒；国内直连被墙时镜像兜住（实测直连全断、仅镜像可用时 845ms 拿到结果）；安装页与管理器自动更新（@updateURL、订阅 @scriptUrl）也改走镜像，不再卡在被墙的 raw；检查失败时仍保留「手动下载」入口，并按通道列出失败原因；4.20.8 文案统一：设置页签更名「AI 与答题」，全脚本五处「设置 → AI 与功能」的过期指引一并修正（照旧名找会找不到入口）；面板与教程约 30 处重写，术语、区间与单位、按钮与提示句式统一，去掉「刷完啦~」这类口语；关于页副标题改为显示真实版本；更新源说明按实测体积改写；4.20.7 继续修同类的模型能力假设：①音频按 wav / mp3 白名单过滤，站点给 m4a / ogg / aac 时不再上传后被 400 拒绝，直接走题干与字幕推断；②关掉 OCR 但当前模型是纯文本（v4-pro / chat / reasoner）时自动落回 OCR，不再发一次注定 400 的截图请求；③推理档模型默认输出预算给到 3072，避免思考吃光预算后正文为空、整题白跑，普通模型维持不传上限、不收紧；4.20.6 按模型真实能力分流：deepseek-flash（V4.1-Flash 起）原生支持图片，不该和 deepseek-v4-pro 一起被拦住；现在只对纯文本模型（v4-pro / deepseek-chat / deepseek-reasoner）拦截图，flash 的视觉题照旧交给强模型；音频仍然一律拦，DeepSeek 没有音频输入；4.20.5 修强模型收到图片/音频：deepseek-v4-pro、deepseek-flash 都是纯文本模型，过去关掉 OCR 用截图直传、或听力题带音频时，强模型会连图片/音频一起收到并被服务商拒绝，这一题直接判失败；现在含截图或音频的题默认仍走当前模型，只有新增的「强模型支持图片 / 音频输入」开关打开后才交给强模型（OCR 后的文字题不受影响，照旧走强模型）；4.20.4 macOS 窗口化：顶栏加红黄绿三点，红点收起为悬浮球、黄点折叠到只剩标题栏、绿点加宽到 600px 再点还原，三个都是真实动作；面板改毛玻璃材质（半透明 + backdrop-filter 26px，不支持时回退不透明渐变）并加顶部内高光，过渡曲线统一为 Apple 的 cubic-bezier(.32,.72,0,1)；4.20.3 面板精修：设置按用途重分页（模型 AI / 播放 / 考试 / 反检测 / 队列 / 上报与更新），上报与版本更新不再挤在模型页；修掉更新说明里「换 GitHub API」「读脚本头部 @version」两处过期文案；「更多」菜单按进度与数据 / 排查与帮助分组；待机指引新增「环境自检」入口；设置搜索命中后清空可回到原页签；4.20.2 上报新增「立即推送状态」：手动发一次自动推送那份摘要，不再只能发测试消息；4.20.1 检查更新改轻量清单：主源只读 version.json（约 150 字节），失败换 Release 清单，再失败才下载整包，修国内网络下检查更新报 404 / 超时；4.20.0 正式版：运行视图待机指引填满空闲区、更新检查改 raw 主源 + Release 兜底、面板与文档一致性整理；4.20.0-beta.4 更新源改用 raw 主源 + Release 兜底（Release 下载链在国内时通时断）；4.20.0-beta.3 修正版权声明表述；4.20.0-beta.1 Aurora Dock：UI/交互重写、日志批处理与筛选、运行概览与统计、设置搜索/校验/导入导出、快捷键与布局记忆；4.0.1 起支持 T/F 判断题；4.0.2 增强懒加载/页面级编辑器识别；4.0.3 修复写入后未确认提交仍切节；4.0.4 识别安全核验并暂停等待人工验证；4.1.0 贝塞尔鼠标轨迹、点击节流、自适应风控降速；4.1.1 讨论区自动发帖；4.1.2 主观题内嵌选择题短答 + 提交确认增强；4.1.3 选择题识别放宽 + 主观题结构诊断；4.1.4 截图像素预算防渲染进程崩溃；4.1.5 讨论区诊断/手动重试/失败不跳过；4.1.6 考试须知约束（仅一次提交、每空一词）；4.1.7 考试须知页识别与进入试卷；4.1.8 日志容量与异常堆栈增强；4.1.9 API 请求/用量明细日志；4.2.0 考试须知跨页记忆（每空一词真正生效）；4.2.1 ASR 重试 + 填空语法/原文用词约束 + 选择题反干扰提示；4.2.2 ASR 失败定位日志；4.2.3 跨域音频三级降级读取（修 Failed to fetch）；4.2.4 长题截图降压与主线程让出（修页面无响应）；4.2.5 已作答判断加稳定窗口（修重复作答）；4.2.6 选项选中态识别不再被隐藏 input 误导；4.2.7 以站点“答案保存成功”标记判定已作答；4.3.0 选择题复核/裁决 + 图片填空照抄词形；4.4.0 内测版：环境自检 + 使用教程 + 首次引导、版本号与日志容量统一常量化、清理死代码；4.4.1 交卷后的结果/阅卷页不再继续作答（此前会重复答题并白烧 API 额度）；4.5.0 分层模型：普通题走当前模型，只有复核分歧裁决、解析失败重试、中文/图片填空才调用强模型，兼顾价格、速度与正确率；4.5.1 强模型示例名改为官方现行 deepseek-v4-pro（deepseek-chat/reasoner 为旧命名）；4.5.2 修请求悬挂：加入与 GM 超时无关的硬性截止，强模型 165s / 普通模型 75s 无响应即放弃本题继续往下，不再整卷卡死；大题填空输出上限放宽；4.6.0 选择题改为按“选项原文”定位后点击，修选项 DOM 顺序与显示字母不一致导致的点错题（AI 答对却被判错）；4.7.0 新增：运行统计与结束报告（API 次数/缓存命中/点错纠正/复核分歧）、结束提示音、未作答日志带完整题干、选项核对失败改为明确告警；4.7.1 课件新标签接管失败自动重试一次（扩展 API 直开），未识别控件的课件改为滚动停留兜底并明确提示；4.7.2 听力音频读取上限 20→45 MiB（长音频此前直接放弃转写），ASR 全失败时明确标注该题建议人工复核；4.8.0 新增节奏档位（快速/标准/稳妥），一键把思考、节流、长休、题间间隔整体缩放到 0.18×，35 题从约 15 分钟压到 4 分钟上下；4.8.1 修“看完一个视频后站点退回未完成清单页就不动了”：识别该页并点回去继续，找不到入口就按课堂号跳回 lms-graph 续跑；4.8.2 修“捕获地址=无”：课件链接在祖先 <a> 上时也能取到直开地址，并输出候选链接诊断；4.8.3 课件打不开时不再整门课停工：记为需人工、跳到下一节继续，结束时集中列出；4.9.0 新增「答案沉淀」：交卷后在阅卷页本地提取错题与正确答案，存成本地错题本可复制，不联网不外发；4.9.1 修“未完成清单页 ↔ 课程根页 来回跳、课程根显示未找到知识图谱”：改用上次小节地址回跳，并加防循环守卫；4.10.0 重做选项点选：只用“当前 DOM 上的目标项是否真被选中”做终检，必要时用原生 input 事件强制选中，并把原文改动限制为「唯一完全相等」才采纳；4.11.0 修“填空字面与正确答案一致却判 0 分”（Z2 Q4、C2 Q21 同型）：填空统一定在清洗+回读，另补课本量词搭配表与中文翻译优先课本原词；4.11.1 把听力/多空填空也纳入强模型，并要求答案代回原句自检；4.12.0 新增「批量预答」（Batch Prompting）：整页渲染的考试里，把后面 2 道短题干选择题合成一次请求预取答案，默认关闭；4.13.0 刷课可按任务类型过滤（只刷视频/图文、不碰作业），课程队列显示每门课上次的未完成明细并默认跳过已全部完成的课；4.13.1 修“日志搜索框被浏览器自动填充成 API 地址导致日志被过滤成空”，并给搜索框加一键清空；4.13.2 修 C3 里 7 道单选“AI 答对却点到别的选项”：选项文字带字母标签导致原文核对永远失败、退回按 DOM 序号推的字母盲点，改为剥字母后精确比对 + 字母可信度判定 + 可信才按字母、否则留空待人工；4.15.0 设置页新增「测试连接」：用最小请求实测地址/Key/模型名（含强模型），直接显示 HTTP 状态与耗时；4.15.1 修两个模型都报 404：API 地址只填域名或 /v1、末尾带斜杠时自动补全为 /chat/completions，404/401/400 改为中文定位提示并回显实际请求地址；4.15.2 修「HTTP 200 但回复为空」：测试连接跳过 Anthropic 的 thinking 块、把 max_tokens 从 8 提到 32 防止推理烧光预算，并在选了 Anthropic 格式连 DeepSeek 时提示改用 OpenAI 格式；4.15.3 日志可读性：未处理异常不再打成 [object Object]（解析 code/msg/嵌套 message），课件项判定“需人工”后不再紧接着打印“已完成”自相矛盾（改报站点已标记完成）；4.15.4 讨论区未开启自动发帖/未配 Key 时不再整晚停在本节，改为记入待办并跳过后续继续推进；4.15.5 不再把“目录处理完但有课件没打开”报成“课程刷完啦”，改为明确列出待人工项并提示到课程页核对进度；4.16.0 新增阅卷记忆：把阅卷页的正确答案按题干相似度（≥0.82）回灌到填空提示词，作为“课本用词参考”，只在本机保存不外发；错题本的多空答案改为整行保留；4.16.1 修英语主观题/阅读配对题整题失败（“Solver.examNotice is not a function”：须知读取提为顶层 readExamNotice，类内方法只做委托），并把阅读配对/判断题输出上限 400→1600、重试 600→2000，避免模型思考烧光上限后 finish_reason=length 被判定截断；4.17.0 新增运行日志上报：进度/当前任务/停滞时长/错误聚类推送到自建 webhook（默认关闭，地址留空则不发任何请求）；状态变化才推 + 5 分钟兜底心跳，error 立即推，失败入本地队列下次启动补推；4.17.1 显式声明 @connect open.feishu.cn（ScriptCat 的权限模型会校验具体域名，仅靠 @connect * 在部分版本会被拦）；4.18.0 上报健壮性：正文统一补「雨课堂」前缀（飞书自定义关键词校验只看字面，漏带会被静默拒收 19024），改按 UTF-8 字节截断到 15KB（原按字符截 18000，中文实际超 20KB 上限报 9499），整点/半点前后 20 秒内不发心跳（避开飞书 11232 批量限流）；4.18.1 上报信息量放开，以“是否影响使用体验”为界，不再用截断控噪音：任务标题 30→200 字、明细 40→200 字、错误正文 200→2000 字（保留完整堆栈与请求参数），离线队列 20→200 条；错误改为指纹聚合（同指纹 60 秒内只详报一条，心跳附带「高频 xxx×N」），取代原来的整句去重；新增出站脱敏，命中 sk-/Bearer/data:image/超长 base64 时打码后再发，避免放开的字数把题干图片或密钥带出去，并修复停滞告警被心跳刷新后失效的死代码；4.19.0 更新通道落地到面板：新增「版本与更新」区，可手动检查更新、看新版说明、一键打开安装页，自动检查每 24 小时一次且可关；更新源可在面板改（默认 GitHub Release，换成自己的镜像不用改代码）；补 @updateURL/@downloadURL 供管理器自动更新，并新增配套订阅脚本走静默更新（订阅模式更新不弹确认）；4.20.0-beta.1 第二版测试版：运行/日志双视图切换、设置未保存提示与搜索空态、弹层焦点管理与 Esc 分层关闭、开关改为 macOS 38×22 规格、青紫渐变收敛为系统蓝单色，版本比较支持预发布号；4.20.0-beta.3 十个核心模块按契约测试完全重写（242 条断言）：修「单项选择题（多选、错选均不得分）」被误判成多选、填空答案双层包装未剥、短语取最长实词在同长度时结果不确定，并统一题号剥离与注释口径
+    version: '4.20.32',  // 4.20.32 按两份真机取证（13-37-47 / 13-54-04）修职教云 v2 视频页：①进下一节改走接口——getStudyCellInfo?id=&classId= 的 data.next 直接是下一节完整节点（真机 200 已确认，带 id/name/fileType/designId），页面那棵 Vue 目录树退为兜底，跳转地址按真机形状写 id + fileType 并保留 classId（此前只 set courseDesignId）；②播放器认到实物——v2 是阿里播放器（.prism-player 里一个 blob 的 <video>，默认静音自动播），videoHost 从只写 .jwplayer 补成 .jwplayer/.video-js/video/.xt_video_player/.prism-player，暂停兜底按钮补 .prism-big-play-btn，开播前先点掉 Element Plus 的「上次观看到 01:29，是否继续播放?」弹窗（点确定接着上次位置播）；③把 studyRecord 响应的 data 当进度报——真机 18 个样本 5/10/15…90，每 5 秒 +5，和真实秒数 1:1，所以面板显示「记时 1 分 30 秒」、播完说「站点按秒记账：已记 X 秒 / 共 1470 秒」，不再用百分比假装；24:30 的片子只能实看，倍速对记账无效。④取证包不再出「页面 0 KB」——跨页救援原本只留 url + rules 把结构丢了，现在带最多 120 KB 结构。⑤inspect 不再拿规则字符串判 jwplayer（规则一变并集就会把 video.js 报成 jwplayer 实例未就绪）。  // 4.20.31 学习通与职教云对齐雨课堂完成度：①学习通题型改按 input[id^="answertype"] 的**数字值**判（0 单选/1 多选/3 判断/2·4-10 填空/11 连线/13 排序/14 填空作答/15 阅读/20 共用选项），过去读的是字符值判不出多选、多选题只填一个字母必错；选项补到真实结构（ul li .after、ul li label:not(.before)、.stem_answer .answer_p、.answerBg .answer_p），填空题单独走 ul .InpDIV 里的 input/textarea 不并入选项；倍速按社区实测放到 2 倍（>2 会被判拖动进度、进度回退）。②职教云 v2 补两件过去完全没有的：课件按「1/25」页码调阅读器 next()/skip() 翻页（不再只是滚一滚），本节学完按页面自身目录树找下一节并跳过测验讨论；倍速按站点口径锁 1 倍。③填空题写入只认 input/textarea，选择器命中 span/div 时向下找，回读前 6 字校验，避免往容器上挂 value 造成假成功。④自检改报任务点（视频/测验/文档/课件/链接/计时阅读各几个），一道题都没有时给出顶层/iframe/跨域 iframe 的分层统计。依据取自 OCS 网课助手（MIT）与 SimpleIcveMoocHelper 的选择器与站点语义，未抄代码。  // 4.20.30 取证改成会话式：点开始就在面板里看到计时、条数、抓到的请求（时间 / 方法 / 路径 / 状态码），什么时候停由人点「停止并导出」，不再固定 60 秒；导出始终全量，400 条 / 12 MB 只做兜底上限、到顶会说明是条数还是体积；停止后可「再导一次」，旧的定时口径 probeAll 保留兼容。  // 4.20.29 按真机取证修三处：雨课堂补进站点规则表（诊断不再报「未知平台」，能报选择器命中数）；学习日志 / 学习报告页单独识别（过去按 /v2/web/ 前缀认成刷课页，自检就说「本页没有播放器/题目/目录」）；进度回执对没公开接口的平台改广谱观察，只收 POST 到 logs / progress / study 类路径，先记录不当判据。  // 4.20.28 答案库：手头已有的答案按题号贴进设置就命中，不问模型（1.A 2.B / 1-5 ABCDA / 多选 A,C 都认）；进度回执：盯职教云 SPOC、MOOC 学院与学习通自己的学习记录接口，播到片尾拿到 2xx 才算本节记上，播完没回执当场说清原因，不再干等页面标记；视频弹题出现时先答再续播，只填不交、同题只答一次；@connect 补 7 个中转域名。  // 4.20.27 新增智慧职教与学习通：页面识别、播视频、读题作答、跳下一节、停止可中断、进页面先自检；学习通答案直接写题目隐藏域、主观题走 UEditor，只要有一题没填就不提交；多选、填空、加密字体没解开的一律不猜。另修英语配对题：题干乱码来自加密字体，改成先解字体、只喂英文词库、指纹换稳定特征。  // 4.20.26 AI 学习空间不再每切一节崩（日志折叠器改模块级总线）；英语词汇配对题撞上限先抢救已写出的行、上限抬到 8000；提交成功但没自动翻页先看页面是否已完成。  // 4.20.25 设置不再静默丢：写本地存储失败先清缓存重试、仍失败明确报错；每次保存留一份镜像备份，主键被清掉或读坏时启动自动补回并在日志写明；自检显示存储用量，导出补上「上报」「更新」两组。同批还有：考试先预演可审可核销、主观题少跳（同源 iframe 深查 + 滚到视野复扫）、答案去 AI 味（提示词 v2）、面板文案精简。 上版 4.20.24 修英语作业主观题认不出作答区：过去「未找到选项、填空框或主观题编辑器」一句话把三种完全不同的情况混在一起，看不出该改哪。现在先按几何找题块里的空白块（够大、可见、内部没有按钮/链接/输入框）点一下再看编辑器——写作、翻译区常见「点一下才渲染」；仍找不到就分三类归因：口语/朗读题（Listen and Repeat、Speak and Perform 这类要麦克风的）标「脚本不处理」、作答区在跨域 iframe 里的写出域名并说明写不进去、iframe 里没有编辑器的与真空白各自单列；同时把题块骨架（标签 + class + contenteditable/占位符，去掉全部题干文本）和 iframe / shadow 数量写进日志，下次不用再让人手抄 HTML。三类原因都会进待办并写明「需人工完成」，不再混成一句「没识别到控件」。 上版 4.20.23 加规范化条款：新增 Legal 模块统一存放「用户守则 / 隐私协议 / 免责协议」三份文书（v1.0，2026-12-20），设置里新增「守则与隐私」只读页签，三份用折叠面板展示、打开即写阅读回执（只记版本号），首次使用会提示读一遍；仓库同名 TERMS.md / PRIVACY.md / DISCLAIMER.md 由 tools/gen-legal.mjs 从同一份文案生成，测试逐字比对防漂移。文案按脚本实际行为写：明确更新检查访问 GitHub、题干会发到你自己填的 AI 接口、可选飞书 webhook 会上报含题干的日志，删掉「全部数据不出本机」这类做不到的承诺；免责协议挂到 LICENSE 第 4 条。 上版 4.20.21 修英语课作业主观题被静默跳过：页面「提交/保存」在空答案时本来就是 el-button--info is-disabled is-plain 的禁用态，旧判定把它当「已提交」，整道翻译/写作题只打一行「已完成，跳过」，现在要按钮文案是已完成类、或页面出现参考答案/得分/待批阅才算已作答；作业路径不再读考试设置里的「自动填写主观题」（那是考试系统的开关）；认不出作答区时先点一下作答区再找一次编辑器；实在认不出就记进待办而不是当完成；选项按字数过滤正文列表，少于两个不算有选项。 上版 4.20.20 整体逻辑整理：①新增 StepPolicy 结局表，失败后是继续/记待办/停工统一查表，不再各写一份 break/return；②作业里一道题卡住（提交没确认、提交成功但页面没切题）不再让整份作业剩下全不做——已答的题进 processed 不重复写，先多等 6 秒，仍不动就换下一道未作答题，卡住的题记进待办并在结尾汇总；③课件新标签没接管时先复查点击后的完成态，不再出现「记为需人工」下一行紧跟「已完成，跳过」自相矛盾；④停在未确认的作业上时说明其余题目已答完。 上版 4.20.19 修 4.20.18 真机日志里翻出来的四处问题：词汇配对题的输出上限按 expectedRows*40+400 算，5 个编号只有 600 tokens，模型光思考就要三百多（实测 14 字 / 出 359 tokens），一天 5 次里 4 次撞上限被截断、整题判失败或复核白跑，现在下限 1600（按行数 80+1200 递增、封顶 4000），初答与复核撞上限都自动放宽一倍重试一次；同一份作业被主循环与页面观察器并发跑两遍（同一题连发两次请求、可能重复写入），加作业互斥锁并提示跳过重复启动；一次提交失败原本打 5 条日志（提交诊断 / 已点击未确认 / 有按钮未确认 / 未提交成功 / 已停住），压到 3 条、只留各自不同的信息；quiz 课件每节固定空等 15 秒 PhotoSwipe，改先探 6 秒、页面确有 .pswp 节点才续等 9 秒；结束自动上传没触发时也留一行原因，便于区分「没勾选」与「没触发」；4.20.18 自动上报改成跟手动导出一样能看逐条日志：摘要后面按时间接最近 10 条原始日志（条数可在设置里选 0/10/20/40/80），群里直接看到跑到哪道题、哪一步失败，不用再等人导 jsonl；运行结束（已完成 / 已停止）自动把本次全部日志按 12KB 分片推上去，内容与导出那份一致（已脱敏），过去 phase 不是 running 就直接 return，跑完整门课群里没有任何结束信号；面板新增「上传完整日志」按钮可随时手动推一次；4.20.17 讨论区发帖改成先确认再发：帖子发出去删不掉，之前自动提交了跑题帖只能人工删；现在生成后先填进输入框，面板弹出「待发送」条（显示题目与正文、60 秒倒计时），点「发送」才提交，点「放弃」或超时就跳过并记待办；设置里可关掉该确认恢复全自动；4.20.16 主观题答案瘦身：10 分的简述题此前被写成 1500 字九段式（定义 → 九条编号 → 结论），复核阶段还会继续加长（实测 1297 → 1864 字）；现在按分值与题干给字数区间，简述题压到 300 字内、论述题才允许展开，编号只在真需要时用，并点明术语以本题所用数据库产品的定义为准（MySQL 里 SCHEMA 与 DATABASE 同义）；复核改为只纠错压缩、最多比初稿长 5%，超了就保留初稿；输出预算按区间给，不再诱导模型写满；4.20.15 修讨论区发帖跑题：站点把「考核截止时间：2027-01-31/23:59」和真题目排在同一行，字数还更长，旧逻辑按「离输入框最近的文本块」取，把截止时间当成了题目，于是生成一篇「我会提前几天把帖子发完」；现在先取页面标题、剥掉这类元信息，11 字的短题目也不再被丢弃；发言里出现截止 / 刷课 / 卡顿等词会重新生成一次，仍跑题就不发并记为待办；4.20.14 模型框收敛到官方两档：主模型与强模型输入框都加了提示列表，只列 deepseek-flash 与 deepseek-v4-pro，点一下即填；面板文案去掉旧名与历史沿革，只写两档各自的能力（flash 能识图、v4-pro 必须开 OCR），其它服务商仍可自由填；4.20.13 文案纠偏：deepseek-chat / deepseek-reasoner 的视觉能力官方从未写过，它们只是早期把请求指向 v4-flash 非思考 / 思考模式的旧名，且官方公告的停用日期 2026-07-24 已过、定价表与首页都已移除，面板不再说「同样能识图」，改为「官方未说明，且已停用，建议直接填 deepseek-flash」；识别它们的截图请求若被 400 拒绝，仍按 4.20.12 的兜底给出换模型提示；4.20.12 修模型能力误判：deepseek-chat / deepseek-reasoner 是 deepseek-flash 的非思考 / 思考模式别名，官方定价表里 flash 的图像理解是支持，过去把它们和 v4-pro 一起当纯文本拦截图，现在只拦 v4-pro；带图被 400 拒绝时点明「该模型或中转不收图」，并给出开 OCR 或换 flash 的路径；补 gh-proxy.org、gh.monlor.com 的 @connect；4.20.11 上报内容加厚：摘要行之外补一行运行体征（模型、强模型次数、缓存命中、点错纠正、复核分歧、需人工、已跑时长、待补推条数），只带非零项，空转心跳仍是一行，不会每 5 分钟刷一遍同样的零；4.20.10 检查更新参考社区改成分级打：先同时问 GitHub 直连与上次最好用的镜像，不通再换池子里其他镜像，最后才用带缓存的 CDN 兜底，单一镜像下线不再导致整条更新链全灭；镜像池换成实测还活着的三家（gh-proxy.com / gh-proxy.org / gh.monlor.com，社区流传的 ghfast.top、ghproxy.net、gh.llkk.cc、ghp.ci 已集体 503 或连不上），成功的镜像记下来下次直接排第一；CDN 兜底的结果会标注「可能滞后一版」，不会把缓存当最新；任意一轮答出来就立刻收工，正常 1–3 秒、被墙时约 1 秒；4.20.9 修「检查更新三源全超时」：四条通道（raw / Release，各再挂一层 gh-proxy 镜像）并发竞速，谁先返回用谁、其余立即掐断，最坏从 40 秒压到 8 秒；国内直连被墙时镜像兜住（实测直连全断、仅镜像可用时 845ms 拿到结果）；安装页与管理器自动更新（@updateURL、订阅 @scriptUrl）也改走镜像，不再卡在被墙的 raw；检查失败时仍保留「手动下载」入口，并按通道列出失败原因；4.20.8 文案统一：设置页签更名「AI 与答题」，全脚本五处「设置 → AI 与功能」的过期指引一并修正（照旧名找会找不到入口）；面板与教程约 30 处重写，术语、区间与单位、按钮与提示句式统一，去掉「刷完啦~」这类口语；关于页副标题改为显示真实版本；更新源说明按实测体积改写；4.20.7 继续修同类的模型能力假设：①音频按 wav / mp3 白名单过滤，站点给 m4a / ogg / aac 时不再上传后被 400 拒绝，直接走题干与字幕推断；②关掉 OCR 但当前模型是纯文本（v4-pro / chat / reasoner）时自动落回 OCR，不再发一次注定 400 的截图请求；③推理档模型默认输出预算给到 3072，避免思考吃光预算后正文为空、整题白跑，普通模型维持不传上限、不收紧；4.20.6 按模型真实能力分流：deepseek-flash（V4.1-Flash 起）原生支持图片，不该和 deepseek-v4-pro 一起被拦住；现在只对纯文本模型（v4-pro / deepseek-chat / deepseek-reasoner）拦截图，flash 的视觉题照旧交给强模型；音频仍然一律拦，DeepSeek 没有音频输入；4.20.5 修强模型收到图片/音频：deepseek-v4-pro、deepseek-flash 都是纯文本模型，过去关掉 OCR 用截图直传、或听力题带音频时，强模型会连图片/音频一起收到并被服务商拒绝，这一题直接判失败；现在含截图或音频的题默认仍走当前模型，只有新增的「强模型支持图片 / 音频输入」开关打开后才交给强模型（OCR 后的文字题不受影响，照旧走强模型）；4.20.4 macOS 窗口化：顶栏加红黄绿三点，红点收起为悬浮球、黄点折叠到只剩标题栏、绿点加宽到 600px 再点还原，三个都是真实动作；面板改毛玻璃材质（半透明 + backdrop-filter 26px，不支持时回退不透明渐变）并加顶部内高光，过渡曲线统一为 Apple 的 cubic-bezier(.32,.72,0,1)；4.20.3 面板精修：设置按用途重分页（模型 AI / 播放 / 考试 / 反检测 / 队列 / 上报与更新），上报与版本更新不再挤在模型页；修掉更新说明里「换 GitHub API」「读脚本头部 @version」两处过期文案；「更多」菜单按进度与数据 / 排查与帮助分组；待机指引新增「环境自检」入口；设置搜索命中后清空可回到原页签；4.20.2 上报新增「立即推送状态」：手动发一次自动推送那份摘要，不再只能发测试消息；4.20.1 检查更新改轻量清单：主源只读 version.json（约 150 字节），失败换 Release 清单，再失败才下载整包，修国内网络下检查更新报 404 / 超时；4.20.0 正式版：运行视图待机指引填满空闲区、更新检查改 raw 主源 + Release 兜底、面板与文档一致性整理；4.20.0-beta.4 更新源改用 raw 主源 + Release 兜底（Release 下载链在国内时通时断）；4.20.0-beta.3 修正版权声明表述；4.20.0-beta.1 Aurora Dock：UI/交互重写、日志批处理与筛选、运行概览与统计、设置搜索/校验/导入导出、快捷键与布局记忆；4.0.1 起支持 T/F 判断题；4.0.2 增强懒加载/页面级编辑器识别；4.0.3 修复写入后未确认提交仍切节；4.0.4 识别安全核验并暂停等待人工验证；4.1.0 贝塞尔鼠标轨迹、点击节流、自适应风控降速；4.1.1 讨论区自动发帖；4.1.2 主观题内嵌选择题短答 + 提交确认增强；4.1.3 选择题识别放宽 + 主观题结构诊断；4.1.4 截图像素预算防渲染进程崩溃；4.1.5 讨论区诊断/手动重试/失败不跳过；4.1.6 考试须知约束（仅一次提交、每空一词）；4.1.7 考试须知页识别与进入试卷；4.1.8 日志容量与异常堆栈增强；4.1.9 API 请求/用量明细日志；4.2.0 考试须知跨页记忆（每空一词真正生效）；4.2.1 ASR 重试 + 填空语法/原文用词约束 + 选择题反干扰提示；4.2.2 ASR 失败定位日志；4.2.3 跨域音频三级降级读取（修 Failed to fetch）；4.2.4 长题截图降压与主线程让出（修页面无响应）；4.2.5 已作答判断加稳定窗口（修重复作答）；4.2.6 选项选中态识别不再被隐藏 input 误导；4.2.7 以站点“答案保存成功”标记判定已作答；4.3.0 选择题复核/裁决 + 图片填空照抄词形；4.4.0 内测版：环境自检 + 使用教程 + 首次引导、版本号与日志容量统一常量化、清理死代码；4.4.1 交卷后的结果/阅卷页不再继续作答（此前会重复答题并白烧 API 额度）；4.5.0 分层模型：普通题走当前模型，只有复核分歧裁决、解析失败重试、中文/图片填空才调用强模型，兼顾价格、速度与正确率；4.5.1 强模型示例名改为官方现行 deepseek-v4-pro（deepseek-chat/reasoner 为旧命名）；4.5.2 修请求悬挂：加入与 GM 超时无关的硬性截止，强模型 165s / 普通模型 75s 无响应即放弃本题继续往下，不再整卷卡死；大题填空输出上限放宽；4.6.0 选择题改为按“选项原文”定位后点击，修选项 DOM 顺序与显示字母不一致导致的点错题（AI 答对却被判错）；4.7.0 新增：运行统计与结束报告（API 次数/缓存命中/点错纠正/复核分歧）、结束提示音、未作答日志带完整题干、选项核对失败改为明确告警；4.7.1 课件新标签接管失败自动重试一次（扩展 API 直开），未识别控件的课件改为滚动停留兜底并明确提示；4.7.2 听力音频读取上限 20→45 MiB（长音频此前直接放弃转写），ASR 全失败时明确标注该题建议人工复核；4.8.0 新增节奏档位（快速/标准/稳妥），一键把思考、节流、长休、题间间隔整体缩放到 0.18×，35 题从约 15 分钟压到 4 分钟上下；4.8.1 修“看完一个视频后站点退回未完成清单页就不动了”：识别该页并点回去继续，找不到入口就按课堂号跳回 lms-graph 续跑；4.8.2 修“捕获地址=无”：课件链接在祖先 <a> 上时也能取到直开地址，并输出候选链接诊断；4.8.3 课件打不开时不再整门课停工：记为需人工、跳到下一节继续，结束时集中列出；4.9.0 新增「答案沉淀」：交卷后在阅卷页本地提取错题与正确答案，存成本地错题本可复制，不联网不外发；4.9.1 修“未完成清单页 ↔ 课程根页 来回跳、课程根显示未找到知识图谱”：改用上次小节地址回跳，并加防循环守卫；4.10.0 重做选项点选：只用“当前 DOM 上的目标项是否真被选中”做终检，必要时用原生 input 事件强制选中，并把原文改动限制为「唯一完全相等」才采纳；4.11.0 修“填空字面与正确答案一致却判 0 分”（Z2 Q4、C2 Q21 同型）：填空统一定在清洗+回读，另补课本量词搭配表与中文翻译优先课本原词；4.11.1 把听力/多空填空也纳入强模型，并要求答案代回原句自检；4.12.0 新增「批量预答」（Batch Prompting）：整页渲染的考试里，把后面 2 道短题干选择题合成一次请求预取答案，默认关闭；4.13.0 刷课可按任务类型过滤（只刷视频/图文、不碰作业），课程队列显示每门课上次的未完成明细并默认跳过已全部完成的课；4.13.1 修“日志搜索框被浏览器自动填充成 API 地址导致日志被过滤成空”，并给搜索框加一键清空；4.13.2 修 C3 里 7 道单选“AI 答对却点到别的选项”：选项文字带字母标签导致原文核对永远失败、退回按 DOM 序号推的字母盲点，改为剥字母后精确比对 + 字母可信度判定 + 可信才按字母、否则留空待人工；4.15.0 设置页新增「测试连接」：用最小请求实测地址/Key/模型名（含强模型），直接显示 HTTP 状态与耗时；4.15.1 修两个模型都报 404：API 地址只填域名或 /v1、末尾带斜杠时自动补全为 /chat/completions，404/401/400 改为中文定位提示并回显实际请求地址；4.15.2 修「HTTP 200 但回复为空」：测试连接跳过 Anthropic 的 thinking 块、把 max_tokens 从 8 提到 32 防止推理烧光预算，并在选了 Anthropic 格式连 DeepSeek 时提示改用 OpenAI 格式；4.15.3 日志可读性：未处理异常不再打成 [object Object]（解析 code/msg/嵌套 message），课件项判定“需人工”后不再紧接着打印“已完成”自相矛盾（改报站点已标记完成）；4.15.4 讨论区未开启自动发帖/未配 Key 时不再整晚停在本节，改为记入待办并跳过后续继续推进；4.15.5 不再把“目录处理完但有课件没打开”报成“课程刷完啦”，改为明确列出待人工项并提示到课程页核对进度；4.16.0 新增阅卷记忆：把阅卷页的正确答案按题干相似度（≥0.82）回灌到填空提示词，作为“课本用词参考”，只在本机保存不外发；错题本的多空答案改为整行保留；4.16.1 修英语主观题/阅读配对题整题失败（“Solver.examNotice is not a function”：须知读取提为顶层 readExamNotice，类内方法只做委托），并把阅读配对/判断题输出上限 400→1600、重试 600→2000，避免模型思考烧光上限后 finish_reason=length 被判定截断；4.17.0 新增运行日志上报：进度/当前任务/停滞时长/错误聚类推送到自建 webhook（默认关闭，地址留空则不发任何请求）；状态变化才推 + 5 分钟兜底心跳，error 立即推，失败入本地队列下次启动补推；4.17.1 显式声明 @connect open.feishu.cn（ScriptCat 的权限模型会校验具体域名，仅靠 @connect * 在部分版本会被拦）；4.18.0 上报健壮性：正文统一补「雨课堂」前缀（飞书自定义关键词校验只看字面，漏带会被静默拒收 19024），改按 UTF-8 字节截断到 15KB（原按字符截 18000，中文实际超 20KB 上限报 9499），整点/半点前后 20 秒内不发心跳（避开飞书 11232 批量限流）；4.18.1 上报信息量放开，以“是否影响使用体验”为界，不再用截断控噪音：任务标题 30→200 字、明细 40→200 字、错误正文 200→2000 字（保留完整堆栈与请求参数），离线队列 20→200 条；错误改为指纹聚合（同指纹 60 秒内只详报一条，心跳附带「高频 xxx×N」），取代原来的整句去重；新增出站脱敏，命中 sk-/Bearer/data:image/超长 base64 时打码后再发，避免放开的字数把题干图片或密钥带出去，并修复停滞告警被心跳刷新后失效的死代码；4.19.0 更新通道落地到面板：新增「版本与更新」区，可手动检查更新、看新版说明、一键打开安装页，自动检查每 24 小时一次且可关；更新源可在面板改（默认 GitHub Release，换成自己的镜像不用改代码）；补 @updateURL/@downloadURL 供管理器自动更新，并新增配套订阅脚本走静默更新（订阅模式更新不弹确认）；4.20.0-beta.1 第二版测试版：运行/日志双视图切换、设置未保存提示与搜索空态、弹层焦点管理与 Esc 分层关闭、开关改为 macOS 38×22 规格、青紫渐变收敛为系统蓝单色，版本比较支持预发布号；4.20.0-beta.3 十个核心模块按契约测试完全重写（242 条断言）：修「单项选择题（多选、错选均不得分）」被误判成多选、填空答案双层包装未剥、短语取最长实词在同长度时结果不确定，并统一题号剥离与注释口径
     release: {            // 更新通道：改仓库就改这里（订阅脚本与面板默认值同源）
       owner: 'Yike0729',
       repo: 'yuketang-helper',
@@ -7473,7 +7473,9 @@
           else {
             ui.psVideo.hidden = false;
             // 一行把「播到哪 / 总长 / 在不在播 / 倍速 / 有没有报错」说完
-            ui.psVideo.textContent = `视频 ${mmss(st.cur)}/${mmss(st.dur)} ${st.paused ? '暂停' : '播放'} ${st.rate}x${st.err ? ` 错误${st.err}` : ''}`;
+            // 带「记时」：职教云按秒记账，播到哪不重要，站点记到哪才决定进度条走不走
+            const rec = (typeof ProgressProbe !== 'undefined' && ProgressProbe.secondsText) ? ProgressProbe.secondsText() : '';
+            ui.psVideo.textContent = `视频 ${mmss(st.cur)}/${mmss(st.dur)} ${st.paused ? '暂停' : '播放'} ${st.rate}x${rec ? ` · 记时 ${rec}` : ''}${st.err ? ` 错误${st.err}` : ''}`;
           }
         }
         if (ui.dvProbe && s) ui.dvProbe.textContent = `取证 ${mmss(Diagnostic.captureSeconds(s))}`;
@@ -7564,7 +7566,7 @@
         toast('开始取证：录多久都行，看够了点「停止并导出」', 'ok');
       };
       // 跨页导航会换掉整个文档，正在录的会话必然中断：不能让它静默消失。
-      // 先把已录到的落到本地（只留请求，不留整页 HTML），回到同站任意页面时提示「救回来了，可以导出」。
+      // 先把已录到的落到本地，回到同站任意页面时提示「救回来了，可以导出」。
       const PROBE_CARRY_KEY = 'ykt_probe_carry_v1';
       window.addEventListener('pagehide', () => {
         if (!probeSession) return;
@@ -7572,16 +7574,30 @@
         const bag = stopProbe('pagehide', { silent: true });
         if (!bag || !bag.records || !bag.records.length) return;
         try {
+          // 结构也要带上：上一版为了省空间只留 url + rules，结果真机导出来的包「页面 0 KB」，
+          // 而最需要看结构的恰恰是「点了播放/切了节」那一刻。截到 120 KB，跟请求一起塞进 5 MB 额度里。
+          const html = String((bag.snapshot && bag.snapshot.html) || '').slice(0, 120000);
           const slim = {
             at: Date.now(),
             from: String(location.href),
             seconds: bag.seconds,
             records: bag.records.slice(0, 260),
-            snapshot: { url: String(location.href), rules: (bag.snapshot && bag.snapshot.rules) || '' }
+            snapshot: {
+              url: String(location.href),
+              title: String((bag.snapshot && bag.snapshot.title) || ''),
+              page: String((bag.snapshot && bag.snapshot.page) || ''),
+              rules: (bag.snapshot && bag.snapshot.rules) || '',
+              html
+            }
           };
           const text = JSON.stringify(slim);
-          // localStorage 一般 5 MB：超了就不写，绝不因为赶着落盘把导航搞坏
+          // localStorage 一般 5 MB：超了就先丢结构，再超就干脆不写，绝不因为赶着落盘把导航搞坏
           if (text.length <= 3 * 1024 * 1024) localStorage.setItem(PROBE_CARRY_KEY, text);
+          else if (html) {
+            slim.snapshot.html = '';
+            const smaller = JSON.stringify(slim);
+            if (smaller.length <= 3 * 1024 * 1024) localStorage.setItem(PROBE_CARRY_KEY, smaller);
+          }
         } catch (_) { /* ignore */ }
       });
 
@@ -17604,7 +17620,10 @@ ${draftText}`;
       // 真机目录页还有两层：process.html（学习进度）与 directory.html（课程目录），少了它们扫不到章节
       catalogLink: 'a[href*="resourcesStudy"], a[href*="courseLearn"], a[href*="workExam"], a[href*="process.html"], a[href*="directory.html"]',
       taskDone: ['finished', 'complete', 'icon-finish', 'ok'],
-      videoHost: '.jwplayer',
+      // 播放器两代并存：老版是 jwplayer，v2（Element Plus）换成 video.js / 原生 video。
+      // 真机取证（13-37-47，v2 视频课件页）里 videoHost 命中 0：规则只写了 `.jwplayer`，
+      // 而那一页确实在播（56.6s 请求 720p.m3u8、随后 18 次 studyRecord），只是容器不叫 jwplayer。
+      videoHost: '.jwplayer, .video-js, video, #video_html5_api, .xt_video_player, .prism-player',
       // 作业页是 .e-q-body，考试页是另一套模板 .q_content，两边都要认
       question: '.e-q-body, .q_content, .question-item',
       // 题干：老版 .e-q-title / .q_content 里的 .divQuestionTitle，填空题的题干挂在 [name=fillblankTitle] 上
@@ -17716,6 +17735,66 @@ ${draftText}`;
       const l = loc || location;
       return String(PlatformUtil.param(l, 'id') || PlatformUtil.param(l, 'cellId') || '');
     },
+    // 地址里的三个 id：真机（13-37-47）的 v2 课件页长这样
+    // /study/v2/coursePreview/spoccourseIndex/courseware?id=<cellId>&classId=<classId>&fileType=video
+    ctx(loc) {
+      const l = loc || location;
+      const pick = names => {
+        for (let i = 0; i < names.length; i++) {
+          const v = PlatformUtil.param(l, names[i]);
+          if (v) return String(v);
+        }
+        return '';
+      };
+      return {
+        id: pick(['id', 'cellId']),
+        classId: pick(['classId']),
+        courseInfoId: pick(['courseInfoId']),
+        fileType: pick(['fileType'])
+      };
+    },
+    // 本节信息：接口直接把「下一节」带回来了（data.next 是完整节点），不用读页面渲染出来的目录树。
+    // 真机参数只有两个：id + classId（GET，同源带 cookie，没有自定义头）。
+    async cellInfo(loc) {
+      const c = IcveV2.ctx(loc);
+      if (!c.id) return { ok: false, error: '地址里没有 id，查不了本节信息' };
+      const qs = `id=${encodeURIComponent(c.id)}${c.classId ? `&classId=${encodeURIComponent(c.classId)}` : ''}`;
+      try {
+        const res = await fetch(`/prod-api/spoc/courseDesign/getStudyCellInfo?${qs}`, {
+          credentials: 'include',
+          headers: { Accept: 'application/json' }
+        });
+        if (!res || !res.ok) return { ok: false, error: `本节信息接口回了 ${res ? res.status : '空响应'}` };
+        const body = await res.json();
+        const data = body && body.data;
+        if (!data) return { ok: false, error: `本节信息接口没给 data（code ${body && body.code}）` };
+        return { ok: true, cell: data, ctx: c };
+      } catch (err) {
+        return { ok: false, error: `本节信息接口没连上：${String(err && err.message || err)}` };
+      }
+    },
+    // 接口版「下一节」：比页面树稳，因为它不要求页面先把目录渲染出来。
+    // 跳过测验 / 讨论 / 考试 / 作业——那几类需要真答，跟着跳只会把答题那套流程搅乱。
+    async nextByApi(loc) {
+      const got = await IcveV2.cellInfo(loc);
+      if (!got.ok) return got;
+      const next = got.cell && got.cell.next;
+      if (!next || !next.id) return { ok: false, error: '接口说这一节后面没有节点了' };
+      const fileType = String(next.fileType || '');
+      if (/测验|讨论|考试|作业/.test(fileType) || /测验|讨论|考试|作业/.test(String(next.name || ''))) {
+        return { ok: false, error: `下一节是「${next.name || fileType}」，要答题/讨论，脚本不自动跳` };
+      }
+      return {
+        ok: true,
+        node: {
+          id: String(next.id),
+          name: String(next.name || ''),
+          fileType,
+          courseDesignId: String(next.designId || ''),
+          from: 'api'
+        }
+      };
+    },
     // 往下找第一个「不是测验 / 讨论 / 考试」的节点：那几类要么要答题，要么不该被跳过时连播
     next(loc, doc) {
       const all = IcveV2.tree(doc);
@@ -17731,12 +17810,22 @@ ${draftText}`;
       }
       return { ok: false, error: '这一门已经到最后一节' };
     },
-    // 跳转前先记下「还要接着跑」，新页面加载后自动续上；URL 参数沿用页面自己用的那两个
+    // 先问接口，接口不行再退回页面树：两条路都只保留「已经渲染/已确认存在」的节点
+    async nextAsync(loc, doc) {
+      const api = await IcveV2.nextByApi(loc);
+      if (api.ok) return api;
+      const tree = IcveV2.next(loc, doc);
+      if (tree.ok) return Object.assign({}, tree, { node: Object.assign({}, tree.node, { from: 'tree' }) });
+      return { ok: false, error: `${api.error}；页面目录也没给出来：${tree.error}` };
+    },
+    // 跳转地址照页面自己的写法拼：换 id 与 fileType，其余参数（classId / courseDesignId）原样带上。
+    // 走到 v2 之前那一版是「set id + set courseDesignId」，真机 URL 里其实没有 courseDesignId 而是 fileType。
     goto(node, loc) {
       const l = loc || location;
       try {
         const url = new URL(l.href);
         url.searchParams.set('id', node.id);
+        if (node.fileType) url.searchParams.set('fileType', node.fileType);
         if (node.courseDesignId) url.searchParams.set('courseDesignId', node.courseDesignId);
         if (typeof MultiTask !== 'undefined' && MultiTask.markResume) MultiTask.markResume('icve', url.href);
         l.replace(url.href);
@@ -18666,6 +18755,31 @@ ${draftText}`;
     },
     leafSince(from) { return ProgressProbe.since(from).filter(h => h.kind === 'leaf' && h.status >= 200 && h.status < 400); },
     beatSince(from) { return ProgressProbe.since(from).filter(h => h.kind === 'beat'); },
+    // 职教云 SPOC 的 studyRecord 响应体：data 就是「本节已累计记了多少秒」。
+    // 真机 18 个样本 5 / 10 / 15 … 90，每 5 秒 +5，和真实观看秒数 1:1——24:30 的片子跑 85 秒只记到 90 秒，
+    // 说明倍速对记账完全无效，只有真等。这个数比页面上的「已完成」标记可信，拿它报进度。
+    seconds: 0,
+    secondsAt: 0,
+    noteSeconds(text) {
+      const raw = String(text || '');
+      if (!raw) return 0;
+      try {
+        const body = JSON.parse(raw);
+        const n = Number(body && body.data);
+        if (!isFinite(n) || n < 0) return ProgressProbe.seconds;
+        // 站点会按 cell 重置为 0：变小了就跟着变小，别把上一节的时间串到这一节
+        ProgressProbe.seconds = n;
+        ProgressProbe.secondsAt = Date.now();
+        return n;
+      } catch (_) { return ProgressProbe.seconds; }
+    },
+    secondsText() {
+      const n = Number(ProgressProbe.seconds) || 0;
+      if (!n) return '';
+      const mm = Math.floor(n / 60);
+      const ss = n % 60;
+      return mm ? `${mm} 分 ${ss} 秒` : `${ss} 秒`;
+    },
     // 学习时长心跳：只证明「平台在按秒记账」，绝不等于本节学完
     tickSince(from) { return ProgressProbe.since(from).filter(h => h.kind === 'tick' && h.status >= 200 && h.status < 400); },
     guessSince(from) { return ProgressProbe.since(from).filter(h => h.guess); },
@@ -18694,6 +18808,15 @@ ${draftText}`;
               const method = String((args[1] && args[1].method) || 'GET');
               promise.then(res => { try { ProgressProbe.note(url, res && res.status, method); } catch (_) { /* ignore */ } })
                 .catch(() => { try { ProgressProbe.note(url, 0, method); } catch (_) { /* ignore */ } });
+              // 职教云的「已记多少秒」在响应体里：只对这一个路径读一次 clone，别的不碰（不读正文最省）
+              if (/\/spoc\/studyRecord/.test(String(url || ''))) {
+                promise.then(res => {
+                  try {
+                    if (!res || !res.clone) return;
+                    res.clone().text().then(t => ProgressProbe.noteSeconds(t)).catch(() => { /* ignore */ });
+                  } catch (_) { /* ignore */ }
+                }).catch(() => { /* ignore */ });
+              }
             } catch (_) { /* ignore */ }
             return promise;
           };
@@ -18713,6 +18836,9 @@ ${draftText}`;
               if (url) {
                 this.addEventListener('loadend', () => {
                   try { ProgressProbe.note(url, self.status, self.__yktProgressMethod); } catch (_) { /* ignore */ }
+                  try {
+                    if (/\/spoc\/studyRecord/.test(String(url))) ProgressProbe.noteSeconds(self.responseText);
+                  } catch (_) { /* 不是文本响应就算了 */ }
                 });
               }
             } catch (_) { /* ignore */ }
@@ -18780,6 +18906,35 @@ ${draftText}`;
     },
 
     // 视频：原生 <video> 直接接管，静音 + 倍速 + 等结束；播不动就如实返回原因
+    // 职教云 v2 每次进视频课件都会弹「上次观看到"01:29"，是否继续播放?」（Element Plus MessageBox）。
+    // 它是浮在播放器上面的一层，不点掉视频就停在原地——取证 13-54-04 里这段文案是原样抄的。
+    // 点「确定」= 从上次的位置接着播，比从头再看一遍省时间；找不到就安静返回，不硬点别的按钮。
+    dismissResume(doc) {
+      const root = doc || document;
+      try {
+        const boxes = root.querySelectorAll('.el-message-box');
+        for (let i = 0; i < boxes.length; i++) {
+          const box = boxes[i];
+          const wrap = box.closest ? box.closest('.el-message-box__wrapper') : null;
+          // display:none 的是「用过的历史节点」，点它等于点空气
+          if (wrap && wrap.style && String(wrap.style.display) === 'none') continue;
+          const msg = box.querySelector('.el-message-box__message');
+          const text = String((msg && msg.textContent) || '');
+          if (!/继续播放|上次观看/.test(text)) continue;
+          const btns = box.querySelectorAll('.el-message-box__btns button');
+          let target = null;
+          for (let j = 0; j < btns.length; j++) {
+            if (/确定|继续/.test(String(btns[j].textContent || ''))) { target = btns[j]; break; }
+          }
+          if (!target && btns.length) target = btns[btns.length - 1];
+          if (!target) continue;
+          SiteKit.click(target);
+          return { ok: true, text: text.replace(/\s+/g, ' ').trim().slice(0, 40) };
+        }
+      } catch (_) { /* 页面结构变了就当没有这个弹窗 */ }
+      return { ok: false };
+    },
+
     async playNativeVideo(win, doc, opts) {
       const root = doc || document;
       let video = null;
@@ -18796,6 +18951,13 @@ ${draftText}`;
       if (!video) return { ok: false, error: '页面里没有 <video>' };
       const ownerWin = (ownerDoc && ownerDoc.defaultView) || win || window;
       const rate = Math.min(4, Math.max(1, Number(opts && opts.rate) || 2));
+      // 职教云 v2 是阿里播放器（Aliplayer / .prism-player）：<video> 的 src 是 blob，默认静音自动播。
+      // 开播前先处理它的「上次观看到 01:29，是否继续播放?」弹窗——不点掉，片子会停在原地不动。
+      // 取证 13-54-04 里这段文案原文是：上次观看到"01:29"，是否继续播放?
+      try {
+        const back = MultiTask.dismissResume(ownerDoc || document);
+        if (back.ok) panel.log(`▶ 点了「继续播放」，从上次位置接着播（${back.text}）`);
+      } catch (_) { /* ignore */ }
       try { video.muted = true; } catch (_) { /* 有些站点禁用静音属性 */ }
       try { video.playbackRate = rate; } catch (_) { /* ignore */ }
       // videojs 管的播放器，直接改 playbackRate 会被它覆盖回去
@@ -18844,7 +19006,12 @@ ${draftText}`;
             return { ok: false, error: '视频 90 分钟页面仍未标记完成（可能被暂停、弹题或被风控）' };
           }
           if (video.paused) {
-            const cover = ownerDoc.querySelector('.vjs-big-play-button');
+            // 停着不动有两种常见原因：大播放按钮没点、或被「是否继续播放?」的弹窗挡着。
+            // 两个都试一遍再 play()，顺序无所谓——没挡着的那个就是多点一次空。
+            try { MultiTask.dismissResume(ownerDoc); } catch (_) { /* ignore */ }
+            // 各站的「大播放按钮」不是一个东西：video.js 是 .vjs-big-play-button，
+            // 职教云 v2 的阿里播放器是 .prism-big-play-btn（取证 13-54-04 里有这个类，暂停时 display 会从 none 变回来）。
+            const cover = ownerDoc.querySelector('.vjs-big-play-button, .prism-big-play-btn');
             if (cover) SiteKit.click(cover);
             try { await video.play(); } catch (_) { /* ignore */ }
           }
@@ -18864,7 +19031,12 @@ ${draftText}`;
       // 播完立刻查一眼：这条链路上一份学习记录都没有，就当场说清，别让用户回头发现进度没动
       await Utils.sleep(1500);
       if (typeof ProgressProbe === 'undefined' || !ProgressProbe.okSince(endedAt - 1500)) {
-        panel.log('⚠️ 视频播完了，但没看到平台的学习记录回执；若课程页进度没动，请在开发者栏点「取证」把这一段发我');
+        // 职教云没有「学完」回执，只有按秒累加的心跳：把站点自己记的秒数摆出来，
+        // 比一句「没看到回执」有用——它直接回答「到底记上了没有、记了多少」。
+        const secs = (typeof ProgressProbe !== 'undefined' && ProgressProbe.secondsText) ? ProgressProbe.secondsText() : '';
+        panel.log(secs
+          ? `ℹ️ 本节没有「学完」回执，站点按秒记账：已记 ${secs}（共 ${Math.round(video.duration || 0)} 秒），页面进度会按这个数走`
+          : '⚠️ 视频播完了，但没看到平台的学习记录回执；若课程页进度没动，请在开发者栏点「取证」把这一段发我');
       }
       return { ok: true, duration: Math.round(video.duration || 0) };
     },
@@ -19583,9 +19755,13 @@ ${draftText}`;
       try {
         const host = document.querySelector(rules.videoHost);
         if (host) {
-          const isJw = /jwplayer/.test(rules.videoHost + ' ' + String(host.className || '') + ' ' + String(host.id || ''));
+          // 别拿规则字符串判 jwplayer：videoHost 已经是多选择器并集，里面一定含 `.jwplayer` 这个词，
+          // 按字符串判会把 v2 的 video.js 也报成 jwplayer（「实例还没就绪」这种假故障就是这么来的）。
+          const mark = `${String(host.className || '')} ${String(host.id || '')} ${String(host.tagName || '')}`;
+          const isJw = /jwplayer/i.test(mark);
           const hasApi = isJw && typeof (window.jwplayer || (window.top && window.top.jwplayer)) === 'function';
-          parts.push(isJw ? `播放器 jwplayer${hasApi ? '' : '（实例还没就绪）'}` : '播放器 <video>');
+          if (isJw) parts.push(`播放器 jwplayer${hasApi ? '' : '（实例还没就绪）'}`);
+          else parts.push(`播放器 ${host.tagName ? `<${String(host.tagName).toLowerCase()}>` : '<video>'}`);
         } else if (document.querySelector('video')) {
           parts.push('播放器 <video>');
         } else {
@@ -19799,12 +19975,13 @@ ${draftText}`;
       // 上面那条「还有没做完的节」永远为假——过去的结果就是 v2 刷完一节停在那里等人点。
       // 这里改读页面自己那棵树找下一节；读不到就明说读不到，不硬拼地址赌一把。
       if (!advanced && !todo && options.advance !== false && siteId === 'icve' && /^v2-/.test(kind) && played.length) {
-        const nx = IcveV2.next(location, document);
+        // 先问接口（getStudyCellInfo 的 data.next 直接就是下一节），读不到再退回页面树
+        const nx = await IcveV2.nextAsync(location, document);
         if (nx.ok) {
           const moved = IcveV2.goto(nx.node, location);
           if (moved.ok) {
             advanced = { name: nx.node.name, href: moved.href };
-            parts.push(`跳到下一节「${nx.node.name}」`);
+            parts.push(`跳到下一节「${nx.node.name}」${nx.node.from === 'api' ? '' : '（按页面目录）'}`);
           } else {
             panel.log(`➡️ 没法自动进下一节：${moved.error}`);
           }
