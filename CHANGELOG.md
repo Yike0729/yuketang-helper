@@ -1,3 +1,14 @@
+## 4.20.33
+
+职教云 v2 的「本页没认出模块列表」不再是一条死路。真机日志（`yuketang-helper-log-20261221-223516.jsonl`，14:35:10 / 14:35:14）里，课程首页上点两次开始都只换来这一句，然后就停了。
+
+- **目录侧栏按真机类名认**：v2 的目录是 `.courseDataTree > .list > .listItem > .items > .ts > .tit`（取证 `ykt-取证-2026-12-21T13-54-04.json` 的页面原文），标题取 `.tit`。此前只认 Element Plus 的 `.el-collapse-item`，所以整块目录一个模块都认不出来。
+- **完全不依赖 DOM 的第二条路**：`courseInfoId` 先从页面自己发过的请求里嗅（`performance` 里 `directory/tree?courseInfoId=…&classId=…` 的 querystring，或 `GET /spoc/courseInfo/<uuid>`），再调 `GET /prod-api/spoc/courseDesign/directory/tree?courseInfoId=<>&classId=<>`（真机 200，参数已确认）拿整门课，按嵌套 `child` 摊平成任务点——分组节点（模块 / 任务）`fileType` 是 `null`，自动跳过；只有叶子才是 `pdf` / `ppt` / `video` / 测验。
+- **课程首页据此能直接进第一节**，并先跳过测验 / 讨论 / 考试这类「要答不能播」的节点；地址从 `…/spoccourseIndex` 补成 `…/spoccourseIndex/courseware?id=…&fileType=…`（真机路径就是这个形状）。
+- **课件页进下一节多了第三道兜底**：接口 `next` → 页面目录树 → 目录接口里按当前 `id` 找下一条。真机这门课目录有几十节，走到最后一节会明说「已经是目录最后一节」，不会乱跳；当前 `id` 不在目录里也会直说，不猜成第一节。
+- **播放器晚挂载先等 8 秒**：真机 14:34:43 的自检撞在挂载前（那一刻页面里既没有 `videoHost` 也没有 `<video>`，iframe 0 个），于是「还没挂上」被判成「本页没有视频」并触发 `no-media` 诊断。现在点开始时先等，等到了就在日志里报等了多久；真的等不到才报「播放器还是没出现」。
+- 回归：新增 `check-icve-tree`（42 条，树形断言直接用取证的目录内容：嵌套 `child`、分组 `fileType: null`、叶子 `pdf/ppt/video`，以及真机侧栏 DOM）；全量 65 个判定文件 2055 条断言 0 失败。
+
 ## 4.20.32
 
 职教云 v2 视频页从「脚本什么都不做」修到「自己点掉弹窗、自己续播、自己报站点记了多少秒」。这一版全部按真机取证改，没有一条是靠猜。

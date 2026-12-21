@@ -1,5 +1,5 @@
 {
-  "version": "4.20.32",
-  "notes": "4.20.32 职教云 v2 视频页能自己跑了：进下一节改走 getStudyCellInfo 的 next（真机参数已确认）、认到阿里播放器 .prism-player、开播前点掉「是否继续播放」弹窗、暂停时点得动、面板直接报站点已记多少秒；取证包不再出现「页面 0 KB」。",
+  "version": "4.20.33",
+  "notes": "4.20.33 职教云 v2「没认出模块列表」修好了：目录改按真机类名 .courseDataTree/.listItem/.tit 认，认不出就改调 directory/tree 接口把整门课摊平，课程首页能直接进第一节；课件页进下一节多一道兜底；播放器晚挂载先等 8 秒，不再把「还没挂上」当没视频。",
   "page": "https://github.com/Yike0729/yuketang-helper/releases/latest"
 }
