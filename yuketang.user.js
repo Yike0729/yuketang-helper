@@ -17590,7 +17590,7 @@ ${draftText}`;
         });
         panel.log(`🔎 自检：${MultiTask.inspect(platform.id)}`);
         if (platform.id === 'chaoxing') panel.log('提示：学习通对倍速敏感，进度不上就调低倍速或改成 1 倍');
-        panel.log('点[开始刷课]：先播本页视频，再按题目作答并提交');
+        panel.log(`点「${plan.action}」：${plan.guide}`);
         panel.resetStartButton('开始刷课');
         // 上一节点过来的：到页就接着跑，不用人再点一次
         const resume = MultiTask.readResume(platform.id);
