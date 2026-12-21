@@ -389,6 +389,66 @@ const jobRes = await navTask.playNativeVideo(window, document, { rate: 1 });
 ok('页面说没完成就继续等，页面认账才算完', jobRes.ok === true && jobRes.byJobGate === true && jobCalls >= 3, JSON.stringify(jobRes));
 delete window.isUnFinishJob;
 
+// ---------- 智慧职教 v2 课程首页：模块折叠列表 ----------
+const v2Loc = { href: 'https://zjy2.icve.com.cn/study/v2/coursePreview/spoccourseIndex?courseId=9', pathname: '/study/v2/coursePreview/spoccourseIndex', search: '?courseId=9' };
+const v2Task = new Function(
+  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'document', 'window', 'location',
+  `${obj('SiteKit')}\n${obj('SiteRules')}\n${obj('MultiTask')}\nreturn { MultiTask };`
+)(stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack, stubs.Solver, document, window, v2Loc).MultiTask;
+
+document.body.innerHTML = `
+  <div class="catalogList">
+    <div class="el-collapse-item" id="m1">
+      <div class="el-collapse-item__header">模块二 新技术新视野<span>已学: 100%</span></div>
+    </div>
+    <div class="el-collapse-item" id="m2">
+      <div class="el-collapse-item__header">模块三 WPS操作之WPS表格<span>已学: 24.08%</span></div>
+    </div>
+    <div class="el-collapse-item" id="m3">
+      <div class="el-collapse-item__header">模块三 WPS操作之WPS演示<span>已学: 25%</span></div>
+    </div>
+  </div>`;
+const mods = v2Task.v2Modules(document);
+ok('v2 首页认出 3 个模块', mods.length === 3, JSON.stringify(mods.map(m => m.title)));
+ok('模块进度读得出来', mods[1].percent === 24.08 && mods[0].percent === 100, JSON.stringify(mods.map(m => m.percent)));
+ok('标题不含「已学」尾巴', mods[1].title === '模块三 WPS操作之WPS表格', mods[1].title);
+
+// 展开后渲染出课件链接（真机是展开才发请求再渲染）
+document.querySelector('#m2 .el-collapse-item__header').addEventListener('click', ev => {
+  const box = ev.target.closest('.el-collapse-item');
+  box.className += ' is-active';
+  box.innerHTML += '<div class="el-collapse-item__content"><ul>'
+    + '<li><a href="/study/courseLearn/resourcesStudy.html?cellId=901">WPS 表格基础</a><span>已学: 100%</span></li>'
+    + '<li><a href="/study/courseLearn/resourcesStudy.html?cellId=902">WPS 表格进阶</a><span>已学: 0%</span></li>'
+    + '</ul></div>';
+});
+const entered = await v2Task.enterV2Course(document);
+ok('先点没学完的模块再进去', entered.ok === true && entered.module === '模块三 WPS操作之WPS表格', JSON.stringify(entered));
+ok('进的是该模块第一个没学完的节', /cellId=902/.test(v2Loc.href), v2Loc.href);
+ok('跳转地址算成绝对地址', v2Loc.href.startsWith('https://zjy2.icve.com.cn/'), v2Loc.href);
+
+// 展开后没有链接：报出来 + 带骨架，不盲点
+document.body.innerHTML = `
+  <div class="el-collapse-item is-active">
+    <div class="el-collapse-item__header">模块四 OFFICE之电子表格<span>已学: 0%</span></div>
+    <div class="el-collapse-item__content"><div class="cellRow">打开</div></div>
+  </div>`;
+const noLink = await v2Task.enterV2Course(document);
+ok('展开后没链接就如实失败', noLink.ok === false && /没找到课件链接/.test(noLink.error), JSON.stringify(noLink));
+ok('失败时带上页面骨架', /cellRow/.test(noLink.error), noLink.error);
+
+document.body.innerHTML = '<div class="whatever">一片空白</div>';
+const noMods = await v2Task.enterV2Course(document);
+ok('连模块都没认出来也带上骨架', noMods.ok === false && /没认出模块列表/.test(noMods.error), JSON.stringify(noMods));
+
+// 自检把模块数报出来
+document.body.innerHTML = `
+  <div class="el-collapse-item"><div class="el-collapse-item__header">模块五 WINDOWS<span>已学: 100%</span></div></div>
+  <div class="el-collapse-item"><div class="el-collapse-item__header">模块六 网络<span>已学: 12%</span></div></div>`;
+const insp = v2Task.inspect('icve');
+ok('自检报模块数与未学完数', /模块 2 个，未学完 1 个/.test(insp), insp);
+ok('自检点名下一个要学的模块', /下一个「模块六 网络」 12%/.test(insp), insp);
+
 // ---------- 脚本侧接线 ----------
 ok('两个平台都注册了答题钩子',
   /fillChoice\(question, letter\)/.test(src) && (src.match(/fillChoice\(question, letter\)/g) || []).length >= 2);

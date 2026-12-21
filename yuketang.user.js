@@ -16632,6 +16632,8 @@ ${draftText}`;
           cellId: PlatformUtil.param(loc, 'cellId') || PlatformUtil.param(loc, 'cellIdHash'),
           moduleId: PlatformUtil.param(loc, 'moduleId')
         };
+        // v2 是新版（Vue3 + Element Plus）课程页：首页是模块折叠列表，进去才是课件
+        if (/\/study\/v2\/coursePreview\/spoccourseIndex/i.test(loc.path)) return { kind: 'v2-course-home', label: '课程首页（v2）', ids };
         if (/\/workExam\/testWork\//i.test(loc.path)) return { kind: 'work-exam', label: '作业 / 考试作答页', ids };
         if (/\/workExam\//i.test(loc.path)) return { kind: 'work-exam-list', label: '作业 / 考试列表页', ids };
         if (/\/resourcesStudy\.html/i.test(loc.path)) return { kind: 'study-resource', label: '课件学习页', ids };
@@ -16732,6 +16734,28 @@ ${draftText}`;
     scopes(root) {
       return [root || document, ...SiteKit.frameDocs(root)];
     },
+    // 一页里「像目录 / 列表」的元素骨架。选择器对不上时，这一行就是下一次改动的依据，
+    // 不用再让人手抄 HTML。只取标签 + class 前三个 + 前 18 个字，不带整段文本。
+    skeleton(doc, limit = 14) {
+      const out = [];
+      const seen = new Set();
+      const risky = /(list|item|collapse|chapter|cell|section|module|card|row|catalog|directory)/i;
+      let all = [];
+      try { all = Array.from((doc || document).querySelectorAll('div, li, a, span, section')); } catch (_) { return out; }
+      for (const el of all.slice(0, 4000)) {
+        const cls = String(el.className || '');
+        if (!cls || !risky.test(cls)) continue;
+        const text = SiteKit.text(el).slice(0, 18);
+        if (!text) continue;
+        const key = `${el.tagName}|${cls.slice(0, 60)}|${text}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(`${el.tagName.toLowerCase()}.${cls.trim().split(/\s+/).slice(0, 3).join('.')}「${text}」`);
+        if (out.length >= limit) break;
+      }
+      return out;
+    },
+
     async until(fn, ms = 8000, step = 250) {
       const deadline = Date.now() + ms;
       for (;;) {
@@ -16892,6 +16916,62 @@ ${draftText}`;
         }, 5000);
         setTimeout(() => clearInterval(poll), 1000 * 60 * 90);
       });
+    },
+
+    // 智慧职教 v2 课程首页：一个模块一个折叠面板，进度直接写在标题里（已学: 24.08%）
+    v2Modules(doc) {
+      const root = doc || document;
+      let items = [];
+      try {
+        // 「collapse-item__header」这类子元素也命中 [class*=collapse-item]，不去掉会把同一模块数两遍
+        items = Array.from(root.querySelectorAll('.el-collapse-item, [class*="collapse-item"]:not([class*="collapse-item__"]):not([class*="collapse-item--"]), [class*="moduleItem"], [class*="chapterItem"]'));
+      } catch (_) { return []; }
+      items = items.filter(el => !items.some(other => other !== el && other.contains(el)));
+      return items.map(el => {
+        const head = el.querySelector('.el-collapse-item__header, [class*="collapse-header"], [class*="header"], [class*="title"]') || el;
+        const text = SiteKit.text(head) || SiteKit.text(el).slice(0, 80);
+        const pct = (text.match(/(\d+(?:\.\d+)?)\s*%/) || [])[1];
+        return {
+          title: text.replace(/已学.*$/, '').trim().slice(0, 60),
+          percent: pct === undefined ? null : Number(pct),
+          expanded: /is-active|active|expanded/i.test(`${String(head.className || '')} ${String(el.className || '')}`),
+          el,
+          head
+        };
+      }).filter(m => m.title);
+    },
+
+    // v2 首页 → 进第一节：只点「没学完」的模块标题，展开后只认明确的课件链接。
+    // 链接找不到就报出来并把骨架写进日志，不盲点页面上别的东西。
+    async enterV2Course(doc) {
+      const root = doc || document;
+      const modules = MultiTask.v2Modules(root);
+      if (!modules.length) {
+        return { ok: false, error: `本页没认出模块列表（结构：${SiteKit.skeleton(root).join(' / ') || '空'}）` };
+      }
+      const todo = modules.filter(m => m.percent === null || m.percent < 100);
+      const target = todo[0] || modules[0];
+      if (!target.expanded) {
+        SiteKit.click(target.head);
+        await Utils.sleep(1200);
+      }
+      let links = [];
+      try {
+        links = Array.from(target.el.querySelectorAll('a[href*="cellId"], a[href*="resourcesStudy"], a[href*="courseLearn"], a[href*="workExam"], [data-cellid], [data-cell-id]'));
+      } catch (_) { links = []; }
+      const link = links.find(el => !/100\s*%|已完成|已学完/.test(SiteKit.text(el.closest('li, .el-collapse-item, [class*="item"], tr') || el)));
+      if (!link) {
+        const shape = SiteKit.skeleton(target.el).join(' / ') || '空';
+        return { ok: false, error: `模块「${target.title}」展开后没找到课件链接（${links.length} 条候选；结构：${shape}）` };
+      }
+      const href = String(link.getAttribute('href') || '');
+      const name = SiteKit.text(link).slice(0, 40) || href;
+      if (href) {
+        try { location.href = new URL(href, location.href).href; } catch (_) { location.href = href; }
+      } else {
+        SiteKit.click(link);
+      }
+      return { ok: true, module: target.title, name, modules: modules.length, todo: todo.length };
     },
 
     // 图文课件：智慧职教的翻页按钮带 current 类表示「还有下一页」，一直点到它掉类为止
@@ -17133,6 +17213,19 @@ ${draftText}`;
       try { items = MultiTask.scan(document, rules); } catch (_) { items = []; }
       const todo = items.filter(item => !item.done).length;
       parts.push(items.length ? `目录 ${items.length} 节，未完成 ${todo} 节` : '本页没有目录');
+      // v2 课程首页：模块是折叠面板，扫不到 a 链接很正常，这里单独报模块与进度
+      let modules = [];
+      try { modules = MultiTask.v2Modules(document); } catch (_) { modules = []; }
+      if (modules.length) {
+        const todoModules = modules.filter(m => m.percent === null || m.percent < 100);
+        const first = todoModules[0];
+        parts.push(`模块 ${modules.length} 个，未学完 ${todoModules.length} 个${first ? `（下一个「${first.title}」${first.percent === null ? '' : ` ${first.percent}%`}）` : ''}`);
+      }
+      // 三样都没认出来时把页面骨架写进日志：下次改选择器不用再让人手抄 HTML
+      if (!items.length && !modules.length && !questions.length && /没有播放器/.test(parts.join(''))) {
+        const shape = SiteKit.skeleton(document).join(' / ');
+        if (shape) parts.push(`结构：${shape}`);
+      }
       return parts.join('；');
     },
 
@@ -17184,6 +17277,12 @@ ${draftText}`;
         if (doc2.ok) played.push(`图文 ${doc2.pages} 页`);
       }
       if (MultiTask.aborted) return { ok: false, error: '已停止' };
+      // 智慧职教 v2 课程首页：这一页本来就没有视频也没有题，先展开没学完的模块进第一节
+      if (siteId === 'icve' && /\/study\/v2\/coursePreview\/spoccourseIndex/i.test(String(location.pathname || ''))) {
+        const entered = await MultiTask.enterV2Course(document);
+        if (!entered.ok) return { ok: false, error: entered.error };
+        return { ok: true, summary: `已从课程首页进入「${entered.module}」的「${entered.name}」`, entered: true };
+      }
       const pending = MultiTask.readQuestions(document, rules);
       let answered = null;
       if (pending.length) {
