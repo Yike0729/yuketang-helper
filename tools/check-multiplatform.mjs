@@ -246,6 +246,104 @@ ok('空白页三个环节都说没有，而不是硬报成功',
   /本页没有播放器/.test(empty) && /本页没有题目/.test(empty) && /本页没有目录/.test(empty), empty);
 ok('自检不认识的平台直接说不知道', /未知平台/.test(navTask.inspect('nope')));
 
+// ---------- 学习通当前模板：答案要写进 #answer<qid> ----------
+// 结构照真机：<div class="singleQuesId" data="123"><div class="TiMu">…<span class="num_option choice123" data="A">
+// 提交与「还有未做完的」校验只读 #answer123.value，只点样式等于没答。
+document.body.innerHTML = `
+  <div class="singleQuesId" data="123"><div class="TiMu">
+    <div class="Zy_TItle">1. 首都是哪座城市</div>
+    <ul>
+      <li><span class="num_option choice123" data="A">上海</span></li>
+      <li><span class="num_option choice123" data="B">北京</span></li>
+    </ul>
+    <input type="hidden" id="answer123" value="">
+    <input type="hidden" id="answertype123" value="0">
+  </div></div>`;
+const chaoxingRules = SiteRules.chaoxing;
+const cq = navTask.readQuestions(document, chaoxingRules);
+ok('学习通当前模板读到 1 道题 2 个选项', cq.length === 1 && cq[0].options.length === 2, JSON.stringify(cq.map(q => q.options.length)));
+ok('题块里的隐藏答案域能定位到', Boolean(navTask.answerInput(cq[0].block)));
+ok('不会把 answertype 当成答案域', navTask.answerInput(cq[0].block).id === 'answer123');
+const pickB = navTask.fillChoice(cq[0], 'B');
+ok('选 B 会把 B 写进隐藏域', pickB.ok === true && document.querySelector('#answer123').value === 'B', JSON.stringify(pickB));
+ok('选中态落在 B 那一项上', /check_answer/.test(document.querySelectorAll('.num_option')[1].className)
+  && !/check_answer/.test(document.querySelectorAll('.num_option')[0].className));
+const pickAgain = navTask.fillChoice(cq[0], 'A');
+ok('换选项时清掉旧的选中与旧值', document.querySelector('#answer123').value === 'A'
+  && !/check_answer/.test(document.querySelectorAll('.num_option')[1].className), document.querySelector('#answer123').value);
+ok('换选项算成功', pickAgain.ok === true);
+
+// 写不进模型时必须如实失败，不能报「已填入」
+const frozen = document.querySelector('#answer123');
+Object.defineProperty(frozen, 'value', { get: () => '', set: () => {} });
+const frozenRes = navTask.fillChoice(cq[0], 'B');
+ok('隐藏域写不进去就报失败', frozenRes.ok === false && /隐藏域/.test(frozenRes.error), JSON.stringify(frozenRes));
+
+// ---------- 学习通：UEditor 写入 ----------
+document.body.innerHTML = '<textarea name="content"></textarea><iframe id="ueditor_0"></iframe>';
+const ueCalls = [];
+const ueWin = document.defaultView;
+ueWin.UE = { getEditor: name => ({ setContent: html => { ueCalls.push([name, html]); }, getContent: () => '<p>' + '这是作答内容' + '</p>' }) };
+const ueRes = navTask.fillRichText(document, SiteRules.chaoxing, '这是作答内容');
+ok('有 UEditor 就走 UE 写，不硬改 iframe', ueRes.ok === true && ueRes.via === 'ueditor' && ueCalls.length === 1, JSON.stringify(ueRes));
+ok('UE 收到的是 textarea 的 name', ueCalls[0] && ueCalls[0][0] === 'content');
+delete ueWin.UE;
+
+// ---------- 智慧职教：空课件与图文翻页 ----------
+const jwWin = { jwplayer: () => ({
+  getState: () => 'paused', getDuration: () => 0, setMute() {}, setPlaybackRate() {}, play() {}, on() {}
+}) };
+document.body.innerHTML = '<div class="jwplayer" id="p1"></div>';
+const emptyJw = await navTask.playJwPlayer(jwWin, document, { rate: 2 });
+ok('时长 0 的课件不等 90 分钟，直接说本节没视频', emptyJw.ok === false && /时长为 0/.test(emptyJw.error), JSON.stringify(emptyJw));
+
+document.body.innerHTML = '<a class="MPreview-pageNext current">下一页</a>';
+let pageClicks = 0;
+document.querySelector('.MPreview-pageNext').addEventListener('click', ev => {
+  pageClicks++;
+  if (pageClicks >= 3) ev.target.className = 'MPreview-pageNext';
+});
+const docRes = await navTask.playDocPages(document, SiteRules.icve);
+ok('图文课件一直翻到按钮掉 current', docRes.ok === true && docRes.pages === 3 && pageClicks === 3, JSON.stringify(docRes));
+const noDoc = await navTask.playDocPages(document, SiteRules.icve);
+ok('按钮已到末页时如实说不在可翻状态', noDoc.ok === false && /末页/.test(noDoc.error), JSON.stringify(noDoc));
+
+// ---------- 提交闸门：有一题空着就不提交 ----------
+document.body.innerHTML = `
+  <div class="singleQuesId" data="1"><div class="TiMu">
+    <div class="Zy_TItle">1. 第一题</div>
+    <ul><li><span class="num_option choice1" data="A">甲</span></li>
+        <li><span class="num_option choice1" data="B">乙</span></li></ul>
+    <input type="hidden" id="answer1" value=""><input type="hidden" id="answertype1" value="0"></div></div>
+  <div class="singleQuesId" data="2"><div class="TiMu">
+    <div class="Zy_TItle">2. 第二题</div>
+    <ul><li><span class="num_option choice2" data="A">丙</span></li>
+        <li><span class="num_option choice2" data="B">丁</span></li></ul>
+    <input type="hidden" id="answer2" value=""><input type="hidden" id="answertype2" value="0"></div></div>
+  <a id="tempsave">暂时保存</a><div id="workpop"><a id="popok">提交</a></div>`;
+// 第二题的隐藏域写不进去（真机上表现为「点了没反应」），闸门必须拦住提交
+const blocked = document.querySelector('#answer2');
+Object.defineProperty(blocked, 'value', { get: () => '', set: () => {} });
+const gate = await navTask.answerPage('chaoxing', document, { submit: true });
+ok('有题没填进模型时不提交', gate.ok === true && gate.submitted === false && gate.holes >= 1, JSON.stringify(gate));
+ok('不提交时日志说清还有几题', logs.some(line => /没填进题目模型/.test(line)));
+
+// 两题都写得进才提交
+document.body.innerHTML = `
+  <div class="singleQuesId" data="1"><div class="TiMu">
+    <div class="Zy_TItle">1. 第一题</div>
+    <ul><li><span class="num_option choice1" data="A">甲</span></li>
+        <li><span class="num_option choice1" data="B">乙</span></li></ul>
+    <input type="hidden" id="answer1" value=""><input type="hidden" id="answertype1" value="0"></div></div>
+  <div class="singleQuesId" data="2"><div class="TiMu">
+    <div class="Zy_TItle">2. 第二题</div>
+    <ul><li><span class="num_option choice2" data="A">丙</span></li>
+        <li><span class="num_option choice2" data="B">丁</span></li></ul>
+    <input type="hidden" id="answer2" value=""><input type="hidden" id="answertype2" value="0"></div></div>
+  <a id="tempsave">暂时保存</a><div id="workpop"><a id="popok">提交</a></div>`;
+const gate2 = await navTask.answerPage('chaoxing', document, { submit: true });
+ok('全填好后才真的点提交', gate2.submitted !== false && gate2.ok === true, JSON.stringify(gate2));
+
 // ---------- 脚本侧接线 ----------
 ok('两个平台都注册了答题钩子',
   /fillChoice\(question, letter\)/.test(src) && (src.match(/fillChoice\(question, letter\)/g) || []).length >= 2);

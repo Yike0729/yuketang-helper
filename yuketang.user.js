@@ -16748,7 +16748,8 @@ ${draftText}`;
   const SiteRules = {
     icve: {
       label: '智慧职教',
-      catalogLink: 'a[href*="resourcesStudy"], a[href*="courseLearn"], a[href*="workExam"]',
+      // 真机目录页还有两层：process.html（学习进度）与 directory.html（课程目录），少了它们扫不到章节
+      catalogLink: 'a[href*="resourcesStudy"], a[href*="courseLearn"], a[href*="workExam"], a[href*="process.html"], a[href*="directory.html"]',
       taskDone: ['finished', 'complete', 'icon-finish', 'ok'],
       videoHost: '.jwplayer',
       question: '.e-q-body',
@@ -16756,18 +16757,20 @@ ${draftText}`;
       option: '.e-choice-a .ErichText, .e-choice-a',
       submit: '#submitHomeWork, .btnArea .submit',
       submitOk: '.btnArea .ok, .confirm .ok',
-      richText: 'iframe#ueditor_0'
+      richText: 'iframe#ueditor_0',
+      docNext: '.MPreview-pageNext'
     },
     chaoxing: {
       label: '学习通',
       catalogLink: '.posCatalog_select, .chapter_item a, .catalog_points a',
       taskDone: ['finish', 'icon_Completed', 'completed'],
       videoHost: '#video_html5_api, video',
-      question: '.TiMu, .topic-item, .ans-topic',
-      stem: '.Zy_TItle, .clearfix.font-cxsecret, .TiMu .title',
-      option: '.answerBg, .num_option, .after, .ans-opt',
+      // 学习通一套模板多个版本：题块外层的 .singleQuesId[data=qid] 是当前模板的稳定锚点
+      question: '.TiMu, .singleQuesId, .topic-item, .ans-topic',
+      stem: '.Zy_TItle, .mark_name, .clearfix.font-cxsecret, .TiMu .title',
+      option: '.answerBg, .num_option, .after, .ans-opt, .answer_p',
       submit: '#tempsave, .completeBtn, .btnSubmit',
-      submitOk: '.layui-layer-btn0, .confirm',
+      submitOk: '.layui-layer-btn0, #popok, #toastok, #okBtn, .bluebtn, .cx_alert-blue, .confirm',
       richText: 'iframe'
     }
   };
@@ -16825,6 +16828,13 @@ ${draftText}`;
       const player = jw(host.id || host.getAttribute('id') || '');
       if (!player || typeof player.getState !== 'function') return { ok: false, error: 'jwplayer 实例不可用' };
       if (player.getState() === 'complete') return { ok: true, alreadyDone: true };
+      // 真机上「时长 0」有两种：课件本来就是空的，和元数据还没到。先给 8 秒等元数据，仍为 0 才算空。
+      const durationNow = () => { try { return Number(player.getDuration()) || 0; } catch (_) { return 0; } };
+      if (!durationNow()) {
+        await SiteKit.until(() => durationNow() > 0 || MultiTask.aborted, 8000, 400);
+        if (MultiTask.aborted) return { ok: false, error: '已停止' };
+        if (!durationNow()) return { ok: false, error: '本节没有可播的视频（时长为 0）' };
+      }
       try { player.setMute(true); } catch (_) { /* ignore */ }
       try { player.setPlaybackRate(Math.min(4, Math.max(1, Number(opts && opts.rate) || 2))); } catch (_) { /* ignore */ }
       return await new Promise(resolve => {
@@ -16848,11 +16858,33 @@ ${draftText}`;
       });
     },
 
+    // 图文课件：智慧职教的翻页按钮带 current 类表示「还有下一页」，一直点到它掉类为止
+    async playDocPages(doc, rules) {
+      const next = (rules && rules.docNext) || '#next, .MPreview-pageNext';
+      const btn = (doc || document).querySelector(next);
+      if (!btn) return { ok: false, error: '本节没有翻页课件' };
+      let pages = 0;
+      for (let i = 0; i < 400; i++) {
+        if (MultiTask.aborted) return { ok: false, error: '已停止' };
+        const live = (doc || document).querySelector(next);
+        if (!live || !/(^|\s)current(\s|$)/.test(String(live.className || ''))) break;
+        SiteKit.click(live);
+        pages++;
+        await Utils.sleep(600);
+      }
+      if (pages) return { ok: true, pages };
+      return { ok: false, error: '翻页按钮不在可翻状态（可能已经是末页）' };
+    },
+
     // 读题：题干 + 选项。学习通的题干常带 font-cxsecret（加密字体），先解再读。
     readQuestions(doc, rules) {
       const out = [];
       SiteKit.scopes(doc).forEach(scope => {
-        scope.querySelectorAll(rules.question).forEach(block => {
+        // 选择器同时写了外层题块（.singleQuesId，答案隐藏域挂在它身上）和内层（.TiMu），
+        // 两层都命中会让同一道题被读两遍。只保留最外层，别把答案域丢掉。
+        const blocks = Array.from(scope.querySelectorAll(rules.question));
+        const tops = blocks.filter(el => !blocks.some(other => other !== el && other.contains(el)));
+        tops.forEach(block => {
           const stemEl = block.querySelector(rules.stem) || block;
           let stem = SiteKit.text(stemEl);
           let decoded = false;
@@ -16876,19 +16908,69 @@ ${draftText}`;
       return out;
     },
 
-    // 选择题：按字母点选项。填完回读选中态，选不中就如实说，不当成功。
+    // 学习通把「选了哪项」存在题块内的隐藏域 #answer<qid> 里，提交和「还有未做完的」校验只读这个值。
+    // 只点一下只改样式，模型里还是空的——真机上就表现为提交时弹「您还有未做完的」。
+    // 注意 id 前缀会同时命中 answertype<qid>，必须精确匹配 answer + 纯数字。
+    answerInput(block) {
+      if (!block || typeof block.querySelectorAll !== 'function') return null;
+      const list = Array.from(block.querySelectorAll('input[id^="answer"]'));
+      return list.find(el => /^answer\d+$/.test(String(el.id || ''))) || null;
+    },
+
+    // 选择题：优先把答案写进题目自己的模型并回读；模型不存在（智慧职教这类）才退回点击。
     fillChoice(question, letter) {
       const index = 'ABCDEFGH'.indexOf(String(letter || '').toUpperCase());
       if (index < 0 || index >= question.options.length) return { ok: false, error: `字母 ${letter} 不在选项范围内` };
       const target = question.options[index].el;
+      const span = el => (el && /(^|\s)num_option(_dx)?(\s|$)/.test(String(el.className || '')) ? el : (el && el.querySelector ? el.querySelector('.num_option, .num_option_dx') : null));
+      const model = MultiTask.answerInput(question.block);
+      if (model) {
+        const value = String.fromCharCode(65 + index);
+        try {
+          // 先清后设：残留的旧选中会让「单选互斥」判定错乱
+          question.options.forEach(option => {
+            const el = span(option.el) || option.el;
+            if (el && el.classList) el.classList.remove('check_answer', 'check_answer_dx');
+          });
+          const hit = span(target) || target;
+          if (hit && hit.classList) hit.classList.add('check_answer');
+          model.value = value;
+          model.setAttribute('value', value);
+          if (String(model.value || '') === value) return { ok: true, via: 'model' };
+          return { ok: false, error: `答案没写进题目的隐藏域（应为 ${value}，实际 ${String(model.value || '空')}）` };
+        } catch (err) {
+          return { ok: false, error: `写隐藏域出错：${String(err && err.message || err)}` };
+        }
+      }
+      // 已经选过的不重复点：学习通的选项是点一下切换，点第二次会把答案反选成空
+      if (/(^|\s)(check_answer|check_answer_dx|active|selected|checked|ans-opt-checked)(\s|$)/.test(String(target.className || ''))) return { ok: true, already: true };
       SiteKit.click(target);
-      const active = /(^|\s)(active|selected|checked|ans-opt-checked)(\s|$)/.test(String(target.className || ''))
+      const active = /(^|\s)(check_answer|check_answer_dx|active|selected|checked|ans-opt-checked)(\s|$)/.test(String(target.className || ''))
         || Boolean(target.querySelector && target.querySelector('input:checked'));
-      return active ? { ok: true } : { ok: true, unconfirmed: true };
+      return active ? { ok: true, via: 'click' } : { ok: true, unconfirmed: true };
     },
 
     // 填空/简答：写进富文本编辑器（学习通、职教云都是 UEditor，正文在 iframe 里）
     fillRichText(doc, rules, text) {
+      const top = doc || document;
+      // 学习通的答题区是 UEditor：它有自己的内容模型，只改 iframe 里的 body 提交时会被它自己那份覆盖掉。
+      // 有 UE 就走 UE 写，写完回读；没有 UE 才退回直写 body（智慧职教的 ueditor 也可能没暴露 UE）。
+      try {
+        const frame0 = top.querySelector(rules.richText);
+        const win = (frame0 && frame0.ownerDocument && frame0.ownerDocument.defaultView) || window;
+        const UE = win.UE || (win.top && win.top.UE);
+        if (UE && typeof UE.getEditor === 'function') {
+          const area = top.querySelector('textarea[name]');
+          const name = area && area.getAttribute('name');
+          const editor = name ? UE.getEditor(name) : null;
+          if (editor && typeof editor.setContent === 'function') {
+            const html = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\r?\n/g, '<br>');
+            editor.setContent(html);
+            const got = String(typeof editor.getContent === 'function' ? editor.getContent() : '').replace(/<[^>]+>/g, '');
+            if (got.includes(String(text).slice(0, 8))) return { ok: true, via: 'ueditor' };
+          }
+        }
+      } catch (_) { /* 没有 UEditor 就走下面的直写 */ }
       const frame = (doc || document).querySelector(rules.richText);
       const inner = SiteKit.doc(frame);
       const body = inner && (inner.querySelector('body.view, body[contenteditable], .view') || inner.body);
@@ -16950,6 +17032,16 @@ ${draftText}`;
         if (filledOne.ok) filled++;
       });
       panel.log(`✍️ 已填 ${filled}/${questions.length} 题${picks.length < questions.length ? '（模型少给了几题）' : ''}`);
+      // 提交前的最后一道闸：题目自己记着「选了哪项」，只要还有一道空着，交上去就是缺题的成绩。
+      // 真机上这种时候会弹「您还有未做完的」，一路点确定等于把不完整的作业交掉。
+      const holes = questions.filter(q => {
+        const model = MultiTask.answerInput(q.block);
+        return model && !String(model.value || '').trim();
+      });
+      if (holes.length) {
+        panel.log(`⛔ 还有 ${holes.length} 道题没填进题目模型，先不提交，请核对后手动交`);
+        return { ok: true, filled, total: questions.length, submitted: false, holes: holes.length };
+      }
       if (opts && opts.submit) {
         const done = await MultiTask.submit(doc || document, rules);
         panel.log(done.ok ? `📤 已提交${done.confirmed ? '' : '（没弹确认框，请人工看一眼）'}` : `⚠️ ${done.error}`);
@@ -17029,6 +17121,10 @@ ${draftText}`;
         const video = await MultiTask.playNativeVideo(host, document, { rate: Config.playbackRate || 2 });
         if (video.ok) played.push('视频');
       }
+      if (!played.length) {
+        const doc2 = await MultiTask.playDocPages(document, rules);
+        if (doc2.ok) played.push(`图文 ${doc2.pages} 页`);
+      }
       if (MultiTask.aborted) return { ok: false, error: '已停止' };
       const pending = MultiTask.readQuestions(document, rules);
       let answered = null;
@@ -17040,7 +17136,7 @@ ${draftText}`;
       const items = MultiTask.scan(document, rules);
       const todo = items.filter(item => !item.done).length;
       const parts = [
-        played.length ? `已看完 ${played.join('、')}` : '本页没有找到可播放的视频',
+        played.length ? `已看完 ${played.join('、')}` : '本页没有可播放的视频或图文',
         questions ? `本页有 ${questions} 道题` : '本页没有题目',
         items.length ? `目录 ${items.length} 节，还剩 ${todo} 节未完成` : '本页没有目录'
       ];
