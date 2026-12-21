@@ -116,5 +116,18 @@ ok('从 bfcache 回来要重新对齐', /addEventListener\('pageshow'/.test(prob
 ok('采集已断而界面还在录 → 当场收尾', /probeSession && !Diagnostic\.capture\) stopProbe\('bfcache'/.test(probeBlock));
 ok('回退后把救回的包留在浮层可导出', /页面被切走时已收尾，录到/.test(probeBlock));
 
+// ---------- 8. 真机取证纠正的两处认页 ----------
+{
+  const icveSnip = src.slice(src.indexOf("id: 'icve'"), src.indexOf("id: 'chaoxing'"));
+  ok('职教云 v2 课件页单独认（不再当课程首页）', /courseware/.test(icveSnip) && /spoccourseIndex/.test(icveSnip) && /'v2-courseware'/.test(icveSnip));
+  ok('课件页标签带文件类型', /课件页（v2 · \$\{fileType\}）/.test(icveSnip));
+  ok('课件页排在「课程首页」判断之前', icveSnip.indexOf("kind: 'v2-courseware'") < icveSnip.indexOf("kind: 'v2-course-home'"));
+  ok('课件页有可执行动作（不是「去看列表」）', /'v2-courseware': \{ action: '开始刷课'/.test(src));
+  ok('课件页也不该被当成没有任务点', !/NOT_TASK_PAGE[^;]{0,300}'v2-courseware'/.test(src));
+  const cx = src.slice(src.indexOf("id: 'chaoxing'"), src.indexOf('PlatformAdapters.forEach'));
+  ok('学习通 studentstudy 认成章节学习页', /studentstudy/i.test(cx) && /章节学习页（任务点）/.test(cx));
+  ok('章节页排在「课程首页」之前', cx.indexOf('studentstudy') < cx.indexOf("kind: 'course-home'"));
+}
+
 console.log(`\n换页与会话续接：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

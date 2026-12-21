@@ -17411,6 +17411,16 @@ ${draftText}`;
           moduleId: PlatformUtil.param(loc, 'moduleId')
         };
         // v2 是新版（Vue3 + Element Plus）课程页：首页是模块折叠列表，进去才是课件
+        // 真机取证（2026-12-21，157 秒 / 148 条）：`...spoccourseIndex/courseware?fileType=ppt` 是**课件页**，
+        // 过去被同一路前缀认成「课程首页」，于是自检说「首页本来就没有任务点」、也不去播课件。
+        if (/\/study\/v2\/coursePreview\/spoccourseIndex\/courseware/i.test(loc.path)) {
+          const fileType = String(PlatformUtil.param(loc, 'fileType') || '').toLowerCase();
+          return {
+            kind: 'v2-courseware',
+            label: fileType === 'ppt' || fileType === 'pptx' || fileType === 'doc' || fileType === 'pdf' ? `课件页（v2 · ${fileType}）` : '课件页（v2）',
+            ids
+          };
+        }
         if (/\/study\/v2\/coursePreview\/spoccourseIndex/i.test(loc.path)) return { kind: 'v2-course-home', label: '课程首页（v2）', ids };
         // v2 里除了首页，其余（课件、目录）也走同一个前端路由，先认成「课程页（v2）」
         if (/^\/study\/v2\//i.test(loc.path)) return { kind: 'v2-page', label: '课程页（v2）', ids };
@@ -17441,6 +17451,9 @@ ${draftText}`;
         if (/\/exam\/test\//i.test(loc.path)) return { kind: 'exam', label: '考试作答页（不建议自动作答）', ids };
         if (/\/work\//i.test(loc.path)) return { kind: 'work-list', label: '作业 / 测验列表页', ids };
         if (/\/knowledge\/cards/i.test(loc.path)) return { kind: 'study-cards', label: '章节学习页（任务点）', ids };
+        // 真机取证（2026-12-21，70 秒 / 23 条）：`/mycourse/studentstudy?...chapterId=` 是**章节学习页**，
+        // 过去按 /mycourse/ 前缀认成「课程首页」，自检就说这一页没有播放器/目录。
+        if (/\/mycourse\/studentstudy/i.test(loc.path)) return { kind: 'study-cards', label: '章节学习页（任务点）', ids };
         if (/\/mycourse\//i.test(loc.path)) return { kind: 'course-home', label: '课程首页', ids };
         return { kind: 'other', label: '其他页面', ids };
       },
@@ -19384,6 +19397,7 @@ ${draftText}`;
         icve: {
           'v2-course-home': { action: '进入第一节', tone: 'idle', guide: '自动展开没学完的模块，进第一节课件' },
           'v2-page': { action: '开始刷课', tone: 'idle', guide: '新版课程页：先播视频 / 翻图文，再按目录往下走' },
+          'v2-courseware': { action: '开始刷课', tone: 'idle', guide: '课件页：先播视频 / 翻 PPT 页，学完再回目录进下一节' },
           'course-learn': { action: '开始刷课', tone: 'idle', guide: '按目录顺序播视频、翻图文页，一节接一节往下走' },
           'study-resource': { action: '开始刷课', tone: 'idle', guide: '本页播完就跳到下一个没完成的课件' },
           'work-exam': { action: '开始作答', tone: 'idle', guide: '读题 → 作答 → 全填上才提交；按钮写「交卷」的考试页只填不交' },
@@ -19459,7 +19473,7 @@ ${draftText}`;
         if (doc2.ok) played.push(`图文 ${doc2.pages} 页`);
       }
       // 任务页上视频、图文都没找到：不是「本页没东西」，是选择器或加载时机变了
-      if (!played.length && /^(study-cards|study-resource|course-learn|v2-page|v2-course-home)$/.test(kind)) {
+      if (!played.length && /^(study-cards|study-resource|course-learn|v2-page|v2-course-home|v2-courseware)$/.test(kind)) {
         try { AutoDiag.hit('no-media', { note: `kind=${kind}，页面没有 video / jwplayer / 翻页按钮` }); } catch (_) { /* ignore */ }
       }
       if (MultiTask.aborted) return { ok: false, error: '已停止' };
