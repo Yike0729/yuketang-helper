@@ -17527,6 +17527,27 @@ ${draftText}`;
     scopes(root) {
       return [root || document, ...SiteKit.frameDocs(root)];
     },
+    // 题目一道都没读到时，回答「是没有题，还是题在别处」。过去只有一句「本页没有题目」，
+    // 分不清这两种，就只能让人再录一遍取证去数 iframe。
+    questionLayers(doc, rules) {
+      const pick = (rules && (rules.question || rules.stem)) || '';
+      if (!pick) return '没有可用的题目选择器';
+      const count = scope => { try { return scope.querySelectorAll(pick).length; } catch (_) { return 0; } };
+      const root = doc || document;
+      const parts = [`顶层 ${count(root)}`];
+      let same = 0;
+      let cross = 0;
+      try {
+        Array.from(root.querySelectorAll('iframe, frame')).forEach(frame => {
+          const inner = SiteKit.doc(frame);
+          if (inner) same += count(inner);
+          else cross++;
+        });
+      } catch (_) { /* ignore */ }
+      parts.push(`iframe ${same}`);
+      if (cross) parts.push(`跨域 iframe ${cross} 个读不到`);
+      return parts.join(' / ');
+    },
     // 一页里「像目录 / 列表」的元素骨架。选择器对不上时，这一行就是下一次改动的依据，
     // 不用再让人手抄 HTML。只取标签 + class 前三个 + 前 18 个字，不带整段文本。
     skeleton(doc, limit = 14) {
@@ -17585,13 +17606,32 @@ ${draftText}`;
       taskDone: ['finished', 'complete', 'icon-finish', 'ok'],
       videoHost: '.jwplayer',
       // 作业页是 .e-q-body，考试页是另一套模板 .q_content，两边都要认
-      question: '.e-q-body, .q_content',
-      stem: '.e-q-title, .e-q-body .title, .stem, .divQuestionTitle',
-      option: '.e-choice-a .ErichText, .e-choice-a, .q_option',
+      question: '.e-q-body, .q_content, .question-item',
+      // 题干：老版 .e-q-title / .q_content 里的 .divQuestionTitle，填空题的题干挂在 [name=fillblankTitle] 上
+      stem: '.e-q-title, .e-q-body .title, .stem, .divQuestionTitle, [name="fillblankTitle"], .question-title',
+      // 选项取两个版本的并集：老版 `.e-choice-a` / `.q_option`，社区实测（OCS icve.ts）`.questionOptions .q_option`
+      // 与 `.answerOption`，v2（Element Plus）`.optionList > div`（OCS zjy.ts）。填空框 `.divTextarea` 不进来。
+      option: '.questionOptions .q_option, .answerOption, .optionList > div, .optionList .el-radio, .optionList .el-checkbox, .e-choice-a .ErichText, .e-choice-a, .q_option',
+      // 题型：职教云写的是字符（singlechoice / multichoice / fillblank / bijudgement）
+      typeInput: 'input[name="answertype"]',
       submit: '#submitHomeWork, .btnArea .submit',
       submitOk: '.btnArea .ok, .confirm .ok',
       richText: 'iframe#ueditor_0',
+      // 填空框：老版 `[name="fillblankTitle"]` 是单行填空的输入框，v2（Element Plus）是 .tkInput 里的 input / textarea
+      blankInput: 'input[name="fillblankTitle"], .divTextarea textarea, .tkInput input, .tkInput textarea, .questionOptions .divTextarea',
       docNext: '.MPreview-pageNext',
+      // v2 课件阅读器（Element Plus）：页码文本「上一页1/25下一页」，翻页靠 Vue 的 next() / skip()
+      slidePage: '.preview .page, .FilePreview .page',
+      slidePrev: '.preview .page',
+      // 职教云不能倍速：OCS zjy.ts 的设置说明里直接写着「职教云无法使用倍速」，
+      // 强行改 playbackRate 只改画面速度，站点记账仍按真实秒数走，反而更容易被判异常。锁 1 倍。
+      rateCap: 1,
+      // 任务点类型：v2 与老版并存，两类选择器都收，自检按命中数报「视频 / 课件 / 题目」
+      jobs: {
+        video: 'video, .jwplayer',
+        slides: '.preview .page, .FilePreview, .MPreview',
+        quiz: '.q_content, .optionList, .e-q-body'
+      },
       // 视频里弹出的随堂题：只认「弹窗形状」的容器，页面上正常摆着的题块不算
       videoQuiz: '.e-quiz, .video-quiz, .quiz-popup, .popup-question, .el-dialog__body .e-q-body'
     },
@@ -17602,20 +17642,108 @@ ${draftText}`;
       videoHost: '#video_html5_api, video',
       // 学习通一套模板多个版本：题块外层的 .singleQuesId[data=qid] 是当前模板的稳定锚点
       question: '.TiMu, .singleQuesId, .topic-item, .ans-topic',
-      stem: '.Zy_TItle, .mark_name, .clearfix.font-cxsecret, .TiMu .title',
-      option: '.answerBg, .num_option, .after, .ans-opt, .answer_p',
+      stem: '.Zy_TItle .clearfix, .Zy_TItle, .mark_name, .clearfix.font-cxsecret, .TiMu .title',
+      // 选项补齐到社区实测的那几层（OCS cx.ts：`ul li .after` 是选择题正文、`ul li label:not(.before)` 是另一套模板，
+      // `.stem_answer .answer_p` / `.answerBg .answer_p` 是作业页与章节测验页的文字节点）。
+      // 只收「可能是选项」的，不收 `ul li textarea` / `.InpDIV`：那是填空框，混进来会把填空题读成选择题。
+      option: 'ul li .after, ul li label:not(.before), .stem_answer .answer_p, .answerBg .answer_p, .answerBg, .num_option, .after, .ans-opt, .answer_p',
+      // 题型：学习通把题型写成**数字**放在 input[id^="answertype"] 的 value 上，
+      // 过去只认 name="answertype" 的字符值，于是学习通永远判成单选，多选题只填一个字母 = 必错。
+      typeInput: 'input[id^="answertype"]',
       // 真交卷的按钮排在前面：学习通的 #tempsave 只是「暂存」，点它不等于交上去了
       submit: '.completeBtn, .btnSubmit, .submitBtn, #tempsave',
       submitOk: '.layui-layer-btn0, #popok, #toastok, #okBtn, .bluebtn, .cx_alert-blue, .confirm',
       richText: 'iframe',
+      // 单行 / 多行填空框：学习通把空格写成 ul .InpDIV 里的 input（有 .blankItemDiv 时）或 ul li textarea
+      blankInput: 'ul .InpDIV input, ul .InpDIV, .blankItemDiv input, .blankItemDiv textarea, ul li textarea',
       // 图文/文档任务点的「下一页」：真机上类名没有统一语义，靠 playDocPages 里那层
       // 「按钮文案像不像下一页 + 点完内容变不变」判断，乱点不如不点
       docNext: '.prev_next.next, .nextPage, #prevNextButton, a.next',
       docNextMode: 'content',
       // 学习通的弹题：videoquiz / ans-videoquiz 是它自己的类名，popup-quiz 是别家模板的写法
       videoQuiz: '.popup-quiz, .ans-videoquiz, .videoquiz, .ans-video-CQ-box',
-      // 学习通用 2 倍速经常出现「看完了但计时没走」，站点自己的判定只认 1 倍
-      rateCap: 1
+      // 倍速上限从 1 抬到 2：社区口径一致是「2 倍及以下安全，>2 会被判拖动进度、进度回退或清空」
+      // （OCS cx.ts 在倍速设置处写着「2 倍速及以下安全」，并把 >1 直接挂成风险提示）。
+      // 过去锁 1 倍是保守过头——本节 40 分钟的视频就得实等 40 分钟，1 倍速下「计时没走」照样会发生。
+      rateCap: 2,
+      // 任务点类型：给自检报「这一页有几个视频 / 几道测验 / 几篇文档」，而不是只说「本页没有播放器」。
+      // 选择器取自 OCS cx.ts 的 searchJob 任务点识别表。
+      jobs: {
+        video: '#video, #audio, #video_html5_api',
+        quiz: '.TiMu',
+        read: '#img.imglook',
+        slides: '.swiper-container',
+        link: '#hyperlink',
+        timing: 'iframe[name="bookifame"][src*="timing"]'
+      }
+    }
+  };
+
+  // 职教云 v2 的「下一节」：老版靠目录里的 <a href>，v2 是 Vue 路由 + 折叠模块，页面上没有链接可点。
+  // 这里只读**页面自己已经渲染出来的那棵树**（社区实现读的是同一个位置：`.coursePreviewIndex` 上的 __vue__），
+  // 不去猜后端接口参数：读不到就如实说读不到，绝不硬拼 URL 赌一把。
+  const IcveV2 = {
+    tree(doc) {
+      const root = doc || document;
+      const hosts = ['.coursePreviewIndex', '.coursePreview', '.kejianList'];
+      let list = null;
+      for (const sel of hosts) {
+        const el = root.querySelector(sel);
+        if (!el) continue;
+        try {
+          const vue = el.__vue__ || (el.__vueParentComponent && el.__vueParentComponent.proxy) || null;
+          if (vue && Array.isArray(vue.list)) { list = vue.list; break; }
+        } catch (_) { /* 换下一个宿主 */ }
+      }
+      if (!Array.isArray(list)) return [];
+      const out = [];
+      const walk = nodes => {
+        (nodes || []).forEach(node => {
+          if (!node || !node.id) return;
+          out.push({
+            id: String(node.id),
+            name: String(node.name || ''),
+            fileType: String(node.fileType || ''),
+            courseDesignId: String(node.courseDesignId || '')
+          });
+          if (Array.isArray(node.children) && node.children.length) walk(node.children);
+        });
+      };
+      walk(list);
+      return out;
+    },
+    currentId(loc) {
+      const l = loc || location;
+      return String(PlatformUtil.param(l, 'id') || PlatformUtil.param(l, 'cellId') || '');
+    },
+    // 往下找第一个「不是测验 / 讨论 / 考试」的节点：那几类要么要答题，要么不该被跳过时连播
+    next(loc, doc) {
+      const all = IcveV2.tree(doc);
+      if (!all.length) return { ok: false, error: 'v2 目录树读不到（页面没暴露），需要手动进下一节' };
+      const cur = IcveV2.currentId(loc);
+      const at = all.findIndex(node => node.id === cur);
+      if (at < 0) return { ok: false, error: `目录里找不到当前节 ${cur || '(空)'}，先别跳` };
+      for (let i = at + 1; i < all.length; i++) {
+        const node = all[i];
+        if (/测验|讨论|考试|作业/.test(node.fileType)) continue;
+        if (node.id === cur) continue;
+        return { ok: true, node };
+      }
+      return { ok: false, error: '这一门已经到最后一节' };
+    },
+    // 跳转前先记下「还要接着跑」，新页面加载后自动续上；URL 参数沿用页面自己用的那两个
+    goto(node, loc) {
+      const l = loc || location;
+      try {
+        const url = new URL(l.href);
+        url.searchParams.set('id', node.id);
+        if (node.courseDesignId) url.searchParams.set('courseDesignId', node.courseDesignId);
+        if (typeof MultiTask !== 'undefined' && MultiTask.markResume) MultiTask.markResume('icve', url.href);
+        l.replace(url.href);
+        return { ok: true, href: url.href };
+      } catch (err) {
+        return { ok: false, error: `拼不出下一节地址：${String(err && err.message || err)}` };
+      }
     }
   };
 
@@ -18887,7 +19015,88 @@ ${draftText}`;
       return { ok: false, error: '翻页按钮不在可翻状态（可能已经是末页）' };
     },
 
+    // 职教云 v2 课件阅读器（Element Plus）：页码写在 `.preview .page` 里（「上一页1/25下一页」），
+    // 翻页不是点按钮，而是调阅读器组件自己的 next() / skip()（在 .FilePreview / .guide / .teach 的 __vue__ 上）。
+    // 依据是社区实现在用的同一套（OCS zjy.ts watchFile）：读 1/25，翻一页，等一个间隔，到末页停。
+    // 站点按真实停留秒数记账，所以间隔不能被压到 0：翻太快等于没读。
+    async playV2Slides(doc, rules, readMs) {
+      const root = doc || document;
+      const pageEl = root.querySelector((rules && rules.slidePage) || '.preview .page');
+      if (!pageEl) return { ok: false, error: '本节没有课件阅读器页码' };
+      const parse = () => {
+        const text = SiteKit.text(pageEl).replace(/上一页|下一页|上一张|下一张/g, '');
+        const m = text.match(/(\d+)\s*[/／]\s*(\d+)/);
+        if (!m) return null;
+        const cur = Number(m[1]);
+        const total = Number(m[2]);
+        return cur > 0 && total > 0 && cur <= total ? { cur, total } : null;
+      };
+      const vueOf = () => {
+        const host = root.querySelector('.FilePreview, .guide, .teach, .preview');
+        try { return (host && host.__vue__) || null; } catch (_) { return null; }
+      };
+      const step = () => {
+        const vue = vueOf();
+        if (vue) {
+          for (const fn of ['next', 'skip']) {
+            try {
+              if (typeof vue[fn] === 'function') { vue[fn](); return 'vue'; }
+            } catch (_) { /* 换下一个方法 */ }
+          }
+        }
+        // 没有 Vue 实例时退回点「下一页」：只认按钮自己写的字，别把侧栏箭头点穿
+        const btns = Array.from(root.querySelectorAll('button, a, [role="button"]'));
+        const hit = btns.find(el => /^(下一页|下一张|next)$/i.test(SiteKit.text(el).trim()));
+        if (hit) { SiteKit.click(hit); return 'click'; }
+        return '';
+      };
+      let seen = parse();
+      if (!seen) return { ok: false, error: '页码读不出来（不是「1/25」这种格式）' };
+      if (seen.total > 400) return { ok: false, error: `页数 ${seen.total} 看着不像课件` };
+      const gap = Math.max(1200, Number(readMs) || Config.pptInterval || 3000);
+      let pages = 0;
+      while (seen.cur < seen.total) {
+        if (MultiTask.aborted) return { ok: pages > 0, pages, error: '已停止' };
+        const how = step();
+        if (!how) return { ok: pages > 0, pages, error: `第 ${seen.cur}/${seen.total} 页找不到翻页入口` };
+        await Utils.sleep(gap);
+        const now = parse();
+        if (!now) return { ok: false, pages, error: '翻页后页码读不出来' };
+        if (now.cur === seen.cur) {
+          // 翻不动就停：不在同一页上耗到天荒地老，也说清是哪个入口没生效
+          return { ok: pages > 0, pages, error: `停在 ${seen.cur}/${seen.total}（${how === 'vue' ? '组件 next() 没反应' : '按钮点了不动'}）` };
+        }
+        seen = now;
+        pages++;
+      }
+      return { ok: true, pages, total: seen.total };
+    },
+
     // 读题：题干 + 选项。学习通的题干常带 font-cxsecret（加密字体），先解再读。
+    // 学习通的题型编号（OCS cx.ts getQuestionType 实测）：数字不是通用标准，只在这一站成立，
+    // 所以两个映射分开写，认不出的编号一律 unknown——不猜题型，猜错就是整题白答。
+    typeOfNum(n) {
+      if (n === 0) return 'single';
+      if (n === 1) return 'multiple';
+      if (n === 3) return 'judgement';
+      if ([2, 4, 5, 6, 7, 8, 9, 10].indexOf(n) >= 0) return 'completion';
+      if (n === 11) return 'line';
+      if (n === 13) return 'sort';
+      if (n === 14) return 'fill';
+      if (n === 15) return 'reader';
+      if (n === 20) return 'common-options';
+      return 'unknown';
+    },
+    // 职教云写的是字符（singlechoice / multichoice / fillblank / bijudgement）
+    typeOfWord(word) {
+      const w = String(word || '');
+      if (/multi|多选|多项/i.test(w)) return 'multiple';
+      if (/judge|判断/i.test(w)) return 'judgement';
+      if (/fill|填空/i.test(w)) return 'completion';
+      if (/single|单选/i.test(w)) return 'single';
+      return 'unknown';
+    },
+
     readQuestions(doc, rules) {
       const out = [];
       SiteKit.scopes(doc).forEach(scope => {
@@ -18919,13 +19128,17 @@ ${draftText}`;
             out.push({ stem: stem.slice(0, 1200), options: [], decoded, masked: Boolean(masked), kind: 'blank', block });
             return;
           }
-          // 题型：职教云把 answertype 写在 input 上（singlechoice / multichoice / fillblank / bijudgement）
-          const hintEl = block.querySelector('input[name="answertype"], input[name="questionId"][answertype]');
-          const hint = String((hintEl && (hintEl.getAttribute('answertype') || hintEl.value)) || '');
+          // 题型：两站写法不同，先按站点的 typeInput 取，再退回通用写法。
+          // 学习通把题型写成**数字**放在 input[id^="answertype"] 的 value 上（OCS cx.ts 的 getQuestionType），
+          // 过去只认 name="answertype" 的字符值，于是学习通永远判成单选——多选题只填一个字母，必错。
+          const typeEl = (rules.typeInput && block.querySelector(rules.typeInput))
+            || block.querySelector('input[name="answertype"], input[name="questionId"][answertype]');
+          const typeRaw = String((typeEl && (typeEl.getAttribute('answertype') || typeEl.value)) || '').trim();
+          const type = /^\d+$/.test(typeRaw) ? MultiTask.typeOfNum(Number(typeRaw)) : MultiTask.typeOfWord(typeRaw);
           const boxes = block.querySelectorAll('input[type="checkbox"]').length;
           // 多选题只填一个字母就是错的，宁可不填，也别把「少选」当完成
-          const multi = /multi|多选|多项/i.test(hint) || boxes > 1;
-          out.push({ stem: stem.slice(0, 1200), options, decoded, masked: Boolean(masked), multi, block });
+          const multi = type === 'multiple' || boxes > 1;
+          out.push({ stem: stem.slice(0, 1200), options, decoded, masked: Boolean(masked), multi, type, block });
         });
       });
       return out;
@@ -18974,6 +19187,36 @@ ${draftText}`;
     },
 
     // 填空/简答：写进富文本编辑器（学习通、职教云都是 UEditor，正文在 iframe 里）
+    // 单行 / 多行填空框（不是富文本）：学习通 `ul .InpDIV` 里的 input、职教云 `[name="fillblankTitle"]`。
+    // 直接赋 value 在 Vue/React 页面上不触发双向绑定，提交时站点读到的还是空——必须走原型上的原生 setter，
+    // 再补 input / change / blur 三个事件，最后回读确认。回读对不上就报错，不当作填过。
+    fillBlankField(block, rules, text) {
+      const sel = (rules && rules.blankInput) || 'input[type="text"], input:not([type]), textarea';
+      let el = null;
+      try { el = block && block.querySelector ? block.querySelector(sel) : null; } catch (_) { el = null; }
+      // 选择器可能命中「包着输入框的容器」（职教云把题干和输入框放在同一个 [name] 节点下），
+      // 往 div/span 上写 value 只会挂个自定义属性、回读还能对得上——那是假成功。只认真正的表单元素。
+      if (el && !/^(INPUT|TEXTAREA)$/.test(String(el.tagName || ''))) {
+        try { el = el.querySelector('input, textarea'); } catch (_) { el = null; }
+      }
+      if (!el || !/^(INPUT|TEXTAREA)$/.test(String(el.tagName || ''))) return { ok: false, error: '没找到填空框' };
+      const value = String(text == null ? '' : text).trim();
+      if (!value) return { ok: false, error: '答案为空' };
+      try {
+        const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+        if (desc && typeof desc.set === 'function') desc.set.call(el, value);
+        else el.value = value;
+      } catch (_) {
+        try { el.value = value; } catch (__) { return { ok: false, error: '写不进 value' }; }
+      }
+      ['input', 'change', 'blur'].forEach(type => {
+        try { el.dispatchEvent(new Event(type, { bubbles: true })); } catch (_) { /* ignore */ }
+      });
+      const back = String(el.value || '');
+      return back.includes(value.slice(0, 6)) ? { ok: true, via: 'field' } : { ok: false, error: '写入后回读对不上' };
+    },
+
     fillRichText(doc, rules, text) {
       const top = doc || document;
       // 学习通的答题区是 UEditor：它有自己的内容模型，只改 iframe 里的 body 提交时会被它自己那份覆盖掉。
@@ -19030,9 +19273,17 @@ ${draftText}`;
       const out = { total: blanks.length, filled: 0, failed: 0, skipped: 0, notes: [] };
       const targets = [];
       (blanks || []).forEach((q, i) => {
+        const block = q && q.block;
         let editor = null;
-        try { editor = q.block && q.block.querySelector ? q.block.querySelector(rules.richText) : null; } catch (_) { editor = null; }
-        if (editor) targets.push({ q, i, editor });
+        try { editor = block && block.querySelector ? block.querySelector(rules.richText) : null; } catch (_) { editor = null; }
+        if (editor) { targets.push({ q, i, editor, field: false }); return; }
+        // 没有富文本编辑器的，退到「单行填空框」：学习通与职教云的填空大多是 input / textarea，
+        // 过去这类整题算 skipped，真机表现就是「填空题永远空着」。
+        if (rules.blankInput && block && block.querySelector) {
+          let field = null;
+          try { field = block.querySelector(rules.blankInput); } catch (_) { field = null; }
+          if (field) targets.push({ q, i, editor: field, field: true });
+        }
       });
       out.skipped = out.total - targets.length;
       if (!targets.length) return out;
@@ -19056,7 +19307,9 @@ ${draftText}`;
         const t = targets[k];
         const text = got.get(k);
         if (!text) { out.failed++; continue; }
-        const res = MultiTask.fillRichText(t.q.block, rules, text);
+        const res = t.field
+          ? MultiTask.fillBlankField(t.q.block, rules, text)
+          : MultiTask.fillRichText(t.q.block, rules, text);
         if (res.ok) out.filled++;
         else { out.failed++; if (res.error) out.notes.push(res.error); }
       }
@@ -19342,7 +19595,29 @@ ${draftText}`;
       let questions = [];
       try { questions = MultiTask.readQuestions(document, rules); } catch (_) { questions = []; }
       const decoded = questions.filter(q => q.decoded).length;
-      parts.push(questions.length ? `题目 ${questions.length} 道${decoded ? `（其中 ${decoded} 道解开了加密字体）` : ''}` : '本页没有题目');
+      const multiCount = questions.filter(q => q.multi).length;
+      if (questions.length) {
+        const tail = [decoded ? `${decoded} 道解开了加密字体` : '', multiCount ? `${multiCount} 道多选` : ''].filter(Boolean).join('、');
+        parts.push(`题目 ${questions.length} 道${tail ? `（${tail}）` : ''}`);
+      } else {
+        // 只说「没有题目」分不清「这一页确实没题」和「题在另一层 iframe 里没读到」
+        const layers = (SiteKit && typeof SiteKit.questionLayers === 'function')
+          ? SiteKit.questionLayers(document, rules)
+          : '分层统计不可用';
+        parts.push(`本页没有题目（${layers}）`);
+      }
+      // 任务点分类型报数：这一页到底有视频 / 测验 / 课件，和「本页没有播放器」不是一回事
+      const jobs = rules.jobs || null;
+      if (jobs) {
+        const JOB_LABEL = { video: '视频', quiz: '测验', read: '文档', slides: '课件', link: '链接', timing: '计时阅读' };
+        const seen = [];
+        Object.keys(jobs).forEach(key => {
+          let n = 0;
+          try { SiteKit.scopes(document).forEach(scope => { n += scope.querySelectorAll(jobs[key]).length; }); } catch (_) { n = 0; }
+          if (n) seen.push(`${JOB_LABEL[key] || key} ${n}`);
+        });
+        if (seen.length) parts.push(`任务点：${seen.join(' / ')}`);
+      }
       let items = [];
       try { items = MultiTask.scan(document, rules); } catch (_) { items = []; }
       const todo = items.filter(item => !item.done).length;
@@ -19468,6 +19743,13 @@ ${draftText}`;
         const video = await MultiTask.playNativeVideo(host, document, { rate: MultiTask.rateFor(rules) });
         if (video.ok) played.push('视频');
       }
+      // 职教云 v2 的 PPT / 文档不是「点下一页」，是阅读器页码 + 组件 next()。
+      // 放在 native video 之后、老版 docPages 之前：先试页码那套，读不到页码（返回 error）再走老路。
+      if (!played.length && siteId === 'icve') {
+        const slides = await MultiTask.playV2Slides(document, rules, Config.pptInterval);
+        if (slides.ok) played.push(`课件 ${slides.pages + 1}/${slides.total} 页`);
+        else if (slides.error && !/没有课件阅读器页码/.test(slides.error)) panel.log(`📄 课件翻页没跑完：${slides.error}`);
+      }
       if (!played.length) {
         const doc2 = await MultiTask.playDocPages(document, rules);
         if (doc2.ok) played.push(`图文 ${doc2.pages} 页`);
@@ -19511,6 +19793,23 @@ ${draftText}`;
           parts.push(`跳到下一节「${next.name}」`);
         } else if (next) {
           parts.push('下一节就是本页，先别跳，免得原地打转');
+        }
+      }
+      // 职教云 v2 走另一条路：页面上没有 <a href> 目录，scan 必然扫出 0 节，
+      // 上面那条「还有没做完的节」永远为假——过去的结果就是 v2 刷完一节停在那里等人点。
+      // 这里改读页面自己那棵树找下一节；读不到就明说读不到，不硬拼地址赌一把。
+      if (!advanced && !todo && options.advance !== false && siteId === 'icve' && /^v2-/.test(kind) && played.length) {
+        const nx = IcveV2.next(location, document);
+        if (nx.ok) {
+          const moved = IcveV2.goto(nx.node, location);
+          if (moved.ok) {
+            advanced = { name: nx.node.name, href: moved.href };
+            parts.push(`跳到下一节「${nx.node.name}」`);
+          } else {
+            panel.log(`➡️ 没法自动进下一节：${moved.error}`);
+          }
+        } else {
+          panel.log(`➡️ 没法自动进下一节：${nx.error}`);
         }
       }
       if (!advanced) MultiTask.clearResume();

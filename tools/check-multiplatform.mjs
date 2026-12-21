@@ -377,8 +377,11 @@ ok('日志里点名了多选题', logs.some(line => /多选题/.test(line)));
 ok('填空/主观题也如实记一笔', logs.some(line => /填空/.test(line)));
 
 // ---------- 学习通：以页面自己的 isUnFinishJob 为准 ----------
-ok('学习通倍速压到 1 倍', navTask.rateFor(SiteRules.chaoxing) === 1);
-ok('智慧职教不额外限速', navTask.rateFor(SiteRules.icve) === 2);
+// 倍速上限按社区实测口径改过：学习通 2 倍及以下安全，>2 会被判「拖动进度」导致回退/清空
+// （OCS cx.ts 在倍速设置处写着「2 倍速及以下安全」）；过去锁 1 倍是保守过头。
+ok('学习通倍速上限是 2 倍', navTask.rateFor(SiteRules.chaoxing) === 2);
+// 职教云相反：改 playbackRate 只改画面，站点按真实秒数记账（OCS zjy.ts：「职教云无法使用倍速」）
+ok('智慧职教锁 1 倍速', navTask.rateFor(SiteRules.icve) === 1);
 document.body.innerHTML = '<video></video>';
 let jobCalls = 0;
 window.isUnFinishJob = () => { jobCalls++; return jobCalls < 3; };
