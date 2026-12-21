@@ -63,8 +63,8 @@ ok('学习通认章节任务点页', cx.detectPage(at('mooc1.chaoxing.com', '/kn
 ok('学习通考试页标成不建议自动作答', /不建议/.test(cx.detectPage(at('mooc1.chaoxing.com', '/exam/test/reVersionTestStartNew', '?courseId=1')).label));
 
 // ---- 缺钩子的降级 ----
-ok('没实现的钩子不抛异常，只返回 ok:false', await (async () => {
-  const r = await Platform.current(at('mooc.icve.com.cn', '/study/index.html')).playMedia();
+ok('没实现的钩子不抛异常，只返回 ok:false（雨课堂的播放钩子仍归原流程）', await (async () => {
+  const r = await Platform.current(at('www.yuketang.cn', '/v2/web/index')).playMedia();
   return r && r.ok === false && /播放/.test(r.error);
 })());
 ok('已实现 detectPage 的适配器不带默认空壳', typeof icve.detectPage === 'function' && icve.detectPage(at('mooc.icve.com.cn', '/study/index.html')).kind !== 'other');
@@ -76,7 +76,7 @@ ok('@match 覆盖三个平台',
   && /@match\s+\*:\/\/\*\.chaoxing\.com\/\*/.test(src));
 ok('boot 里先认平台再挂面板', /const platform = Platform\.current\(\);/.test(src));
 ok('不在支持站点时不注入', /当前站点不在支持范围/.test(src));
-ok('新平台只做页面识别，不假装能刷课', /本平台暂时只做到页面识别/.test(src));
+ok('新平台按钮接到任务引擎，不是假按钮', /点\[开始刷课\]：先播本页视频/.test(src));
 
 console.log(`\n平台适配：${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);

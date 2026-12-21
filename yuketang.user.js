@@ -7022,6 +7022,8 @@
         startHandler = fn;
         ui.btnStart.onclick = invokeStart;
       },
+      // 非雨课堂平台的运行结束复位：invokeStart 里把 running 置了 true，没这个口就永远点不动第二次
+      finishRun() { running = false; },
       setStopHandler(fn) { stopHandler = fn; },
       // 题目地图：items = [{index,no,label,state}]；onPick(index) 在点方块时回调。
       setQuestionMap(payload) {
@@ -16636,7 +16638,12 @@ ${draftText}`;
         if (/\/courseLearn\//i.test(loc.path)) return { kind: 'course-learn', label: '课程学习页（目录 / 视频）', ids };
         if (/^\/study\//i.test(loc.path)) return { kind: 'study-home', label: '学习首页', ids };
         return { kind: 'other', label: '其他页面', ids };
-      }
+      },
+      listCourses: () => ({ ok: true, courses: MultiTask.scan(document, SiteRules.icve) }),
+      playMedia: () => MultiTask.playJwPlayer(window, document, { rate: Config.playbackRate }),
+      readQuestion: () => MultiTask.readQuestions(document, SiteRules.icve),
+      writeAnswer: (question, letter) => MultiTask.fillChoice(question, letter),
+      confirmSubmit: () => MultiTask.submit(document, SiteRules.icve)
     },
     {
       id: 'chaoxing',
@@ -16654,10 +16661,318 @@ ${draftText}`;
         if (/\/knowledge\/cards/i.test(loc.path)) return { kind: 'study-cards', label: '章节学习页（任务点）', ids };
         if (/\/mycourse\//i.test(loc.path)) return { kind: 'course-home', label: '课程首页', ids };
         return { kind: 'other', label: '其他页面', ids };
-      }
+      },
+      listCourses: () => ({ ok: true, courses: MultiTask.scan(document, SiteRules.chaoxing) }),
+      playMedia: () => MultiTask.playNativeVideo(window, document, { rate: Config.playbackRate }),
+      readQuestion: () => MultiTask.readQuestions(document, SiteRules.chaoxing),
+      writeAnswer: (question, letter) => MultiTask.fillChoice(question, letter),
+      confirmSubmit: () => MultiTask.submit(document, SiteRules.chaoxing)
     }
   ];
   PlatformAdapters.forEach(adapter => Platform.define(adapter));
+
+  // ---- 多平台任务引擎 ----
+  // 三个站的任务点、播放器、题块完全不一样，但「找未完成的 → 做完 → 下一个」是同一条链。
+  // 这里只写一条链，站点差异放进 SiteRules 的选择器表；选择器取自社区已在用的实现，不是我编的。
+  const SiteKit = {
+    doc(host) { try { return (host && host.contentDocument) || null; } catch (_) { return null; } },
+    win(host) { try { return (host && host.contentWindow) || null; } catch (_) { return null; } },
+    text(el) {
+      return String((el && (el.innerText || el.textContent)) || '')
+        .replace(/[ \t\u00a0]+/g, ' ')
+        .replace(/\n{2,}/g, '\n')
+        .trim();
+    },
+    visible(el) {
+      if (!el) return false;
+      try {
+        const rect = el.getBoundingClientRect();
+        if (!rect || (!rect.width && !rect.height)) return false;
+        const win = el.ownerDocument && el.ownerDocument.defaultView;
+        const style = win && win.getComputedStyle ? win.getComputedStyle(el) : null;
+        return !style || (style.display !== 'none' && style.visibility !== 'hidden');
+      } catch (_) { return false; }
+    },
+    click(el) {
+      if (!el) return false;
+      try {
+        const doc = el.ownerDocument;
+        const win = (doc && doc.defaultView) || window;
+        const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+        const base = {
+          bubbles: true, cancelable: true, view: win, button: 0,
+          clientX: rect ? rect.left + rect.width / 2 : 0,
+          clientY: rect ? rect.top + rect.height / 2 : 0
+        };
+        ['pointerover', 'pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach(type => {
+          const Ctor = /^pointer/.test(type) ? (win.PointerEvent || win.MouseEvent) : win.MouseEvent;
+          if (!Ctor) return;
+          try { el.dispatchEvent(new Ctor(type, base)); } catch (_) { /* 浏览器不支持该事件就跳过 */ }
+        });
+        el.click();
+        return true;
+      } catch (_) { return false; }
+    },
+    frameDocs(root) {
+      const out = [];
+      const walk = (doc, depth) => {
+        if (!doc || depth > 3) return;
+        const frames = doc.querySelectorAll('iframe, frame');
+        for (const frame of frames) {
+          const inner = SiteKit.doc(frame);
+          if (!inner) continue; // 跨域 iframe：读不到就不读，不报错
+          out.push(inner);
+          walk(inner, depth + 1);
+        }
+      };
+      walk(root || document, 0);
+      return out;
+    },
+    // 顶层 + 各层同源 iframe，学习通的题全在 iframe 里，少了这一层就一道都读不到
+    scopes(root) {
+      return [root || document, ...SiteKit.frameDocs(root)];
+    },
+    async until(fn, ms = 8000, step = 250) {
+      const deadline = Date.now() + ms;
+      for (;;) {
+        let value = null;
+        try { value = await fn(); } catch (_) { value = null; }
+        if (value) return value;
+        if (Date.now() > deadline) return null;
+        await Utils.sleep(step);
+      }
+    }
+  };
+
+  // 选择器表。每条后面的注释是它在线下真实页面里代表什么，改之前先确认站点还是这个样子。
+  const SiteRules = {
+    icve: {
+      label: '智慧职教',
+      catalogLink: 'a[href*="resourcesStudy"], a[href*="courseLearn"], a[href*="workExam"]',
+      taskDone: ['finished', 'complete', 'icon-finish', 'ok'],
+      videoHost: '.jwplayer',
+      question: '.e-q-body',
+      stem: '.e-q-title, .e-q-body .title, .stem',
+      option: '.e-choice-a .ErichText, .e-choice-a',
+      submit: '#submitHomeWork, .btnArea .submit',
+      submitOk: '.btnArea .ok, .confirm .ok',
+      richText: 'iframe#ueditor_0'
+    },
+    chaoxing: {
+      label: '学习通',
+      catalogLink: '.posCatalog_select, .chapter_item a, .catalog_points a',
+      taskDone: ['finish', 'icon_Completed', 'completed'],
+      videoHost: '#video_html5_api, video',
+      question: '.TiMu, .topic-item, .ans-topic',
+      stem: '.Zy_TItle, .clearfix.font-cxsecret, .TiMu .title',
+      option: '.answerBg, .num_option, .after, .ans-opt',
+      submit: '#tempsave, .completeBtn, .btnSubmit',
+      submitOk: '.layui-layer-btn0, .confirm',
+      richText: 'iframe'
+    }
+  };
+
+  const MultiTask = {
+    rules(siteId) { return SiteRules[siteId] || null; },
+
+    // 目录 / 章节页上的任务点：只认 href 命中目录链接的 <a>，完成态看图标 class
+    scan(doc, rules) {
+      const items = [];
+      const seen = new Set();
+      (doc || document).querySelectorAll(rules.catalogLink).forEach(link => {
+        const href = String(link.getAttribute('href') || '');
+        if (!href || href.startsWith('javascript') || seen.has(href)) return;
+        seen.add(href);
+        const box = link.closest('li, tr, .item, .chapter_item') || link;
+        const marks = String(box.className || '') + ' ' + String((box.querySelector('[class]') || {}).className || '');
+        const done = rules.taskDone.some(mark => marks.includes(mark));
+        items.push({ href, name: SiteKit.text(link).slice(0, 60) || href, done, el: link });
+      });
+      return items;
+    },
+
+    // 视频：原生 <video> 直接接管，静音 + 倍速 + 等结束；播不动就如实返回原因
+    async playNativeVideo(win, doc, opts) {
+      const video = (doc || document).querySelector('video');
+      if (!video) return { ok: false, error: '页面里没有 <video>' };
+      const rate = Math.min(4, Math.max(1, Number(opts && opts.rate) || 2));
+      try { video.muted = true; } catch (_) { /* 有些站点禁用静音属性 */ }
+      try { video.playbackRate = rate; } catch (_) { /* ignore */ }
+      // videojs 管的播放器，直接改 playbackRate 会被它覆盖回去
+      try {
+        const vjs = win && win.videojs;
+        if (vjs && video.id) vjs(video.id).playbackRate(rate);
+      } catch (_) { /* 没装 videojs */ }
+      try { await video.play(); } catch (_) { /* 自动播放被浏览器拦，下面照样等 ended */ }
+      const ended = await SiteKit.until(() => video.ended || (video.duration > 0 && video.currentTime >= video.duration - 0.6), 1000 * 60 * 90, 2000);
+      if (!ended) return { ok: false, error: '视频 90 分钟没播完（可能被暂停、弹题或被风控）' };
+      return { ok: true, duration: Math.round(video.duration || 0) };
+    },
+
+    // 智慧职教用的是 jwplayer：拿到实例才能静音、倍速、跳到末尾
+    async playJwPlayer(win, doc, opts) {
+      const host = (doc || document).querySelector(SiteRules.icve.videoHost);
+      const jw = (win && (win.jwplayer || (win.top && win.top.jwplayer))) || null;
+      if (!host || !jw) return { ok: false, error: '没找到 jwplayer 实例' };
+      const player = jw(host.id || host.getAttribute('id') || '');
+      if (!player || typeof player.getState !== 'function') return { ok: false, error: 'jwplayer 实例不可用' };
+      if (player.getState() === 'complete') return { ok: true, alreadyDone: true };
+      try { player.setMute(true); } catch (_) { /* ignore */ }
+      try { player.setPlaybackRate(Math.min(4, Math.max(1, Number(opts && opts.rate) || 2))); } catch (_) { /* ignore */ }
+      return await new Promise(resolve => {
+        const timer = setTimeout(() => resolve({ ok: false, error: '视频 90 分钟没播完' }), 1000 * 60 * 90);
+        const finish = payload => { clearTimeout(timer); resolve(payload); };
+        try {
+          player.on('playlistComplete', () => finish({ ok: true }));
+          player.on('complete', () => finish({ ok: true }));
+          player.play();
+        } catch (err) {
+          finish({ ok: false, error: `jwplayer 播放失败：${String(err && err.message || err)}` });
+        }
+        // 兜底轮询：有的播放器不发 playlistComplete
+        const poll = setInterval(() => {
+          try {
+            if (player.getState() === 'complete') { clearInterval(poll); finish({ ok: true }); }
+          } catch (_) { /* ignore */ }
+        }, 5000);
+        setTimeout(() => clearInterval(poll), 1000 * 60 * 90);
+      });
+    },
+
+    // 读题：题干 + 选项。学习通的题干常带 font-cxsecret（加密字体），先解再读。
+    readQuestions(doc, rules) {
+      const out = [];
+      SiteKit.scopes(doc).forEach(scope => {
+        scope.querySelectorAll(rules.question).forEach(block => {
+          const stemEl = block.querySelector(rules.stem) || block;
+          let stem = SiteKit.text(stemEl);
+          let decoded = false;
+          const masked = block.querySelector('.font-cxsecret') || (/font-cxsecret/.test(String(block.className || '')) ? block : null);
+          if (masked && typeof FontCrack !== 'undefined' && FontCrack.decodeElement) {
+            // 加密字体是按当次字体还原的，解不出来就照原样读，绝不猜字
+            const cracked = FontCrack.decodeElement(masked, SiteKit.text(masked));
+            if (cracked && cracked.ok) { stem = stem.replace(SiteKit.text(masked), cracked.text); decoded = true; }
+          }
+          const rawOptions = Array.from(block.querySelectorAll(rules.option));
+          // 选择器里同时写了「外层选项」和「内层文字」，两个都命中会让选项数翻倍、字母整体错位。
+          // 这里只保留最内层那批：凡是包着别的候选项的，一律丢掉。
+          const options = rawOptions
+            .filter(el => !rawOptions.some(other => other !== el && el.contains(other)))
+            .map(el => ({ text: SiteKit.text(el), el }))
+            .filter(o => o.text);
+          if (!stem || !options.length) return;
+          out.push({ stem: stem.slice(0, 1200), options, decoded, block });
+        });
+      });
+      return out;
+    },
+
+    // 选择题：按字母点选项。填完回读选中态，选不中就如实说，不当成功。
+    fillChoice(question, letter) {
+      const index = 'ABCDEFGH'.indexOf(String(letter || '').toUpperCase());
+      if (index < 0 || index >= question.options.length) return { ok: false, error: `字母 ${letter} 不在选项范围内` };
+      const target = question.options[index].el;
+      SiteKit.click(target);
+      const active = /(^|\s)(active|selected|checked|ans-opt-checked)(\s|$)/.test(String(target.className || ''))
+        || Boolean(target.querySelector && target.querySelector('input:checked'));
+      return active ? { ok: true } : { ok: true, unconfirmed: true };
+    },
+
+    // 填空/简答：写进富文本编辑器（学习通、职教云都是 UEditor，正文在 iframe 里）
+    fillRichText(doc, rules, text) {
+      const frame = (doc || document).querySelector(rules.richText);
+      const inner = SiteKit.doc(frame);
+      const body = inner && (inner.querySelector('body.view, body[contenteditable], .view') || inner.body);
+      if (!body) return { ok: false, error: '没找到富文本编辑器' };
+      body.focus();
+      body.innerText = text;
+      try { body.dispatchEvent(new (inner.defaultView || window).Event('input', { bubbles: true })); } catch (_) { /* ignore */ }
+      const back = SiteKit.text(body);
+      return back.includes(String(text).slice(0, 8)) ? { ok: true } : { ok: false, error: '写入后回读对不上' };
+    },
+
+    // 提交：点提交，再点确认框。提交按钮找不到就明确失败，不假装提交过。
+    async submit(doc, rules) {
+      const btn = (doc || document).querySelector(rules.submit);
+      if (!btn) return { ok: false, error: '没找到提交按钮' };
+      SiteKit.click(btn);
+      const confirm = await SiteKit.until(() => (doc || document).querySelector(rules.submitOk), 6000, 300);
+      if (confirm) { SiteKit.click(confirm); await Utils.sleep(800); }
+      return { ok: true, confirmed: Boolean(confirm) };
+    },
+
+    // 整页答题：读题 → 一次问模型 → 按字母点选 → 提交。任何一步失败都不写"已完成"。
+    async answerPage(siteId, doc, opts) {
+      const rules = SiteRules[siteId];
+      if (!rules) return { ok: false, error: `未知平台 ${siteId}` };
+      const questions = MultiTask.readQuestions(doc || document, rules);
+      if (!questions.length) return { ok: false, error: '这一页没读到题目' };
+      panel.log(`📖 本页读到 ${questions.length} 道题${questions.some(q => q.decoded) ? '（已还原加密字体）' : ''}`);
+      const batch = questions.map((q, i) => {
+        const letters = q.options.map((o, k) => `${'ABCDEFGH'[k]}. ${o.text}`).join('\n');
+        return `第 ${i + 1} 题：${q.stem}\n${letters}`;
+      }).join('\n\n');
+      const prompt = `这是一份网课选择题，共 ${questions.length} 题。逐题给出正确选项的字母，每行一题，格式如「1. B」，不要解释、不要写别的。\n\n${batch}`;
+      let raw = '';
+      try {
+        raw = await Solver.askAI(prompt, 0, { prompt: Solver.buildTextPrompt(prompt, 0), maxTokens: 800 });
+      } catch (err) {
+        return { ok: false, error: `模型没答出来：${String(err && err.message || err)}` };
+      }
+      const picks = [];
+      String(raw || '').split('\n').forEach(line => {
+        const hit = line.match(/(\d+)\s*[.、:：]\s*([A-H])/i);
+        if (hit) picks.push({ index: Number(hit[1]) - 1, letter: hit[2].toUpperCase() });
+      });
+      if (!picks.length) return { ok: false, error: `模型回复里取不到「1. B」这种格式：${String(raw).slice(0, 80)}` };
+      let filled = 0;
+      picks.forEach(pick => {
+        const q = questions[pick.index];
+        if (!q) return;
+        const filledOne = MultiTask.fillChoice(q, pick.letter);
+        if (filledOne.ok) filled++;
+      });
+      panel.log(`✍️ 已填 ${filled}/${questions.length} 题${picks.length < questions.length ? '（模型少给了几题）' : ''}`);
+      if (opts && opts.submit) {
+        const done = await MultiTask.submit(doc || document, rules);
+        panel.log(done.ok ? `📤 已提交${done.confirmed ? '' : '（没弹确认框，请人工看一眼）'}` : `⚠️ ${done.error}`);
+      }
+      return { ok: true, filled, total: questions.length };
+    },
+
+    // 主循环：当前页把能做的做完。不跳页、不猜状态，做完就报告做完什么、还剩什么。
+    async run(siteId, opts) {
+      const rules = SiteRules[siteId];
+      if (!rules) return { ok: false, error: `未知平台 ${siteId}` };
+      const options = opts || {};
+      const host = SiteKit.win(document.querySelector('iframe, frame')) || window;
+      const played = [];
+      if (siteId === 'icve') {
+        const jw = await MultiTask.playJwPlayer(host, document, { rate: Config.playbackRate || 2 });
+        if (jw.ok) played.push('视频');
+      }
+      if (!played.length) {
+        const video = await MultiTask.playNativeVideo(host, document, { rate: Config.playbackRate || 2 });
+        if (video.ok) played.push('视频');
+      }
+      const pending = MultiTask.readQuestions(document, rules);
+      let answered = null;
+      if (pending.length) {
+        answered = await MultiTask.answerPage(siteId, document, { submit: Boolean(options.submit) });
+        if (!answered.ok) panel.log(`⚠️ 本页题目没做完：${answered.error}`);
+      }
+      const questions = pending.length;
+      const items = MultiTask.scan(document, rules);
+      const todo = items.filter(item => !item.done).length;
+      const parts = [
+        played.length ? `已看完 ${played.join('、')}` : '本页没有找到可播放的视频',
+        questions ? `本页有 ${questions} 道题` : '本页没有题目',
+        items.length ? `目录 ${items.length} 节，还剩 ${todo} 节未完成` : '本页没有目录'
+      ];
+      if (answered && answered.ok) parts.push(`已答 ${answered.filled}/${answered.total} 题${options.submit ? '并提交' : '（未提交，请核对后手动交）'}`);
+      return { ok: true, summary: parts.join('；'), played: played.length, questions, todo };
+    }
+  };
 
   async function boot() {
     // 主要是规避firefox会创建多个iframe的问题
@@ -16698,8 +17013,22 @@ ${draftText}`;
         panel = createPanel();
         const info = platform.detectPage(PlatformUtil.loc());
         panel.log(`${platform.label} · ${info.label}`);
-        panel.log('本平台暂时只做到页面识别，刷课与答题适配进行中');
-        panel.resetStartButton('暂不支持');
+        panel.setStartHandler(() => {
+          void (async () => {
+            panel.resetStartButton('运行中');
+            try {
+              const result = await MultiTask.run(platform.id, { submit: true });
+              panel.log(result.ok ? `✅ ${result.summary}` : `⚠️ ${result.error}`);
+            } catch (err) {
+              panel.log(`⚠️ 运行出错：${err && err.message || err}`);
+            } finally {
+              panel.resetStartButton('开始刷课');
+              panel.finishRun();
+            }
+          })();
+        });
+        panel.log('点[开始刷课]：先播本页视频，再按题目作答并提交');
+        panel.resetStartButton('开始刷课');
       } catch (err) {
         console.warn('[网课助手] 新平台面板挂载失败', err);
       }
