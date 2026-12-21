@@ -153,7 +153,7 @@ document.body.innerHTML = `
 `;
 const answered = await MultiTask.answerPage('icve', document, {});
 ok('整页答题按模型给的字母填了 2 题', answered.ok === true && answered.filled === 2, JSON.stringify(answered));
-ok('答题过程留了日志', logs.some(line => /本页读到 2 道题/.test(line)));
+ok('答题过程留了日志', logs.some(line => /本页读到 2 道选择题/.test(line)));
 
 const buildBad = new Function(
   'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'document', 'window', 'location',
@@ -326,7 +326,7 @@ const blocked = document.querySelector('#answer2');
 Object.defineProperty(blocked, 'value', { get: () => '', set: () => {} });
 const gate = await navTask.answerPage('chaoxing', document, { submit: true });
 ok('有题没填进模型时不提交', gate.ok === true && gate.submitted === false && gate.holes >= 1, JSON.stringify(gate));
-ok('不提交时日志说清还有几题', logs.some(line => /没填进题目模型/.test(line)));
+ok('不提交时日志说清还有几题', logs.some(line => /没写进题目模型/.test(line)));
 
 // 两题都写得进才提交
 document.body.innerHTML = `
@@ -373,7 +373,7 @@ ok('多选题被认出来', examQs[1].multi === true);
 ok('填空空位换成下划线再交给模型', /____/.test(examQs[2].stem) && !/※/.test(examQs[2].stem), examQs[2].stem);
 const examAns = await navTask.answerPage('icve', document, { submit: false });
 ok('多选题不进模型、只答单选那一题', examAns.ok === true && examAns.filled === 1, JSON.stringify(examAns));
-ok('日志点名多选题要人工作答', logs.some(line => /多选题/.test(line)));
+ok('日志里点名了多选题', logs.some(line => /多选题/.test(line)));
 ok('填空/主观题也如实记一笔', logs.some(line => /填空/.test(line)));
 
 // ---------- 学习通：以页面自己的 isUnFinishJob 为准 ----------
@@ -572,6 +572,124 @@ const onBuild = new Function(
   document, window, window.location, { getFeatureConf: () => ({ autoAI: true }) }).MultiTask;
 const onRes = await onBuild.answerPage('icve', document, { submit: false });
 ok('AI 开着才发请求并填题', onRes.filled === 1 && autoCalls === 1, JSON.stringify({ onRes, autoCalls }));
+
+// ---------- 填空 / 主观题：写进题块自己的编辑器 ----------
+document.body.innerHTML = `
+  <div class="e-q-body">
+    <div class="e-q-title">1. 报关需要提交什么单据？</div>
+    <iframe id="ueditor_0"></iframe>
+  </div>
+  <div class="e-q-body">
+    <div class="e-q-title">2. 运输方式有哪几种？</div>
+  </div>`;
+const ueDoc = document.querySelector('iframe#ueditor_0').contentDocument;
+ueDoc.body.setAttribute('contenteditable', 'true');
+const subjBuild = new Function(
+  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'document', 'window', 'location',
+  `${obj('SiteKit')}\n${obj('SiteRules')}\n${obj('MultiTask')}\nreturn { MultiTask };`
+)(stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack,
+  { buildTextPrompt: t => t, askAI: async () => '1. 报关单、发票、装箱单' }, document, window, window.location).MultiTask;
+const blanks = subjBuild.readQuestions(document, SiteRules.icve);
+ok('填空/主观题被单独识别', blanks.length === 2 && blanks.every(q => q.kind === 'blank'), JSON.stringify(blanks.map(q => q.kind)));
+const subjRes = await subjBuild.fillBlanks(blanks, SiteRules.icve, document);
+ok('有编辑器的题写进去了', subjRes.filled === 1, JSON.stringify(subjRes));
+ok('没编辑器的题算「留给人」而不是失败', subjRes.skipped === 1 && subjRes.failed === 0, JSON.stringify(subjRes));
+ok('答案真的落进 iframe 里', /报关单/.test(ueDoc.body.textContent), ueDoc.body.textContent);
+
+// 只填空、没有选择题的页面：不再一句「填不了」甩手
+const onlyBlank = await subjBuild.answerPage('icve', document, { submit: true });
+ok('只有主观题的页面也会去写，并拦下提交', onlyBlank.ok === true && onlyBlank.submitted === false && onlyBlank.subjOpen === 1, JSON.stringify(onlyBlank));
+
+// ---------- 选择题答案缓存：问过的不再问 ----------
+let cacheMap = {};
+let modelCalls = 0;
+const cacheBuild = new Function(
+  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'document', 'window', 'location', 'Store',
+  `${obj('SiteKit')}\n${obj('SiteRules')}\n${obj('MultiTask')}\nreturn { MultiTask };`
+)(stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack,
+  { buildTextPrompt: t => t, askAI: async () => { modelCalls++; return '1. B'; } },
+  document, window, window.location, {
+    getFeatureConf: () => ({ autoAI: true }),
+    hashAnswerKey: text => 'k' + String(text).length + ':' + String(text).slice(0, 12),
+    getCachedAnswer: key => cacheMap[key] || '',
+    setCachedAnswer: (key, value) => { cacheMap[key] = value; }
+  }).MultiTask;
+
+document.body.innerHTML = `
+  <div class="e-q-body"><div class="e-q-title">1. 运输方式？</div>
+    <div class="e-choice-a"><span class="ErichText">A. 公路</span></div>
+    <div class="e-choice-a"><span class="ErichText">B. 快递</span></div>
+  </div>`;
+const firstPass = await cacheBuild.answerPage('icve', document, { submit: false });
+ok('第一次问模型并写缓存', firstPass.filled === 1 && modelCalls === 1 && Object.keys(cacheMap).length === 1, JSON.stringify({ firstPass, modelCalls, cacheMap }));
+document.body.innerHTML = `
+  <div class="e-q-body"><div class="e-q-title">1. 运输方式？</div>
+    <div class="e-choice-a"><span class="ErichText">A. 公路</span></div>
+    <div class="e-choice-a"><span class="ErichText">B. 快递</span></div>
+  </div>`;
+const secondPass = await cacheBuild.answerPage('icve', document, { submit: false });
+ok('同一页第二次不再问模型', secondPass.filled === 1 && modelCalls === 1, JSON.stringify({ secondPass, modelCalls }));
+
+// ---------- 学习通那类「没有语义类」的图文翻页 ----------
+const pageBuild = new Function(
+  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'document', 'window', 'location',
+  `${obj('SiteKit')}\n${obj('SiteRules')}\n${obj('MultiTask')}\nreturn { MultiTask };`
+)(stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack, stubs.Solver, document, window, window.location).MultiTask;
+
+document.body.innerHTML = `
+  <div class="viewer">第一页 AAA</div>
+  <a class="nextPage" title="下一页">下一页</a>`;
+let flips = 0;
+document.querySelector('.nextPage').addEventListener('click', () => {
+  flips++;
+  if (flips <= 2) document.querySelector('.viewer').textContent = `第 ${flips + 1} 页 ${'BBB'.repeat(flips)}`;
+});
+const flipRes = await pageBuild.playDocPages(document, SiteRules.chaoxing);
+ok('学习通式翻页：内容变了就继续，连着不变就停', flipRes.ok === true && flipRes.pages === 2, JSON.stringify({ flipRes, flips }));
+
+document.body.innerHTML = `
+  <div class="viewer">只有一页</div>
+  <a class="nextPage" title="交卷">交卷</a>`;
+const wrongBtn = await pageBuild.playDocPages(document, SiteRules.chaoxing);
+ok('不像「下一页」的按钮不点', wrongBtn.ok === false && /不像/.test(String(wrongBtn.error || '')), JSON.stringify(wrongBtn));
+
+// ---------- 多选题：给几个字母就勾几个 ----------
+const multiBuild = new Function(
+  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'document', 'window', 'location',
+  `${obj('SiteKit')}\n${obj('SiteRules')}\n${obj('MultiTask')}\nreturn { MultiTask };`
+)(stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack,
+  { buildTextPrompt: t => t, askAI: async () => '1. A,C' }, document, window, window.location).MultiTask;
+
+document.body.innerHTML = `
+  <div class="q_content">
+    <div class="divQuestionTitle">1、选出所有关系型数据库（5 分）</div>
+    <input type="hidden" name="answertype" value="multichoice">
+    <div class="q_option"><div class="_off">A．MySQL</div></div>
+    <div class="q_option"><div class="_off">B．Nginx</div></div>
+    <div class="q_option"><div class="_off">C．Oracle</div></div>
+  </div>`;
+[...document.querySelectorAll('.q_option')].forEach((opt, i) => {
+  opt.addEventListener('click', () => opt.firstElementChild.classList.toggle('_on'));
+});
+// 站点用 _on 表示选中，这里让 fillMulti 认得出：把 _on 也算进选中态
+const multiQs = multiBuild.readQuestions(document, SiteRules.icve);
+ok('多选被认出来', multiQs.length === 1 && multiQs[0].multi === true, JSON.stringify(multiQs.map(q => q.multi)));
+const multiFill = multiBuild.fillMulti(multiQs[0], 'A,C');
+ok('勾上的项数对得上', multiFill.ok === true && multiFill.letters === 'A,C', JSON.stringify(multiFill));
+const onCount = [...document.querySelectorAll('.q_option ._on')].length;
+ok('真的勾了两项、且没多勾', onCount === 2, String(onCount));
+const badLetter = multiBuild.fillMulti(multiQs[0], 'Z');
+ok('越界字母直接拒绝', badLetter.ok === false && /不在选项范围/.test(String(badLetter.error || '')), JSON.stringify(badLetter));
+
+// 填空题写不进去（这页没有作答框）：摘要要说「没提交」，不能报成已交
+document.body.innerHTML = `
+  <div class="q_content">
+    <div class="divQuestionTitle">1、填空：MySQL 的端口是 ____（5 分）</div>
+    <input type="hidden" name="answertype" value="fillblank">
+    <span name="fillblankTitle">1、MySQL 的端口是 ____</span>
+  </div>`;
+const gapRun = await navTask.run('icve', { advance: false, submit: true });
+ok('有题空着时摘要说清没提交', /空着没提交/.test(String(gapRun.summary || '')), JSON.stringify(gapRun));
 
 console.log(`\n多平台引擎：${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);

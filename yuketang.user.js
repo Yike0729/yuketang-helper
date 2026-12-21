@@ -16954,6 +16954,10 @@ ${draftText}`;
       submit: '.completeBtn, .btnSubmit, .submitBtn, #tempsave',
       submitOk: '.layui-layer-btn0, #popok, #toastok, #okBtn, .bluebtn, .cx_alert-blue, .confirm',
       richText: 'iframe',
+      // 图文/文档任务点的「下一页」：真机上类名没有统一语义，靠 playDocPages 里那层
+      // 「按钮文案像不像下一页 + 点完内容变不变」判断，乱点不如不点
+      docNext: '.prev_next.next, .nextPage, #prevNextButton, a.next',
+      docNextMode: 'content',
       // 学习通用 2 倍速经常出现「看完了但计时没走」，站点自己的判定只认 1 倍
       rateCap: 1
     }
@@ -17164,19 +17168,51 @@ ${draftText}`;
       return { ok: true, module: target.title, name, modules: modules.length, todo: todo.length };
     },
 
-    // 图文课件：智慧职教的翻页按钮带 current 类表示「还有下一页」，一直点到它掉类为止
+    // 图文课件翻页。两种站点语义都接：
+    // ① 智慧职教的翻页按钮带 current 类表示「还有下一页」，一直点到它掉类为止；
+    // ② 学习通这类按钮没有语义类，只能「点一下看内容有没有变」，连着三次不变就是到头。
     async playDocPages(doc, rules) {
-      const next = (rules && rules.docNext) || '#next, .MPreview-pageNext';
-      const btn = (doc || document).querySelector(next);
+      const root = doc || document;
+      const sel = (rules && rules.docNext) || '#next, .MPreview-pageNext';
+      let btn = root.querySelector(sel);
       if (!btn) return { ok: false, error: '本节没有翻页课件' };
+      const semantic = (rules && rules.docNextMode) !== 'content';
+      const blocked = el => {
+        if (!el) return true;
+        if (el.disabled) return true;
+        if (String(el.getAttribute('aria-disabled') || '') === 'true') return true;
+        const cls = String(el.className || '');
+        if (/disabled|is-disabled|forbid/.test(cls)) return true;
+        return false;
+      };
+      // 没有 semantic 的按钮要先确认它真的是「下一页」，别把列表分页、侧栏箭头点穿
+      if (!semantic) {
+        // 只看按钮自己写的字，不看 class：类名各站各叫法，反过来还容易把「交卷」误认成下一页
+        const label = `${SiteKit.text(btn)} ${String(btn.getAttribute('title') || '')}`.trim();
+        if (!label || !/下一|next/i.test(label)) return { ok: false, error: '翻页按钮看着不像「下一页」，没敢点' };
+      }
+      const area = () => btn.closest('[class*="MPreview"], [class*="viewer"], [class*="doc"], [class*="page"]') || root.body || root.documentElement;
+      const signature = () => {
+        const text = SiteKit.text(area());
+        return `${text.length}|${text.slice(-60)}`;
+      };
       let pages = 0;
+      let last = signature();
       for (let i = 0; i < 400; i++) {
-        if (MultiTask.aborted) return { ok: false, error: '已停止' };
-        const live = (doc || document).querySelector(next);
-        if (!live || !/(^|\s)current(\s|$)/.test(String(live.className || ''))) break;
-        SiteKit.click(live);
+        if (MultiTask.aborted) return { ok: pages > 0, pages, error: '已停止' };
+        btn = root.querySelector(sel);
+        if (!btn) break;
+        if (semantic && !/(^|\s)current(\s|$)/.test(String(btn.className || ''))) break;
+        if (!semantic && blocked(btn)) break;
+        SiteKit.click(btn);
+        await Utils.sleep(semantic ? 600 : 900);
+        if (!semantic) {
+          const now = signature();
+          // 点完内容没变 = 已经是最后一页，这一次不算翻页
+          if (now === last) break;
+          last = now;
+        }
         pages++;
-        await Utils.sleep(600);
       }
       if (pages) return { ok: true, pages };
       return { ok: false, error: '翻页按钮不在可翻状态（可能已经是末页）' };
@@ -17295,6 +17331,9 @@ ${draftText}`;
       if (!body) return { ok: false, error: '没找到富文本编辑器' };
       body.focus();
       body.innerText = text;
+      // 有的环境（含 jsdom 与个别站点的只读 innerText）写 innerText 不落到 textContent 上，
+      // 回读就成了空的。补一次 textContent，再交给 input 事件。
+      if (!String(body.textContent || '').includes(String(text).slice(0, 8))) body.textContent = text;
       try { body.dispatchEvent(new (inner.defaultView || window).Event('input', { bubbles: true })); } catch (_) { /* ignore */ }
       const back = SiteKit.text(body);
       return back.includes(String(text).slice(0, 8)) ? { ok: true } : { ok: false, error: '写入后回读对不上' };
@@ -17315,81 +17354,213 @@ ${draftText}`;
     },
 
     // 整页答题：读题 → 一次问模型 → 按字母点选 → 提交。任何一步失败都不写"已完成"。
+    // 填空 / 主观题：没有选项可点，只能写进富文本编辑器。
+    // 每题先在**自己的题块里**找编辑器（学习通一道题一个 ueditor_0/1/2），找不到就如实记「要人工」，
+    // 不拿页面里别的输入框硬写——写错位置比不写更糟。
+    async fillBlanks(blanks, rules, root) {
+      const out = { total: blanks.length, filled: 0, failed: 0, skipped: 0, notes: [] };
+      const targets = [];
+      (blanks || []).forEach((q, i) => {
+        let editor = null;
+        try { editor = q.block && q.block.querySelector ? q.block.querySelector(rules.richText) : null; } catch (_) { editor = null; }
+        if (editor) targets.push({ q, i, editor });
+      });
+      out.skipped = out.total - targets.length;
+      if (!targets.length) return out;
+      const prompt = `这是一份网课作业里的填空 / 简答题，共 ${targets.length} 题。逐题给出能直接交上去的答案：`
+        + `填空题只写空格里的词，简答题不超过 200 字、别写小标题。每行一题，格式如「1. 答案」，不要解释。\n\n`
+        + targets.map((t, k) => `第 ${k + 1} 题：${t.q.stem}`).join('\n\n');
+      let raw = '';
+      try {
+        raw = await Solver.askAI(prompt, 0, { prompt: Solver.buildTextPrompt(prompt, 0), maxTokens: 1200 });
+      } catch (err) {
+        out.error = `模型没答出来：${String(err && err.message || err)}`;
+        return out;
+      }
+      const got = new Map();
+      String(raw || '').split('\n').forEach(line => {
+        const hit = line.match(/^\s*(\d+)\s*[.、:：]\s*(.+)$/);
+        if (hit) got.set(Number(hit[1]) - 1, hit[2].trim());
+      });
+      for (let k = 0; k < targets.length; k++) {
+        if (MultiTask.aborted) { out.notes.push('已停止'); break; }
+        const t = targets[k];
+        const text = got.get(k);
+        if (!text) { out.failed++; continue; }
+        const res = MultiTask.fillRichText(t.q.block, rules, text);
+        if (res.ok) out.filled++;
+        else { out.failed++; if (res.error) out.notes.push(res.error); }
+      }
+      return out;
+    },
+
+    // 整页答题：读题 → 先查本地缓存，缺的才问模型 → 单选题写隐藏域、多选题逐个勾 → 填空/主观题写编辑器 → 提交。
+    // 任何一步失败都不写"已完成"；只要还有题空着就不提交。
     async answerPage(siteId, doc, opts) {
       const rules = SiteRules[siteId];
       if (!rules) return { ok: false, error: `未知平台 ${siteId}` };
-      const all = MultiTask.readQuestions(doc || document, rules);
+      const root = doc || document;
+      const all = MultiTask.readQuestions(root, rules);
       if (!all.length) return { ok: false, error: '这一页没读到题目' };
       // 加密字体没解开时，题干和选项都是一堆乱码。发给模型只会换回一个错的字母，
       // 还得真人回来改——宁可空着记待办，也不猜。
       const blocked = all.filter(q => q.masked && !q.decoded);
       const blanks = all.filter(q => q.kind === 'blank');
-      const multi = all.filter(q => q.multi && !(q.masked && !q.decoded));
-      const questions = all.filter(q => !(q.masked && !q.decoded) && !q.multi && q.kind !== 'blank');
-      if (blanks.length) panel.log(`⚠️ ${blanks.length} 道填空/主观题没有选项可点，先空着请人工作答`);
-      if (multi.length) {
-        panel.log(`⚠️ ${multi.length} 道多选题只能选一个字母，填了也是错的，先空着请人工作答`);
-      }
-      if (blocked.length) {
-        panel.log(`⚠️ ${blocked.length} 道题的加密字体没解开（题干是乱码），先空着不猜，请人工作答`);
-      }
-      if (!questions.length) {
-        if (blanks.length) return { ok: false, error: `这页只有填空/主观题（${blanks.length} 道），选择题逻辑填不了，先人工作答`, blocked: blocked.length, blanks: blanks.length };
-        if (multi.length) return { ok: false, error: `这页只有多选题（${multi.length} 道），单选逻辑填不了，先人工作答`, blocked: blocked.length, multi: multi.length };
-        return { ok: false, error: `${all.length} 道题的加密字体都没解开，先人工作答`, blocked: blocked.length };
-      }
-      // 设置里把「AI 自动作答」关掉，是明说“别替我答题”。这一层不读开关，
-      // 关掉之后照样发请求、照样填，比不能刷更严重。
+      const pool = all.filter(q => !(q.masked && !q.decoded) && q.kind !== 'blank');
+      const multiCount = pool.filter(q => q.multi).length;
+      const singleCount = pool.length - multiCount;
+      if (multiCount) panel.log(`ℹ️ ${multiCount} 道多选题：模型给几个字母就勾几个，漏勾的题会拦住提交`);
+      if (blocked.length) panel.log(`⚠️ ${blocked.length} 道题的加密字体没解开（题干是乱码），先空着不猜，请人工作答`);
+      // 设置里把「AI 自动作答」关掉，是明说“别替我答题”。这一层不读开关，关掉之后照样发请求，比不能刷更严重。
       let aiOn = true;
       try { if (typeof Store !== 'undefined' && Store.getFeatureConf) aiOn = Boolean(Store.getFeatureConf().autoAI); } catch (_) { aiOn = true; }
       if (!aiOn) {
-        panel.log(`⏸ AI 自动作答没开（设置 → AI 与答题 里打开）：本页 ${questions.length} 道题不代答`);
+        panel.log(`⏸ AI 自动作答没开（设置 → AI 与答题 里打开）：本页 ${all.length} 道题不代答`);
         return { ok: false, error: '本页有题，但 AI 自动作答没开，一题没动（设置 → AI 与答题）', total: all.length, filled: 0 };
       }
-      panel.log(`📖 本页读到 ${questions.length} 道题${questions.some(q => q.decoded) ? '（已还原加密字体）' : ''}`);
-      const batch = questions.map((q, i) => {
-        const letters = q.options.map((o, k) => `${'ABCDEFGH'[k]}. ${o.text}`).join('\n');
-        return `第 ${i + 1} 题：${q.stem}\n${letters}`;
-      }).join('\n\n');
-      const prompt = `这是一份网课选择题，共 ${questions.length} 题。逐题给出正确选项的字母，每行一题，格式如「1. B」，不要解释、不要写别的。\n\n${batch}`;
-      let raw = '';
-      try {
-        raw = await Solver.askAI(prompt, 0, { prompt: Solver.buildTextPrompt(prompt, 0), maxTokens: 800 });
-      } catch (err) {
-        return { ok: false, error: `模型没答出来：${String(err && err.message || err)}` };
+      if (!pool.length && !blanks.length) {
+        return { ok: false, error: `${all.length} 道题的加密字体都没解开，先人工作答`, blocked: blocked.length };
       }
+
+      // ---- 选择题：先问本地缓存，问过的题不再重复烧额度 ----
+      const cacheReady = typeof Store !== 'undefined' && typeof Store.hashAnswerKey === 'function'
+        && typeof Store.getCachedAnswer === 'function' && typeof Store.setCachedAnswer === 'function';
+      const lettersOf = new Map();
+      // 提示词换了，旧答案就不该再命中；版本号进键，抽模块单测里没有这个常量就按 2 算
+      const promptVer = (typeof ANSWER_PROMPT_VERSION !== 'undefined') ? ANSWER_PROMPT_VERSION : 2;
+      const keyOf = i => {
+        if (!cacheReady) return '';
+        return Store.hashAnswerKey(`mt|v${promptVer}|${siteId}|${pool[i].stem}|${lettersOf.get(i)}`);
+      };
       const picks = [];
-      String(raw || '').split('\n').forEach(line => {
-        const hit = line.match(/(\d+)\s*[.、:：]\s*([A-H])/i);
-        if (hit) picks.push({ index: Number(hit[1]) - 1, letter: hit[2].toUpperCase() });
+      const pending = [];
+      pool.forEach((q, i) => {
+        lettersOf.set(i, q.options.map((o, k) => `${'ABCDEFGH'[k]}. ${o.text}`).join('\n'));
+        const hit = cacheReady ? String(Store.getCachedAnswer(keyOf(i)) || '').trim().toUpperCase() : '';
+        const shaped = q.multi ? /^[A-H](,[A-H]){0,7}$/.test(hit) : /^[A-H]$/.test(hit);
+        if (shaped) picks.push({ index: i, letters: hit, cached: true });
+        else pending.push(i);
       });
-      if (!picks.length) return { ok: false, error: `模型回复里取不到「1. B」这种格式：${String(raw).slice(0, 80)}` };
+      const cachedHits = picks.length;
+      if (pool.length) {
+        panel.log(`📖 本页读到 ${pool.length} 道选择题${pool.some(q => q.decoded) ? '（已还原加密字体）' : ''}${cachedHits ? `，其中 ${cachedHits} 道用上次的答案` : ''}`);
+      }
+      if (pending.length) {
+        const batch = pending.map((i, k) => {
+          const q = pool[i];
+          const tip = q.multi ? '（多选，可能不止一个字母，写成 A,C）' : '';
+          return `第 ${k + 1} 题${tip}：${q.stem}\n${lettersOf.get(i)}`;
+        }).join('\n\n');
+        const prompt = `这是一份网课选择题，共 ${pending.length} 题。逐题给出正确选项的字母，单选写一个字母，多选写全部正确字母并用逗号隔开；每行一题，格式如「1. B」或「2. A,C」，不要解释、不要写别的。\n\n${batch}`;
+        let raw = '';
+        try {
+          raw = await Solver.askAI(prompt, 0, { prompt: Solver.buildTextPrompt(prompt, 0), maxTokens: 900 });
+        } catch (err) {
+          return { ok: false, error: `模型没答出来：${String(err && err.message || err)}` };
+        }
+        const fresh = [];
+        String(raw || '').split('\n').forEach(line => {
+          const hit = line.match(/(\d+)\s*[.、:：]\s*([A-H](?:\s*[,，、]?\s*[A-H])*)/i);
+          if (!hit) return;
+          const letters = [...new Set(String(hit[2]).toUpperCase().replace(/[^A-H]/g, '').split(''))].sort().join(',');
+          if (letters) fresh.push({ pos: Number(hit[1]) - 1, letters });
+        });
+        if (!fresh.length && !cachedHits) return { ok: false, error: `模型回复里取不到「1. B」这种格式：${String(raw).slice(0, 80)}` };
+        fresh.forEach(item => {
+          const qIndex = pending[item.pos];
+          if (qIndex === undefined) return;
+          picks.push({ index: qIndex, letters: item.letters, cached: false });
+          if (cacheReady) { try { Store.setCachedAnswer(keyOf(qIndex), item.letters); } catch (_) { /* 存不了就算了 */ } }
+        });
+      }
+
       let filled = 0;
+      const multiMiss = [];
       for (const pick of picks) {
         // 填到一半点了停止：剩下的题不再动，已经填好的保留
-        if (MultiTask.aborted) { panel.log(`⏹ 已停止，填了 ${filled}/${questions.length} 题`); break; }
-        const q = questions[pick.index];
+        if (MultiTask.aborted) { panel.log(`⏹ 已停止，填了 ${filled}/${pool.length} 题`); break; }
+        const q = pool[pick.index];
         if (!q) continue;
-        const filledOne = MultiTask.fillChoice(q, pick.letter);
-        if (filledOne.ok) filled++;
+        const res = q.multi ? MultiTask.fillMulti(q, pick.letters) : MultiTask.fillChoice(q, pick.letters);
+        if (res.ok && !res.unconfirmed) filled++;
+        if (res.unconfirmed) {
+          if (q.multi) multiMiss.push(pick.letters);
+          else filled++; // 单选点过就算填了，隐藏域能兜底
+        }
       }
-      panel.log(`✍️ 已填 ${filled}/${questions.length} 题${picks.length < questions.length ? '（模型少给了几题）' : ''}`);
+      if (pool.length) {
+        panel.log(`✍️ 已填 ${filled}/${pool.length} 题（单选 ${singleCount} / 多选 ${multiCount}）${picks.length < pool.length ? '（模型少给了几题）' : ''}`);
+      }
+
+      // ---- 填空 / 主观题：写进题块自己的编辑器，写完回读 ----
+      let subj = { total: blanks.length, filled: 0, failed: 0, skipped: 0 };
+      if (blanks.length) {
+        subj = await MultiTask.fillBlanks(blanks, rules, root);
+        if (subj.filled) panel.log(`✍️ 填空/主观题写了 ${subj.filled}/${subj.total} 道`);
+        if (subj.skipped) panel.log(`⚠️ ${subj.skipped} 道填空/主观题找不到作答框，留给人`);
+        if (subj.failed) panel.log(`⚠️ ${subj.failed} 道填空/主观题没写进去${subj.notes.length ? `：${subj.notes[0]}` : ''}`);
+        if (subj.error) panel.log(`⚠️ ${subj.error}`);
+      }
+
       // 提交前的最后一道闸：题目自己记着「选了哪项」，只要还有一道空着，交上去就是缺题的成绩。
       // 真机上这种时候会弹「您还有未做完的」，一路点确定等于把不完整的作业交掉。
-      const holes = questions.filter(q => {
+      const holes = pool.filter(q => {
+        if (q.multi) return false;
         const model = MultiTask.answerInput(q.block);
         return model && !String(model.value || '').trim();
       });
-      if (holes.length) {
-        panel.log(`⛔ 还有 ${holes.length} 道题没填进题目模型，先不提交，请核对后手动交`);
-        return { ok: true, filled, total: questions.length, submitted: false, holes: holes.length };
+      const subjOpen = subj.total - subj.filled;
+      const missCount = holes.length + multiMiss.length + subjOpen;
+      if (missCount) {
+        const why = [
+          holes.length ? `${holes.length} 道单选题没写进题目模型` : '',
+          multiMiss.length ? `${multiMiss.length} 道多选题没勾上` : '',
+          subjOpen ? `${subjOpen} 道填空/主观题没写` : ''
+        ].filter(Boolean).join('、');
+        panel.log(`⛔ 还有 ${why}，先不提交，请核对后手动交`);
+        return { ok: true, filled, total: pool.length, submitted: false, holes: holes.length, multiMiss: multiMiss.length, subjOpen, subjFilled: subj.filled };
       }
       if (opts && opts.submit) {
-        const done = await MultiTask.submit(doc || document, rules);
+        const done = await MultiTask.submit(root, rules);
         if (done.ok && done.tempSave) panel.log(`⚠️ ${done.note}，请人工点一次提交`);
         else panel.log(done.ok ? `📤 已提交${done.confirmed ? '' : '（没弹确认框，请人工看一眼）'}` : `⚠️ ${done.error}`);
       }
-      return { ok: true, filled, total: questions.length };
+      return { ok: true, filled, total: pool.length, subjFilled: subj.filled };
+    },
+
+    // 多选题：逐个勾。隐藏域格式各站不一样（有的存 AC，有的存 A,C，学习通还存 JSON），
+    // 所以只动选项，写完回读勾选态；勾不全就明说没勾上，不假装成功。
+    fillMulti(question, letters) {
+      const wanted = [...new Set(String(letters || '').toUpperCase().replace(/[^A-H]/g, '').split(''))].sort();
+      const idx = wanted.map(c => 'ABCDEFGH'.indexOf(c)).filter(i => i >= 0 && i < question.options.length);
+      if (!idx.length) return { ok: false, error: `字母 ${letters} 不在选项范围内` };
+      // 选中态各站各叫法：学习通 check_answer、职教云 _on/_off 成对、题库站 active/checked
+      const isOn = el => /(^|\s)(check_answer|check_answer_dx|active|selected|checked|ans-opt-checked|_on)(\s|$)/.test(String(el && el.className || ''));
+      const boxOf = el => (el && el.querySelector ? el.querySelector('input[type=checkbox], input[type=radio]') : null);
+      // 有的站点把「选中」写在选项容器上，有的写在内层 span/div 上，三层都看一眼
+      const onOf = el => {
+        if (!el) return false;
+        if (boxOf(el) && boxOf(el).checked) return true;
+        if (isOn(el)) return true;
+        if (!el.querySelector) return false;
+        if (isOn(el.querySelector('.num_option, .num_option_dx'))) return true;
+        const inner = el.firstElementChild;
+        return Boolean(inner && isOn(inner));
+      };
+      question.options.forEach((option, i) => {
+        const el = option.el;
+        if (!el) return;
+        const want = idx.indexOf(i) >= 0;
+        const on = onOf(el);
+        if (want && !on) SiteKit.click(el);
+        // 多余项只在有真实 checkbox 时才敢反选：纯 div 站点一点就把整题答案切没
+        if (!want && on && boxOf(el)) SiteKit.click(el);
+      });
+      let onNow = 0;
+      question.options.forEach((option, i) => { if (idx.indexOf(i) >= 0 && onOf(option.el)) onNow++; });
+      const text = wanted.join(',');
+      if (onNow >= idx.length) return { ok: true, via: 'click', letters: text };
+      return { ok: false, unconfirmed: true, letters: text, error: `勾选后回读只有 ${onNow}/${idx.length} 项选中` };
     },
 
     // 自检：只报告「这一页看到了什么」，不下结论、不假装能跑。
@@ -17508,7 +17679,13 @@ ${draftText}`;
       }
       // 作业 / 考试页：页面上只有题，读完答完就结束，别去跳下一节
       if (/^(work-exam|homework|exam|exam-paper)$/.test(kind)) {
-        return await MultiTask.answerPage(siteId, document, { submit: Boolean(options.submit) });
+        const res = await MultiTask.answerPage(siteId, document, { submit: Boolean(options.submit) });
+        if (res && res.ok && res.submitted === false) {
+          const gaps = Number(res.holes || 0) + Number(res.multiMiss || 0) + Number(res.subjOpen || 0);
+          return Object.assign({}, res, { summary: `答了 ${res.filled}/${res.total} 题，还有 ${gaps} 题空着，没提交` });
+        }
+        if (res && res.ok) return Object.assign({}, res, { summary: `答了 ${res.filled}/${res.total} 题${res.subjFilled ? `、填空 ${res.subjFilled} 道` : ''}，已提交` });
+        return res;
       }
       const host = SiteKit.win(document.querySelector('iframe, frame')) || window;
       const played = [];
@@ -17539,7 +17716,13 @@ ${draftText}`;
         questions ? `本页有 ${questions} 道题` : '本页没有题目',
         items.length ? `目录 ${items.length} 节，还剩 ${todo} 节未完成` : '本页没有目录'
       ];
-      if (answered && answered.ok) parts.push(`已答 ${answered.filled}/${answered.total} 题${options.submit ? '并提交' : '（未提交，请核对后手动交）'}`);
+      if (answered && answered.ok) {
+        const gaps = Number(answered.holes || 0) + Number(answered.multiMiss || 0) + Number(answered.subjOpen || 0);
+        const tail = answered.submitted === false
+          ? `，还有 ${gaps} 题空着没提交`
+          : (options.submit ? '并提交' : '（未提交，请核对后手动交）');
+        parts.push(`已答 ${answered.filled}/${answered.total} 题${answered.subjFilled ? ` + 填空 ${answered.subjFilled} 道` : ''}${tail}`);
+      }
       // 还有没做完的节：把意图写下来，再跳到第一节去。同一节不重复跳，否则会原地打转。
       let advanced = null;
       if (options.advance !== false && todo > 0) {
