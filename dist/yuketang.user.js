@@ -3,7 +3,7 @@
 // @name:zh-CN   雨课堂刷课助手
 // @name:en      Yuketang Course Helper
 // @namespace    https://github.com/Yike0729
-// @version      4.20.30
+// @version      4.20.31
 // @description  雨课堂/学堂在线刷课助手 v4：自动播放、倍速解锁、任务点切换、AI 答题、课件翻阅、考试辅助，macOS 风格悬浮面板
 // @description:zh-CN 雨课堂/学堂在线刷课助手 v4：自动播放、倍速解锁、任务点切换、AI 答题、课件翻阅、考试辅助，macOS 风格悬浮面板
 // @description:en Yuketang/XuetangX course helper v4: auto-play, playback-rate unlock, task-point switching, AI answering, courseware paging and exam assist, in a macOS-style floating panel.
@@ -121,7 +121,7 @@
 
   // ---- 脚本配置，用户可修改 ----
   const Config = {
-    version: '4.20.30',  // 4.20.30 取证改成会话式：点开始就在面板里看到计时、条数、抓到的请求（时间 / 方法 / 路径 / 状态码），什么时候停由人点「停止并导出」，不再固定 60 秒；导出始终全量，400 条 / 12 MB 只做兜底上限、到顶会说明是条数还是体积；停止后可「再导一次」，旧的定时口径 probeAll 保留兼容。  // 4.20.29 按真机取证修三处：雨课堂补进站点规则表（诊断不再报「未知平台」，能报选择器命中数）；学习日志 / 学习报告页单独识别（过去按 /v2/web/ 前缀认成刷课页，自检就说「本页没有播放器/题目/目录」）；进度回执对没公开接口的平台改广谱观察，只收 POST 到 logs / progress / study 类路径，先记录不当判据。  // 4.20.28 答案库：手头已有的答案按题号贴进设置就命中，不问模型（1.A 2.B / 1-5 ABCDA / 多选 A,C 都认）；进度回执：盯职教云 SPOC、MOOC 学院与学习通自己的学习记录接口，播到片尾拿到 2xx 才算本节记上，播完没回执当场说清原因，不再干等页面标记；视频弹题出现时先答再续播，只填不交、同题只答一次；@connect 补 7 个中转域名。  // 4.20.27 新增智慧职教与学习通：页面识别、播视频、读题作答、跳下一节、停止可中断、进页面先自检；学习通答案直接写题目隐藏域、主观题走 UEditor，只要有一题没填就不提交；多选、填空、加密字体没解开的一律不猜。另修英语配对题：题干乱码来自加密字体，改成先解字体、只喂英文词库、指纹换稳定特征。  // 4.20.26 AI 学习空间不再每切一节崩（日志折叠器改模块级总线）；英语词汇配对题撞上限先抢救已写出的行、上限抬到 8000；提交成功但没自动翻页先看页面是否已完成。  // 4.20.25 设置不再静默丢：写本地存储失败先清缓存重试、仍失败明确报错；每次保存留一份镜像备份，主键被清掉或读坏时启动自动补回并在日志写明；自检显示存储用量，导出补上「上报」「更新」两组。同批还有：考试先预演可审可核销、主观题少跳（同源 iframe 深查 + 滚到视野复扫）、答案去 AI 味（提示词 v2）、面板文案精简。 上版 4.20.24 修英语作业主观题认不出作答区：过去「未找到选项、填空框或主观题编辑器」一句话把三种完全不同的情况混在一起，看不出该改哪。现在先按几何找题块里的空白块（够大、可见、内部没有按钮/链接/输入框）点一下再看编辑器——写作、翻译区常见「点一下才渲染」；仍找不到就分三类归因：口语/朗读题（Listen and Repeat、Speak and Perform 这类要麦克风的）标「脚本不处理」、作答区在跨域 iframe 里的写出域名并说明写不进去、iframe 里没有编辑器的与真空白各自单列；同时把题块骨架（标签 + class + contenteditable/占位符，去掉全部题干文本）和 iframe / shadow 数量写进日志，下次不用再让人手抄 HTML。三类原因都会进待办并写明「需人工完成」，不再混成一句「没识别到控件」。 上版 4.20.23 加规范化条款：新增 Legal 模块统一存放「用户守则 / 隐私协议 / 免责协议」三份文书（v1.0，2026-12-20），设置里新增「守则与隐私」只读页签，三份用折叠面板展示、打开即写阅读回执（只记版本号），首次使用会提示读一遍；仓库同名 TERMS.md / PRIVACY.md / DISCLAIMER.md 由 tools/gen-legal.mjs 从同一份文案生成，测试逐字比对防漂移。文案按脚本实际行为写：明确更新检查访问 GitHub、题干会发到你自己填的 AI 接口、可选飞书 webhook 会上报含题干的日志，删掉「全部数据不出本机」这类做不到的承诺；免责协议挂到 LICENSE 第 4 条。 上版 4.20.21 修英语课作业主观题被静默跳过：页面「提交/保存」在空答案时本来就是 el-button--info is-disabled is-plain 的禁用态，旧判定把它当「已提交」，整道翻译/写作题只打一行「已完成，跳过」，现在要按钮文案是已完成类、或页面出现参考答案/得分/待批阅才算已作答；作业路径不再读考试设置里的「自动填写主观题」（那是考试系统的开关）；认不出作答区时先点一下作答区再找一次编辑器；实在认不出就记进待办而不是当完成；选项按字数过滤正文列表，少于两个不算有选项。 上版 4.20.20 整体逻辑整理：①新增 StepPolicy 结局表，失败后是继续/记待办/停工统一查表，不再各写一份 break/return；②作业里一道题卡住（提交没确认、提交成功但页面没切题）不再让整份作业剩下全不做——已答的题进 processed 不重复写，先多等 6 秒，仍不动就换下一道未作答题，卡住的题记进待办并在结尾汇总；③课件新标签没接管时先复查点击后的完成态，不再出现「记为需人工」下一行紧跟「已完成，跳过」自相矛盾；④停在未确认的作业上时说明其余题目已答完。 上版 4.20.19 修 4.20.18 真机日志里翻出来的四处问题：词汇配对题的输出上限按 expectedRows*40+400 算，5 个编号只有 600 tokens，模型光思考就要三百多（实测 14 字 / 出 359 tokens），一天 5 次里 4 次撞上限被截断、整题判失败或复核白跑，现在下限 1600（按行数 80+1200 递增、封顶 4000），初答与复核撞上限都自动放宽一倍重试一次；同一份作业被主循环与页面观察器并发跑两遍（同一题连发两次请求、可能重复写入），加作业互斥锁并提示跳过重复启动；一次提交失败原本打 5 条日志（提交诊断 / 已点击未确认 / 有按钮未确认 / 未提交成功 / 已停住），压到 3 条、只留各自不同的信息；quiz 课件每节固定空等 15 秒 PhotoSwipe，改先探 6 秒、页面确有 .pswp 节点才续等 9 秒；结束自动上传没触发时也留一行原因，便于区分「没勾选」与「没触发」；4.20.18 自动上报改成跟手动导出一样能看逐条日志：摘要后面按时间接最近 10 条原始日志（条数可在设置里选 0/10/20/40/80），群里直接看到跑到哪道题、哪一步失败，不用再等人导 jsonl；运行结束（已完成 / 已停止）自动把本次全部日志按 12KB 分片推上去，内容与导出那份一致（已脱敏），过去 phase 不是 running 就直接 return，跑完整门课群里没有任何结束信号；面板新增「上传完整日志」按钮可随时手动推一次；4.20.17 讨论区发帖改成先确认再发：帖子发出去删不掉，之前自动提交了跑题帖只能人工删；现在生成后先填进输入框，面板弹出「待发送」条（显示题目与正文、60 秒倒计时），点「发送」才提交，点「放弃」或超时就跳过并记待办；设置里可关掉该确认恢复全自动；4.20.16 主观题答案瘦身：10 分的简述题此前被写成 1500 字九段式（定义 → 九条编号 → 结论），复核阶段还会继续加长（实测 1297 → 1864 字）；现在按分值与题干给字数区间，简述题压到 300 字内、论述题才允许展开，编号只在真需要时用，并点明术语以本题所用数据库产品的定义为准（MySQL 里 SCHEMA 与 DATABASE 同义）；复核改为只纠错压缩、最多比初稿长 5%，超了就保留初稿；输出预算按区间给，不再诱导模型写满；4.20.15 修讨论区发帖跑题：站点把「考核截止时间：2027-01-31/23:59」和真题目排在同一行，字数还更长，旧逻辑按「离输入框最近的文本块」取，把截止时间当成了题目，于是生成一篇「我会提前几天把帖子发完」；现在先取页面标题、剥掉这类元信息，11 字的短题目也不再被丢弃；发言里出现截止 / 刷课 / 卡顿等词会重新生成一次，仍跑题就不发并记为待办；4.20.14 模型框收敛到官方两档：主模型与强模型输入框都加了提示列表，只列 deepseek-flash 与 deepseek-v4-pro，点一下即填；面板文案去掉旧名与历史沿革，只写两档各自的能力（flash 能识图、v4-pro 必须开 OCR），其它服务商仍可自由填；4.20.13 文案纠偏：deepseek-chat / deepseek-reasoner 的视觉能力官方从未写过，它们只是早期把请求指向 v4-flash 非思考 / 思考模式的旧名，且官方公告的停用日期 2026-07-24 已过、定价表与首页都已移除，面板不再说「同样能识图」，改为「官方未说明，且已停用，建议直接填 deepseek-flash」；识别它们的截图请求若被 400 拒绝，仍按 4.20.12 的兜底给出换模型提示；4.20.12 修模型能力误判：deepseek-chat / deepseek-reasoner 是 deepseek-flash 的非思考 / 思考模式别名，官方定价表里 flash 的图像理解是支持，过去把它们和 v4-pro 一起当纯文本拦截图，现在只拦 v4-pro；带图被 400 拒绝时点明「该模型或中转不收图」，并给出开 OCR 或换 flash 的路径；补 gh-proxy.org、gh.monlor.com 的 @connect；4.20.11 上报内容加厚：摘要行之外补一行运行体征（模型、强模型次数、缓存命中、点错纠正、复核分歧、需人工、已跑时长、待补推条数），只带非零项，空转心跳仍是一行，不会每 5 分钟刷一遍同样的零；4.20.10 检查更新参考社区改成分级打：先同时问 GitHub 直连与上次最好用的镜像，不通再换池子里其他镜像，最后才用带缓存的 CDN 兜底，单一镜像下线不再导致整条更新链全灭；镜像池换成实测还活着的三家（gh-proxy.com / gh-proxy.org / gh.monlor.com，社区流传的 ghfast.top、ghproxy.net、gh.llkk.cc、ghp.ci 已集体 503 或连不上），成功的镜像记下来下次直接排第一；CDN 兜底的结果会标注「可能滞后一版」，不会把缓存当最新；任意一轮答出来就立刻收工，正常 1–3 秒、被墙时约 1 秒；4.20.9 修「检查更新三源全超时」：四条通道（raw / Release，各再挂一层 gh-proxy 镜像）并发竞速，谁先返回用谁、其余立即掐断，最坏从 40 秒压到 8 秒；国内直连被墙时镜像兜住（实测直连全断、仅镜像可用时 845ms 拿到结果）；安装页与管理器自动更新（@updateURL、订阅 @scriptUrl）也改走镜像，不再卡在被墙的 raw；检查失败时仍保留「手动下载」入口，并按通道列出失败原因；4.20.8 文案统一：设置页签更名「AI 与答题」，全脚本五处「设置 → AI 与功能」的过期指引一并修正（照旧名找会找不到入口）；面板与教程约 30 处重写，术语、区间与单位、按钮与提示句式统一，去掉「刷完啦~」这类口语；关于页副标题改为显示真实版本；更新源说明按实测体积改写；4.20.7 继续修同类的模型能力假设：①音频按 wav / mp3 白名单过滤，站点给 m4a / ogg / aac 时不再上传后被 400 拒绝，直接走题干与字幕推断；②关掉 OCR 但当前模型是纯文本（v4-pro / chat / reasoner）时自动落回 OCR，不再发一次注定 400 的截图请求；③推理档模型默认输出预算给到 3072，避免思考吃光预算后正文为空、整题白跑，普通模型维持不传上限、不收紧；4.20.6 按模型真实能力分流：deepseek-flash（V4.1-Flash 起）原生支持图片，不该和 deepseek-v4-pro 一起被拦住；现在只对纯文本模型（v4-pro / deepseek-chat / deepseek-reasoner）拦截图，flash 的视觉题照旧交给强模型；音频仍然一律拦，DeepSeek 没有音频输入；4.20.5 修强模型收到图片/音频：deepseek-v4-pro、deepseek-flash 都是纯文本模型，过去关掉 OCR 用截图直传、或听力题带音频时，强模型会连图片/音频一起收到并被服务商拒绝，这一题直接判失败；现在含截图或音频的题默认仍走当前模型，只有新增的「强模型支持图片 / 音频输入」开关打开后才交给强模型（OCR 后的文字题不受影响，照旧走强模型）；4.20.4 macOS 窗口化：顶栏加红黄绿三点，红点收起为悬浮球、黄点折叠到只剩标题栏、绿点加宽到 600px 再点还原，三个都是真实动作；面板改毛玻璃材质（半透明 + backdrop-filter 26px，不支持时回退不透明渐变）并加顶部内高光，过渡曲线统一为 Apple 的 cubic-bezier(.32,.72,0,1)；4.20.3 面板精修：设置按用途重分页（模型 AI / 播放 / 考试 / 反检测 / 队列 / 上报与更新），上报与版本更新不再挤在模型页；修掉更新说明里「换 GitHub API」「读脚本头部 @version」两处过期文案；「更多」菜单按进度与数据 / 排查与帮助分组；待机指引新增「环境自检」入口；设置搜索命中后清空可回到原页签；4.20.2 上报新增「立即推送状态」：手动发一次自动推送那份摘要，不再只能发测试消息；4.20.1 检查更新改轻量清单：主源只读 version.json（约 150 字节），失败换 Release 清单，再失败才下载整包，修国内网络下检查更新报 404 / 超时；4.20.0 正式版：运行视图待机指引填满空闲区、更新检查改 raw 主源 + Release 兜底、面板与文档一致性整理；4.20.0-beta.4 更新源改用 raw 主源 + Release 兜底（Release 下载链在国内时通时断）；4.20.0-beta.3 修正版权声明表述；4.20.0-beta.1 Aurora Dock：UI/交互重写、日志批处理与筛选、运行概览与统计、设置搜索/校验/导入导出、快捷键与布局记忆；4.0.1 起支持 T/F 判断题；4.0.2 增强懒加载/页面级编辑器识别；4.0.3 修复写入后未确认提交仍切节；4.0.4 识别安全核验并暂停等待人工验证；4.1.0 贝塞尔鼠标轨迹、点击节流、自适应风控降速；4.1.1 讨论区自动发帖；4.1.2 主观题内嵌选择题短答 + 提交确认增强；4.1.3 选择题识别放宽 + 主观题结构诊断；4.1.4 截图像素预算防渲染进程崩溃；4.1.5 讨论区诊断/手动重试/失败不跳过；4.1.6 考试须知约束（仅一次提交、每空一词）；4.1.7 考试须知页识别与进入试卷；4.1.8 日志容量与异常堆栈增强；4.1.9 API 请求/用量明细日志；4.2.0 考试须知跨页记忆（每空一词真正生效）；4.2.1 ASR 重试 + 填空语法/原文用词约束 + 选择题反干扰提示；4.2.2 ASR 失败定位日志；4.2.3 跨域音频三级降级读取（修 Failed to fetch）；4.2.4 长题截图降压与主线程让出（修页面无响应）；4.2.5 已作答判断加稳定窗口（修重复作答）；4.2.6 选项选中态识别不再被隐藏 input 误导；4.2.7 以站点“答案保存成功”标记判定已作答；4.3.0 选择题复核/裁决 + 图片填空照抄词形；4.4.0 内测版：环境自检 + 使用教程 + 首次引导、版本号与日志容量统一常量化、清理死代码；4.4.1 交卷后的结果/阅卷页不再继续作答（此前会重复答题并白烧 API 额度）；4.5.0 分层模型：普通题走当前模型，只有复核分歧裁决、解析失败重试、中文/图片填空才调用强模型，兼顾价格、速度与正确率；4.5.1 强模型示例名改为官方现行 deepseek-v4-pro（deepseek-chat/reasoner 为旧命名）；4.5.2 修请求悬挂：加入与 GM 超时无关的硬性截止，强模型 165s / 普通模型 75s 无响应即放弃本题继续往下，不再整卷卡死；大题填空输出上限放宽；4.6.0 选择题改为按“选项原文”定位后点击，修选项 DOM 顺序与显示字母不一致导致的点错题（AI 答对却被判错）；4.7.0 新增：运行统计与结束报告（API 次数/缓存命中/点错纠正/复核分歧）、结束提示音、未作答日志带完整题干、选项核对失败改为明确告警；4.7.1 课件新标签接管失败自动重试一次（扩展 API 直开），未识别控件的课件改为滚动停留兜底并明确提示；4.7.2 听力音频读取上限 20→45 MiB（长音频此前直接放弃转写），ASR 全失败时明确标注该题建议人工复核；4.8.0 新增节奏档位（快速/标准/稳妥），一键把思考、节流、长休、题间间隔整体缩放到 0.18×，35 题从约 15 分钟压到 4 分钟上下；4.8.1 修“看完一个视频后站点退回未完成清单页就不动了”：识别该页并点回去继续，找不到入口就按课堂号跳回 lms-graph 续跑；4.8.2 修“捕获地址=无”：课件链接在祖先 <a> 上时也能取到直开地址，并输出候选链接诊断；4.8.3 课件打不开时不再整门课停工：记为需人工、跳到下一节继续，结束时集中列出；4.9.0 新增「答案沉淀」：交卷后在阅卷页本地提取错题与正确答案，存成本地错题本可复制，不联网不外发；4.9.1 修“未完成清单页 ↔ 课程根页 来回跳、课程根显示未找到知识图谱”：改用上次小节地址回跳，并加防循环守卫；4.10.0 重做选项点选：只用“当前 DOM 上的目标项是否真被选中”做终检，必要时用原生 input 事件强制选中，并把原文改动限制为「唯一完全相等」才采纳；4.11.0 修“填空字面与正确答案一致却判 0 分”（Z2 Q4、C2 Q21 同型）：填空统一定在清洗+回读，另补课本量词搭配表与中文翻译优先课本原词；4.11.1 把听力/多空填空也纳入强模型，并要求答案代回原句自检；4.12.0 新增「批量预答」（Batch Prompting）：整页渲染的考试里，把后面 2 道短题干选择题合成一次请求预取答案，默认关闭；4.13.0 刷课可按任务类型过滤（只刷视频/图文、不碰作业），课程队列显示每门课上次的未完成明细并默认跳过已全部完成的课；4.13.1 修“日志搜索框被浏览器自动填充成 API 地址导致日志被过滤成空”，并给搜索框加一键清空；4.13.2 修 C3 里 7 道单选“AI 答对却点到别的选项”：选项文字带字母标签导致原文核对永远失败、退回按 DOM 序号推的字母盲点，改为剥字母后精确比对 + 字母可信度判定 + 可信才按字母、否则留空待人工；4.15.0 设置页新增「测试连接」：用最小请求实测地址/Key/模型名（含强模型），直接显示 HTTP 状态与耗时；4.15.1 修两个模型都报 404：API 地址只填域名或 /v1、末尾带斜杠时自动补全为 /chat/completions，404/401/400 改为中文定位提示并回显实际请求地址；4.15.2 修「HTTP 200 但回复为空」：测试连接跳过 Anthropic 的 thinking 块、把 max_tokens 从 8 提到 32 防止推理烧光预算，并在选了 Anthropic 格式连 DeepSeek 时提示改用 OpenAI 格式；4.15.3 日志可读性：未处理异常不再打成 [object Object]（解析 code/msg/嵌套 message），课件项判定“需人工”后不再紧接着打印“已完成”自相矛盾（改报站点已标记完成）；4.15.4 讨论区未开启自动发帖/未配 Key 时不再整晚停在本节，改为记入待办并跳过后续继续推进；4.15.5 不再把“目录处理完但有课件没打开”报成“课程刷完啦”，改为明确列出待人工项并提示到课程页核对进度；4.16.0 新增阅卷记忆：把阅卷页的正确答案按题干相似度（≥0.82）回灌到填空提示词，作为“课本用词参考”，只在本机保存不外发；错题本的多空答案改为整行保留；4.16.1 修英语主观题/阅读配对题整题失败（“Solver.examNotice is not a function”：须知读取提为顶层 readExamNotice，类内方法只做委托），并把阅读配对/判断题输出上限 400→1600、重试 600→2000，避免模型思考烧光上限后 finish_reason=length 被判定截断；4.17.0 新增运行日志上报：进度/当前任务/停滞时长/错误聚类推送到自建 webhook（默认关闭，地址留空则不发任何请求）；状态变化才推 + 5 分钟兜底心跳，error 立即推，失败入本地队列下次启动补推；4.17.1 显式声明 @connect open.feishu.cn（ScriptCat 的权限模型会校验具体域名，仅靠 @connect * 在部分版本会被拦）；4.18.0 上报健壮性：正文统一补「雨课堂」前缀（飞书自定义关键词校验只看字面，漏带会被静默拒收 19024），改按 UTF-8 字节截断到 15KB（原按字符截 18000，中文实际超 20KB 上限报 9499），整点/半点前后 20 秒内不发心跳（避开飞书 11232 批量限流）；4.18.1 上报信息量放开，以“是否影响使用体验”为界，不再用截断控噪音：任务标题 30→200 字、明细 40→200 字、错误正文 200→2000 字（保留完整堆栈与请求参数），离线队列 20→200 条；错误改为指纹聚合（同指纹 60 秒内只详报一条，心跳附带「高频 xxx×N」），取代原来的整句去重；新增出站脱敏，命中 sk-/Bearer/data:image/超长 base64 时打码后再发，避免放开的字数把题干图片或密钥带出去，并修复停滞告警被心跳刷新后失效的死代码；4.19.0 更新通道落地到面板：新增「版本与更新」区，可手动检查更新、看新版说明、一键打开安装页，自动检查每 24 小时一次且可关；更新源可在面板改（默认 GitHub Release，换成自己的镜像不用改代码）；补 @updateURL/@downloadURL 供管理器自动更新，并新增配套订阅脚本走静默更新（订阅模式更新不弹确认）；4.20.0-beta.1 第二版测试版：运行/日志双视图切换、设置未保存提示与搜索空态、弹层焦点管理与 Esc 分层关闭、开关改为 macOS 38×22 规格、青紫渐变收敛为系统蓝单色，版本比较支持预发布号；4.20.0-beta.3 十个核心模块按契约测试完全重写（242 条断言）：修「单项选择题（多选、错选均不得分）」被误判成多选、填空答案双层包装未剥、短语取最长实词在同长度时结果不确定，并统一题号剥离与注释口径
+    version: '4.20.31',  // 4.20.31 学习通与职教云对齐雨课堂完成度：①学习通题型改按 input[id^="answertype"] 的**数字值**判（0 单选/1 多选/3 判断/2·4-10 填空/11 连线/13 排序/14 填空作答/15 阅读/20 共用选项），过去读的是字符值判不出多选、多选题只填一个字母必错；选项补到真实结构（ul li .after、ul li label:not(.before)、.stem_answer .answer_p、.answerBg .answer_p），填空题单独走 ul .InpDIV 里的 input/textarea 不并入选项；倍速按社区实测放到 2 倍（>2 会被判拖动进度、进度回退）。②职教云 v2 补两件过去完全没有的：课件按「1/25」页码调阅读器 next()/skip() 翻页（不再只是滚一滚），本节学完按页面自身目录树找下一节并跳过测验讨论；倍速按站点口径锁 1 倍。③填空题写入只认 input/textarea，选择器命中 span/div 时向下找，回读前 6 字校验，避免往容器上挂 value 造成假成功。④自检改报任务点（视频/测验/文档/课件/链接/计时阅读各几个），一道题都没有时给出顶层/iframe/跨域 iframe 的分层统计。依据取自 OCS 网课助手（MIT）与 SimpleIcveMoocHelper 的选择器与站点语义，未抄代码。  // 4.20.30 取证改成会话式：点开始就在面板里看到计时、条数、抓到的请求（时间 / 方法 / 路径 / 状态码），什么时候停由人点「停止并导出」，不再固定 60 秒；导出始终全量，400 条 / 12 MB 只做兜底上限、到顶会说明是条数还是体积；停止后可「再导一次」，旧的定时口径 probeAll 保留兼容。  // 4.20.29 按真机取证修三处：雨课堂补进站点规则表（诊断不再报「未知平台」，能报选择器命中数）；学习日志 / 学习报告页单独识别（过去按 /v2/web/ 前缀认成刷课页，自检就说「本页没有播放器/题目/目录」）；进度回执对没公开接口的平台改广谱观察，只收 POST 到 logs / progress / study 类路径，先记录不当判据。  // 4.20.28 答案库：手头已有的答案按题号贴进设置就命中，不问模型（1.A 2.B / 1-5 ABCDA / 多选 A,C 都认）；进度回执：盯职教云 SPOC、MOOC 学院与学习通自己的学习记录接口，播到片尾拿到 2xx 才算本节记上，播完没回执当场说清原因，不再干等页面标记；视频弹题出现时先答再续播，只填不交、同题只答一次；@connect 补 7 个中转域名。  // 4.20.27 新增智慧职教与学习通：页面识别、播视频、读题作答、跳下一节、停止可中断、进页面先自检；学习通答案直接写题目隐藏域、主观题走 UEditor，只要有一题没填就不提交；多选、填空、加密字体没解开的一律不猜。另修英语配对题：题干乱码来自加密字体，改成先解字体、只喂英文词库、指纹换稳定特征。  // 4.20.26 AI 学习空间不再每切一节崩（日志折叠器改模块级总线）；英语词汇配对题撞上限先抢救已写出的行、上限抬到 8000；提交成功但没自动翻页先看页面是否已完成。  // 4.20.25 设置不再静默丢：写本地存储失败先清缓存重试、仍失败明确报错；每次保存留一份镜像备份，主键被清掉或读坏时启动自动补回并在日志写明；自检显示存储用量，导出补上「上报」「更新」两组。同批还有：考试先预演可审可核销、主观题少跳（同源 iframe 深查 + 滚到视野复扫）、答案去 AI 味（提示词 v2）、面板文案精简。 上版 4.20.24 修英语作业主观题认不出作答区：过去「未找到选项、填空框或主观题编辑器」一句话把三种完全不同的情况混在一起，看不出该改哪。现在先按几何找题块里的空白块（够大、可见、内部没有按钮/链接/输入框）点一下再看编辑器——写作、翻译区常见「点一下才渲染」；仍找不到就分三类归因：口语/朗读题（Listen and Repeat、Speak and Perform 这类要麦克风的）标「脚本不处理」、作答区在跨域 iframe 里的写出域名并说明写不进去、iframe 里没有编辑器的与真空白各自单列；同时把题块骨架（标签 + class + contenteditable/占位符，去掉全部题干文本）和 iframe / shadow 数量写进日志，下次不用再让人手抄 HTML。三类原因都会进待办并写明「需人工完成」，不再混成一句「没识别到控件」。 上版 4.20.23 加规范化条款：新增 Legal 模块统一存放「用户守则 / 隐私协议 / 免责协议」三份文书（v1.0，2026-12-20），设置里新增「守则与隐私」只读页签，三份用折叠面板展示、打开即写阅读回执（只记版本号），首次使用会提示读一遍；仓库同名 TERMS.md / PRIVACY.md / DISCLAIMER.md 由 tools/gen-legal.mjs 从同一份文案生成，测试逐字比对防漂移。文案按脚本实际行为写：明确更新检查访问 GitHub、题干会发到你自己填的 AI 接口、可选飞书 webhook 会上报含题干的日志，删掉「全部数据不出本机」这类做不到的承诺；免责协议挂到 LICENSE 第 4 条。 上版 4.20.21 修英语课作业主观题被静默跳过：页面「提交/保存」在空答案时本来就是 el-button--info is-disabled is-plain 的禁用态，旧判定把它当「已提交」，整道翻译/写作题只打一行「已完成，跳过」，现在要按钮文案是已完成类、或页面出现参考答案/得分/待批阅才算已作答；作业路径不再读考试设置里的「自动填写主观题」（那是考试系统的开关）；认不出作答区时先点一下作答区再找一次编辑器；实在认不出就记进待办而不是当完成；选项按字数过滤正文列表，少于两个不算有选项。 上版 4.20.20 整体逻辑整理：①新增 StepPolicy 结局表，失败后是继续/记待办/停工统一查表，不再各写一份 break/return；②作业里一道题卡住（提交没确认、提交成功但页面没切题）不再让整份作业剩下全不做——已答的题进 processed 不重复写，先多等 6 秒，仍不动就换下一道未作答题，卡住的题记进待办并在结尾汇总；③课件新标签没接管时先复查点击后的完成态，不再出现「记为需人工」下一行紧跟「已完成，跳过」自相矛盾；④停在未确认的作业上时说明其余题目已答完。 上版 4.20.19 修 4.20.18 真机日志里翻出来的四处问题：词汇配对题的输出上限按 expectedRows*40+400 算，5 个编号只有 600 tokens，模型光思考就要三百多（实测 14 字 / 出 359 tokens），一天 5 次里 4 次撞上限被截断、整题判失败或复核白跑，现在下限 1600（按行数 80+1200 递增、封顶 4000），初答与复核撞上限都自动放宽一倍重试一次；同一份作业被主循环与页面观察器并发跑两遍（同一题连发两次请求、可能重复写入），加作业互斥锁并提示跳过重复启动；一次提交失败原本打 5 条日志（提交诊断 / 已点击未确认 / 有按钮未确认 / 未提交成功 / 已停住），压到 3 条、只留各自不同的信息；quiz 课件每节固定空等 15 秒 PhotoSwipe，改先探 6 秒、页面确有 .pswp 节点才续等 9 秒；结束自动上传没触发时也留一行原因，便于区分「没勾选」与「没触发」；4.20.18 自动上报改成跟手动导出一样能看逐条日志：摘要后面按时间接最近 10 条原始日志（条数可在设置里选 0/10/20/40/80），群里直接看到跑到哪道题、哪一步失败，不用再等人导 jsonl；运行结束（已完成 / 已停止）自动把本次全部日志按 12KB 分片推上去，内容与导出那份一致（已脱敏），过去 phase 不是 running 就直接 return，跑完整门课群里没有任何结束信号；面板新增「上传完整日志」按钮可随时手动推一次；4.20.17 讨论区发帖改成先确认再发：帖子发出去删不掉，之前自动提交了跑题帖只能人工删；现在生成后先填进输入框，面板弹出「待发送」条（显示题目与正文、60 秒倒计时），点「发送」才提交，点「放弃」或超时就跳过并记待办；设置里可关掉该确认恢复全自动；4.20.16 主观题答案瘦身：10 分的简述题此前被写成 1500 字九段式（定义 → 九条编号 → 结论），复核阶段还会继续加长（实测 1297 → 1864 字）；现在按分值与题干给字数区间，简述题压到 300 字内、论述题才允许展开，编号只在真需要时用，并点明术语以本题所用数据库产品的定义为准（MySQL 里 SCHEMA 与 DATABASE 同义）；复核改为只纠错压缩、最多比初稿长 5%，超了就保留初稿；输出预算按区间给，不再诱导模型写满；4.20.15 修讨论区发帖跑题：站点把「考核截止时间：2027-01-31/23:59」和真题目排在同一行，字数还更长，旧逻辑按「离输入框最近的文本块」取，把截止时间当成了题目，于是生成一篇「我会提前几天把帖子发完」；现在先取页面标题、剥掉这类元信息，11 字的短题目也不再被丢弃；发言里出现截止 / 刷课 / 卡顿等词会重新生成一次，仍跑题就不发并记为待办；4.20.14 模型框收敛到官方两档：主模型与强模型输入框都加了提示列表，只列 deepseek-flash 与 deepseek-v4-pro，点一下即填；面板文案去掉旧名与历史沿革，只写两档各自的能力（flash 能识图、v4-pro 必须开 OCR），其它服务商仍可自由填；4.20.13 文案纠偏：deepseek-chat / deepseek-reasoner 的视觉能力官方从未写过，它们只是早期把请求指向 v4-flash 非思考 / 思考模式的旧名，且官方公告的停用日期 2026-07-24 已过、定价表与首页都已移除，面板不再说「同样能识图」，改为「官方未说明，且已停用，建议直接填 deepseek-flash」；识别它们的截图请求若被 400 拒绝，仍按 4.20.12 的兜底给出换模型提示；4.20.12 修模型能力误判：deepseek-chat / deepseek-reasoner 是 deepseek-flash 的非思考 / 思考模式别名，官方定价表里 flash 的图像理解是支持，过去把它们和 v4-pro 一起当纯文本拦截图，现在只拦 v4-pro；带图被 400 拒绝时点明「该模型或中转不收图」，并给出开 OCR 或换 flash 的路径；补 gh-proxy.org、gh.monlor.com 的 @connect；4.20.11 上报内容加厚：摘要行之外补一行运行体征（模型、强模型次数、缓存命中、点错纠正、复核分歧、需人工、已跑时长、待补推条数），只带非零项，空转心跳仍是一行，不会每 5 分钟刷一遍同样的零；4.20.10 检查更新参考社区改成分级打：先同时问 GitHub 直连与上次最好用的镜像，不通再换池子里其他镜像，最后才用带缓存的 CDN 兜底，单一镜像下线不再导致整条更新链全灭；镜像池换成实测还活着的三家（gh-proxy.com / gh-proxy.org / gh.monlor.com，社区流传的 ghfast.top、ghproxy.net、gh.llkk.cc、ghp.ci 已集体 503 或连不上），成功的镜像记下来下次直接排第一；CDN 兜底的结果会标注「可能滞后一版」，不会把缓存当最新；任意一轮答出来就立刻收工，正常 1–3 秒、被墙时约 1 秒；4.20.9 修「检查更新三源全超时」：四条通道（raw / Release，各再挂一层 gh-proxy 镜像）并发竞速，谁先返回用谁、其余立即掐断，最坏从 40 秒压到 8 秒；国内直连被墙时镜像兜住（实测直连全断、仅镜像可用时 845ms 拿到结果）；安装页与管理器自动更新（@updateURL、订阅 @scriptUrl）也改走镜像，不再卡在被墙的 raw；检查失败时仍保留「手动下载」入口，并按通道列出失败原因；4.20.8 文案统一：设置页签更名「AI 与答题」，全脚本五处「设置 → AI 与功能」的过期指引一并修正（照旧名找会找不到入口）；面板与教程约 30 处重写，术语、区间与单位、按钮与提示句式统一，去掉「刷完啦~」这类口语；关于页副标题改为显示真实版本；更新源说明按实测体积改写；4.20.7 继续修同类的模型能力假设：①音频按 wav / mp3 白名单过滤，站点给 m4a / ogg / aac 时不再上传后被 400 拒绝，直接走题干与字幕推断；②关掉 OCR 但当前模型是纯文本（v4-pro / chat / reasoner）时自动落回 OCR，不再发一次注定 400 的截图请求；③推理档模型默认输出预算给到 3072，避免思考吃光预算后正文为空、整题白跑，普通模型维持不传上限、不收紧；4.20.6 按模型真实能力分流：deepseek-flash（V4.1-Flash 起）原生支持图片，不该和 deepseek-v4-pro 一起被拦住；现在只对纯文本模型（v4-pro / deepseek-chat / deepseek-reasoner）拦截图，flash 的视觉题照旧交给强模型；音频仍然一律拦，DeepSeek 没有音频输入；4.20.5 修强模型收到图片/音频：deepseek-v4-pro、deepseek-flash 都是纯文本模型，过去关掉 OCR 用截图直传、或听力题带音频时，强模型会连图片/音频一起收到并被服务商拒绝，这一题直接判失败；现在含截图或音频的题默认仍走当前模型，只有新增的「强模型支持图片 / 音频输入」开关打开后才交给强模型（OCR 后的文字题不受影响，照旧走强模型）；4.20.4 macOS 窗口化：顶栏加红黄绿三点，红点收起为悬浮球、黄点折叠到只剩标题栏、绿点加宽到 600px 再点还原，三个都是真实动作；面板改毛玻璃材质（半透明 + backdrop-filter 26px，不支持时回退不透明渐变）并加顶部内高光，过渡曲线统一为 Apple 的 cubic-bezier(.32,.72,0,1)；4.20.3 面板精修：设置按用途重分页（模型 AI / 播放 / 考试 / 反检测 / 队列 / 上报与更新），上报与版本更新不再挤在模型页；修掉更新说明里「换 GitHub API」「读脚本头部 @version」两处过期文案；「更多」菜单按进度与数据 / 排查与帮助分组；待机指引新增「环境自检」入口；设置搜索命中后清空可回到原页签；4.20.2 上报新增「立即推送状态」：手动发一次自动推送那份摘要，不再只能发测试消息；4.20.1 检查更新改轻量清单：主源只读 version.json（约 150 字节），失败换 Release 清单，再失败才下载整包，修国内网络下检查更新报 404 / 超时；4.20.0 正式版：运行视图待机指引填满空闲区、更新检查改 raw 主源 + Release 兜底、面板与文档一致性整理；4.20.0-beta.4 更新源改用 raw 主源 + Release 兜底（Release 下载链在国内时通时断）；4.20.0-beta.3 修正版权声明表述；4.20.0-beta.1 Aurora Dock：UI/交互重写、日志批处理与筛选、运行概览与统计、设置搜索/校验/导入导出、快捷键与布局记忆；4.0.1 起支持 T/F 判断题；4.0.2 增强懒加载/页面级编辑器识别；4.0.3 修复写入后未确认提交仍切节；4.0.4 识别安全核验并暂停等待人工验证；4.1.0 贝塞尔鼠标轨迹、点击节流、自适应风控降速；4.1.1 讨论区自动发帖；4.1.2 主观题内嵌选择题短答 + 提交确认增强；4.1.3 选择题识别放宽 + 主观题结构诊断；4.1.4 截图像素预算防渲染进程崩溃；4.1.5 讨论区诊断/手动重试/失败不跳过；4.1.6 考试须知约束（仅一次提交、每空一词）；4.1.7 考试须知页识别与进入试卷；4.1.8 日志容量与异常堆栈增强；4.1.9 API 请求/用量明细日志；4.2.0 考试须知跨页记忆（每空一词真正生效）；4.2.1 ASR 重试 + 填空语法/原文用词约束 + 选择题反干扰提示；4.2.2 ASR 失败定位日志；4.2.3 跨域音频三级降级读取（修 Failed to fetch）；4.2.4 长题截图降压与主线程让出（修页面无响应）；4.2.5 已作答判断加稳定窗口（修重复作答）；4.2.6 选项选中态识别不再被隐藏 input 误导；4.2.7 以站点“答案保存成功”标记判定已作答；4.3.0 选择题复核/裁决 + 图片填空照抄词形；4.4.0 内测版：环境自检 + 使用教程 + 首次引导、版本号与日志容量统一常量化、清理死代码；4.4.1 交卷后的结果/阅卷页不再继续作答（此前会重复答题并白烧 API 额度）；4.5.0 分层模型：普通题走当前模型，只有复核分歧裁决、解析失败重试、中文/图片填空才调用强模型，兼顾价格、速度与正确率；4.5.1 强模型示例名改为官方现行 deepseek-v4-pro（deepseek-chat/reasoner 为旧命名）；4.5.2 修请求悬挂：加入与 GM 超时无关的硬性截止，强模型 165s / 普通模型 75s 无响应即放弃本题继续往下，不再整卷卡死；大题填空输出上限放宽；4.6.0 选择题改为按“选项原文”定位后点击，修选项 DOM 顺序与显示字母不一致导致的点错题（AI 答对却被判错）；4.7.0 新增：运行统计与结束报告（API 次数/缓存命中/点错纠正/复核分歧）、结束提示音、未作答日志带完整题干、选项核对失败改为明确告警；4.7.1 课件新标签接管失败自动重试一次（扩展 API 直开），未识别控件的课件改为滚动停留兜底并明确提示；4.7.2 听力音频读取上限 20→45 MiB（长音频此前直接放弃转写），ASR 全失败时明确标注该题建议人工复核；4.8.0 新增节奏档位（快速/标准/稳妥），一键把思考、节流、长休、题间间隔整体缩放到 0.18×，35 题从约 15 分钟压到 4 分钟上下；4.8.1 修“看完一个视频后站点退回未完成清单页就不动了”：识别该页并点回去继续，找不到入口就按课堂号跳回 lms-graph 续跑；4.8.2 修“捕获地址=无”：课件链接在祖先 <a> 上时也能取到直开地址，并输出候选链接诊断；4.8.3 课件打不开时不再整门课停工：记为需人工、跳到下一节继续，结束时集中列出；4.9.0 新增「答案沉淀」：交卷后在阅卷页本地提取错题与正确答案，存成本地错题本可复制，不联网不外发；4.9.1 修“未完成清单页 ↔ 课程根页 来回跳、课程根显示未找到知识图谱”：改用上次小节地址回跳，并加防循环守卫；4.10.0 重做选项点选：只用“当前 DOM 上的目标项是否真被选中”做终检，必要时用原生 input 事件强制选中，并把原文改动限制为「唯一完全相等」才采纳；4.11.0 修“填空字面与正确答案一致却判 0 分”（Z2 Q4、C2 Q21 同型）：填空统一定在清洗+回读，另补课本量词搭配表与中文翻译优先课本原词；4.11.1 把听力/多空填空也纳入强模型，并要求答案代回原句自检；4.12.0 新增「批量预答」（Batch Prompting）：整页渲染的考试里，把后面 2 道短题干选择题合成一次请求预取答案，默认关闭；4.13.0 刷课可按任务类型过滤（只刷视频/图文、不碰作业），课程队列显示每门课上次的未完成明细并默认跳过已全部完成的课；4.13.1 修“日志搜索框被浏览器自动填充成 API 地址导致日志被过滤成空”，并给搜索框加一键清空；4.13.2 修 C3 里 7 道单选“AI 答对却点到别的选项”：选项文字带字母标签导致原文核对永远失败、退回按 DOM 序号推的字母盲点，改为剥字母后精确比对 + 字母可信度判定 + 可信才按字母、否则留空待人工；4.15.0 设置页新增「测试连接」：用最小请求实测地址/Key/模型名（含强模型），直接显示 HTTP 状态与耗时；4.15.1 修两个模型都报 404：API 地址只填域名或 /v1、末尾带斜杠时自动补全为 /chat/completions，404/401/400 改为中文定位提示并回显实际请求地址；4.15.2 修「HTTP 200 但回复为空」：测试连接跳过 Anthropic 的 thinking 块、把 max_tokens 从 8 提到 32 防止推理烧光预算，并在选了 Anthropic 格式连 DeepSeek 时提示改用 OpenAI 格式；4.15.3 日志可读性：未处理异常不再打成 [object Object]（解析 code/msg/嵌套 message），课件项判定“需人工”后不再紧接着打印“已完成”自相矛盾（改报站点已标记完成）；4.15.4 讨论区未开启自动发帖/未配 Key 时不再整晚停在本节，改为记入待办并跳过后续继续推进；4.15.5 不再把“目录处理完但有课件没打开”报成“课程刷完啦”，改为明确列出待人工项并提示到课程页核对进度；4.16.0 新增阅卷记忆：把阅卷页的正确答案按题干相似度（≥0.82）回灌到填空提示词，作为“课本用词参考”，只在本机保存不外发；错题本的多空答案改为整行保留；4.16.1 修英语主观题/阅读配对题整题失败（“Solver.examNotice is not a function”：须知读取提为顶层 readExamNotice，类内方法只做委托），并把阅读配对/判断题输出上限 400→1600、重试 600→2000，避免模型思考烧光上限后 finish_reason=length 被判定截断；4.17.0 新增运行日志上报：进度/当前任务/停滞时长/错误聚类推送到自建 webhook（默认关闭，地址留空则不发任何请求）；状态变化才推 + 5 分钟兜底心跳，error 立即推，失败入本地队列下次启动补推；4.17.1 显式声明 @connect open.feishu.cn（ScriptCat 的权限模型会校验具体域名，仅靠 @connect * 在部分版本会被拦）；4.18.0 上报健壮性：正文统一补「雨课堂」前缀（飞书自定义关键词校验只看字面，漏带会被静默拒收 19024），改按 UTF-8 字节截断到 15KB（原按字符截 18000，中文实际超 20KB 上限报 9499），整点/半点前后 20 秒内不发心跳（避开飞书 11232 批量限流）；4.18.1 上报信息量放开，以“是否影响使用体验”为界，不再用截断控噪音：任务标题 30→200 字、明细 40→200 字、错误正文 200→2000 字（保留完整堆栈与请求参数），离线队列 20→200 条；错误改为指纹聚合（同指纹 60 秒内只详报一条，心跳附带「高频 xxx×N」），取代原来的整句去重；新增出站脱敏，命中 sk-/Bearer/data:image/超长 base64 时打码后再发，避免放开的字数把题干图片或密钥带出去，并修复停滞告警被心跳刷新后失效的死代码；4.19.0 更新通道落地到面板：新增「版本与更新」区，可手动检查更新、看新版说明、一键打开安装页，自动检查每 24 小时一次且可关；更新源可在面板改（默认 GitHub Release，换成自己的镜像不用改代码）；补 @updateURL/@downloadURL 供管理器自动更新，并新增配套订阅脚本走静默更新（订阅模式更新不弹确认）；4.20.0-beta.1 第二版测试版：运行/日志双视图切换、设置未保存提示与搜索空态、弹层焦点管理与 Esc 分层关闭、开关改为 macOS 38×22 规格、青紫渐变收敛为系统蓝单色，版本比较支持预发布号；4.20.0-beta.3 十个核心模块按契约测试完全重写（242 条断言）：修「单项选择题（多选、错选均不得分）」被误判成多选、填空答案双层包装未剥、短语取最长实词在同长度时结果不确定，并统一题号剥离与注释口径
     release: {            // 更新通道：改仓库就改这里（订阅脚本与面板默认值同源）
       owner: 'Yike0729',
       repo: 'yuketang-helper',
@@ -152,6 +152,7 @@
       autoDiag: 'ykt_autodiag_v1', // 自动诊断：出错时自己采证据推飞书，开发者栏里可关
       answerBank: 'ykt_answer_bank_v1', // 答案库：用户自己粘的「1.A 2.B」，作答前先查它，命中就不问模型
     wrongBook: 'ykt_wrongbook_v1',
+    modelState: 'ykt_model_state_v1',
     lastCourseUrl: 'ykt_last_course_url_v1', // 考试须知（一次性提交/每空一词），跨“须知页→试卷页”导航复用 // 结构化本地运行日志（最近若干条，自动脱敏，不上传）
       aiHandoff: 'ykt_ai_courseware_handoff', // AI 学习空间直连模式下，新标签课件任务交接状态
       pendingAutoStart: 'ykt_pending_auto_start',
@@ -3268,6 +3269,19 @@
       flex: 0 0 auto;
     }
     .site-strip.is-idle .ss-dot { background: var(--faint); }
+    /* 模型状态位：没配模型 / 连不上 / 上次通了，三种一眼分清，不用进设置才知道为什么不动 */
+    .site-strip .ss-model {
+      margin-left: auto;
+      padding: 1px 7px;
+      font-size: 11px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      color: var(--soft);
+      white-space: nowrap;
+    }
+    .site-strip .ss-model[hidden] { display: none; }
+    .site-strip .ss-model.is-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+    .site-strip .ss-model.is-fail { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
     .site-strip.is-done .ss-dot { background: var(--ok); }
     .site-strip.is-warn .ss-dot { background: var(--warn); }
     .site-strip .ss-text {
@@ -3406,6 +3420,7 @@
       <div class="site-strip is-idle" id="site-strip" hidden>
         <span class="ss-dot" aria-hidden="true"></span>
         <span class="ss-text" id="ss-text"></span>
+        <span class="ss-model" id="ss-model" hidden></span>
       </div>
 
       <div class="dev-strip" id="dev-strip" hidden>
@@ -3424,7 +3439,9 @@
           <span class="ps-meta" id="ps-time">00:00</span>
           <span class="ps-meta" id="ps-count">0 条</span>
           <span class="ps-meta" id="ps-size">0 KB</span>
+          <span class="ps-meta" id="ps-video" hidden></span>
           <span class="ps-spacer"></span>
+          <button type="button" class="ps-btn" id="ps-frame" title="把视频当前画面存一张进包里（跨域视频会被浏览器挡）">存一帧</button>
           <button type="button" class="ps-btn primary" id="ps-stop">停止并导出</button>
           <button type="button" class="ps-btn" id="ps-again" hidden>再导一次</button>
           <button type="button" class="ps-btn" id="ps-close" hidden>关闭</button>
@@ -3994,6 +4011,47 @@
   const UI_CONF_KEY = 'ykt_ui_conf_v4';
   const UI_LAYOUT_KEY = 'ykt_ui_layout_v4';
 
+  // 模型状态三态：没配 / 连不上 / 上次通了。放在站点条上，不用每次进设置才知道脚本为什么不动。
+  const ModelState = {
+    read() {
+      try {
+        const raw = localStorage.getItem(Config.storageKeys.modelState);
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) { return null; }
+    },
+    save(state, extra) {
+      const o = extra || {};
+      try {
+        const conf = (typeof Store !== 'undefined' && Store.getAIConf) ? Store.getAIConf() : {};
+        localStorage.setItem(Config.storageKeys.modelState, JSON.stringify({
+          state: String(state || ''),
+          model: String(o.model || conf.model || ''),
+          ms: Number(o.ms) || 0,
+          error: String(o.error || '').slice(0, 160),
+          at: Date.now()
+        }));
+      } catch (_) { /* 存不下不影响答题，下次再测就是了 */ }
+    },
+    // 界面只认这三种字：未配模型 / 模型 未验证 / 模型 已通 / 模型 连不上
+    current() {
+      const conf = (typeof Store !== 'undefined' && Store.getAIConf) ? Store.getAIConf() : {};
+      const key = String((conf && conf.key) || '');
+      if (!key || /^sk-x+$/i.test(key)) {
+        return { state: 'none', label: '未配模型', title: '还没填 API Key：题目会跳过不答，先去「设置 → AI 与答题」填 Key 和模型名' };
+      }
+      const saved = ModelState.read();
+      if (!saved || !saved.state) {
+        return { state: 'unverified', label: '模型 未验证', title: 'Key 已填，但还没测过：设置里点一次「测试连接」，通不通当场就知道' };
+      }
+      const days = Math.floor((Date.now() - Number(saved.at || 0)) / 86400000);
+      const when = days >= 1 ? `${days} 天前` : '刚刚';
+      if (saved.state === 'ok') {
+        return { state: 'ok', label: '模型 已通', title: `${saved.model || ''} 上次测通：${when}${saved.ms ? `（${saved.ms}ms）` : ''}` };
+      }
+      return { state: 'fail', label: '模型 连不上', title: `${saved.model || ''} 上次失败：${saved.error || '原因未知'}（${when}）` };
+    }
+  };
+
   function createPanel() {
     // 低痕迹挂载：随机自定义标签 + closed Shadow DOM，页面选择器与页面 CSP 都碰不到面板。
     let randomTag;
@@ -4026,13 +4084,32 @@
     ].join(';');
     document.body.appendChild(host);
 
+    // 站点换页（SPA 重挂 body）时会把面板连同旧 body 一起摘掉：
+    // 过去靠 3 秒轮询补回，用户看到的就是「面板忽然被刷新/消失」。
+    // 现在监听 body 与 documentElement 的子节点变动，变动即补；轮询只做兜底。
+    let bodyObserver = null;
+    let bodyTarget = null;
+    const watchBody = () => {
+      if (!document.body || bodyTarget === document.body) return;
+      try {
+        if (!bodyObserver) bodyObserver = new MutationObserver(() => keepMounted());
+        bodyObserver.disconnect();
+        bodyObserver.observe(document.body, { childList: true });
+        bodyTarget = document.body;
+      } catch (_) { /* 不支持就继续靠轮询 */ }
+    };
     const keepMounted = () => {
       if (!host.isConnected && document.body) {
         try { document.body.appendChild(host); } catch (_) { /* ignore */ }
       }
+      watchBody();
     };
     window.addEventListener('load', keepMounted, { once: true });
-    setInterval(keepMounted, 3000);
+    try {
+      const docObserver = new MutationObserver(() => keepMounted());
+      docObserver.observe(document.documentElement, { childList: true });
+    } catch (_) { /* ignore */ }
+    setInterval(keepMounted, 1000);
 
     const doc = shadow;
     doc.innerHTML = `<style>${PANEL_CSS}</style>${PANEL_HTML}`;
@@ -4143,6 +4220,9 @@
       psSize: q('#ps-size'),
       psList: q('#ps-list'),
       psFoot: q('#ps-foot'),
+      ssModel: q('#ss-model'),
+      psFrame: q('#ps-frame'),
+      psVideo: q('#ps-video'),
       psStop: q('#ps-stop'),
       psAgain: q('#ps-again'),
       psClose: q('#ps-close'),
@@ -5909,6 +5989,15 @@
           }
         };
         Store.setFeatureConf(featureConf);
+        // Key / 地址 / 模型名一改，上次的「已通 / 连不上」就不再作数，重新回到未验证
+        try {
+          const prev = ModelState.read();
+          const now = { url: ui.aiUrlInput.value.trim(), key: ui.aiKeyInput.value.trim(), model: ui.aiModelInput.value.trim() };
+          if (prev && (prev.model !== now.model || prev.state === 'ok' || prev.state === 'fail')) {
+            if (prev.model !== now.model) localStorage.removeItem(Config.storageKeys.modelState);
+          }
+          panel.setModelState(ModelState.current());
+        } catch (_) { /* 状态位刷新失败不影响保存 */ }
         const rateConf = {
           targetRate: Math.min(16, Math.max(1, num(ui.rateTargetInput, Config.playbackRate))),
           buttonSetEnabled: ui.rateButtonSet.checked,
@@ -6774,8 +6863,13 @@
         ui.testModelButton.disabled = true;
         if (ui.testModelResult) ui.testModelResult.textContent = '测试中…';
         const lines = [];
+        let passedCount = 0;
+        let firstMs = 0;
+        let firstError = '';
         for (const target of targets) {
           const res = await Solver.pingModel(conf, target.model);
+          if (res.ok) { passedCount += 1; if (!firstMs) firstMs = Number(res.ms) || 0; }
+          else if (!firstError) firstError = String(res.error || '');
           const where = res.url ? ` @ ${res.url}` : '';
           const isDeepSeekAnthropic = (conf.apiFormat || 'openai') === 'anthropic' && /deepseek\.com/i.test(conf.url || '');
           if (res.ok) {
@@ -6791,6 +6885,12 @@
           }
         }
         if (ui.testModelResult) ui.testModelResult.textContent = lines.join('\n');
+        // 结果落到站点条上：关掉设置也能一眼看到是通还是不通
+        const passed = targets.length > 0 && passedCount === targets.length;
+        try {
+          ModelState.save(passed ? 'ok' : 'fail', { ms: firstMs, error: firstError, model: normalModel });
+          panel.setModelState(ModelState.current());
+        } catch (_) { /* 面板不在也不影响测试结果文本 */ }
         ui.testModelButton.disabled = false;
       });
     }
@@ -7333,6 +7433,7 @@
       let probeTimer = null;
       let probeSession = null;
       let probeBag = null;
+      let probeTick = 0;
       const pad2 = n => String(n).padStart(2, '0');
       const mmss = sec => `${pad2(Math.floor(Math.max(0, sec) / 60))}:${pad2(Math.max(0, sec) % 60)}`;
       const kbText = bytes => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(0, Math.round(bytes / 1024))} KB`);
@@ -7365,12 +7466,24 @@
         if (ui.psTime) ui.psTime.textContent = mmss(s ? Diagnostic.captureSeconds(s) : (bag ? bag.seconds : 0));
         if (ui.psCount) ui.psCount.textContent = `${s ? s.records.length : (bag ? bag.records.length : 0)} 条`;
         if (ui.psSize) ui.psSize.textContent = kbText(s ? s.bytes : 0);
+        const st = s ? Diagnostic.videoState() : null;
+        if (ui.psVideo) {
+          if (!s) { ui.psVideo.hidden = true; }
+          else if (!st) { ui.psVideo.hidden = false; ui.psVideo.textContent = '视频 —'; }
+          else {
+            ui.psVideo.hidden = false;
+            // 一行把「播到哪 / 总长 / 在不在播 / 倍速 / 有没有报错」说完
+            ui.psVideo.textContent = `视频 ${mmss(st.cur)}/${mmss(st.dur)} ${st.paused ? '暂停' : '播放'} ${st.rate}x${st.err ? ` 错误${st.err}` : ''}`;
+          }
+        }
         if (ui.dvProbe && s) ui.dvProbe.textContent = `取证 ${mmss(Diagnostic.captureSeconds(s))}`;
         else if (ui.dvProbe) ui.dvProbe.textContent = '取证';
       };
       const exportBag = bag => {
         const kb = Math.round(String((bag.snapshot && bag.snapshot.html) || '').length / 1024);
-        log(`📦 取证：${bag.records.length} 条请求 / ${bag.seconds} 秒，页面 ${kb} KB，iframe ${(bag.snapshot && bag.snapshot.frames || []).length} 个`);
+        const notes = (bag.notes || []).length;
+        const frames = (bag.frames || []).length;
+        log(`📦 取证：${bag.records.length} 条请求 / ${bag.seconds} 秒${notes ? ` / ${notes} 条视频遥测` : ''}${frames ? ` / ${frames} 张画面` : ''}，页面 ${kb} KB，iframe ${(bag.snapshot && bag.snapshot.frames || []).length} 个`);
         if (bag.snapshot && bag.snapshot.rules) log(bag.snapshot.rules);
         bag.records.slice(0, 12).forEach(rec => log(`📡 ${rec.method || 'GET'} ${rec.path} → ${rec.status}${rec.contentType ? ` ${rec.contentType}` : ''}`));
         const saved = Diagnostic.download(bag);
@@ -7384,24 +7497,30 @@
         if (ui.psFoot) ui.psFoot.textContent = `导出失败：${saved.error}；可以先复制日志摘要。`;
         return saved;
       };
-      const stopProbe = why => {
-        if (!probeSession) return;
+      const STOP_LABEL = { user: '已停止', pagehide: '已停止（页面已离开）', bfcache: '已停止（页面被切走）' };
+      const stopProbe = (why, opts) => {
+        const o = opts || {};
+        if (!probeSession) return null;
         if (probeTimer) { clearInterval(probeTimer); probeTimer = null; }
         try { probeBag = Diagnostic.stopCapture(); } catch (err) {
           probeBag = null;
           log(`📦 取证收尾出错：${String((err && err.message) || err)}`);
         }
         probeSession = null;
+        probeTick = 0;
+        // 界面同步到「已停止」：页面被 bfcache 切走再回来时，若只停了采集不改界面，
+        // 面板会一直挂着「取证中 00:0x」，人以为还在录、等一个永远等不到的结束。
         if (ui.probeSheet) ui.probeSheet.classList.add('is-stopped');
-        if (ui.psTitle) ui.psTitle.textContent = why === 'user' ? '已停止' : `已停止（${why}）`;
+        if (ui.psTitle) ui.psTitle.textContent = STOP_LABEL[why] || `已停止（${why}）`;
         if (ui.psStop) ui.psStop.hidden = true;
         if (ui.psClose) ui.psClose.hidden = false;
         if (ui.psAgain) ui.psAgain.hidden = false;
         if (ui.dvProbe) ui.dvProbe.textContent = '取证';
         paintMeta();
-        if (!probeBag) return;
+        if (!probeBag) return null;
         if (probeBag.full && why === 'user') log(`ℹ️ 这次已经到过上限（${probeBag.full === 'count' ? '条数' : '体积'}），再往后的请求没收进来`);
-        exportBag(probeBag);
+        if (!o.silent) exportBag(probeBag);
+        return probeBag;
       };
       const startProbe = () => {
         if (!ui.probeSheet) return;
@@ -7429,14 +7548,81 @@
           }
         });
         paintMeta();
+        probeTick = 0;
         probeTimer = setInterval(() => {
           paintMeta();
+          // 每 5 秒记一次视频状态：卡在哪一秒、有没有掉 readyState、倍速被改没改，看包就知道
+          probeTick += 1;
+          if (probeSession && probeTick % 5 === 0) {
+            const st = Diagnostic.videoState();
+            if (st) Diagnostic.note('video', st, probeSession);
+          }
           // 到上限就自动收尾导出，别让人以为还在录 —— 但要说清是上限而不是自己点的
           if (probeSession && probeSession.full) stopProbe(probeSession.full === 'count' ? '条数已到上限' : '体积已到上限');
         }, 1000);
         log('📦 取证开始：同站全部请求 + 页面快照；token / cookie 打码，只存本机');
         toast('开始取证：录多久都行，看够了点「停止并导出」', 'ok');
       };
+      // 跨页导航会换掉整个文档，正在录的会话必然中断：不能让它静默消失。
+      // 先把已录到的落到本地（只留请求，不留整页 HTML），回到同站任意页面时提示「救回来了，可以导出」。
+      const PROBE_CARRY_KEY = 'ykt_probe_carry_v1';
+      window.addEventListener('pagehide', () => {
+        if (!probeSession) return;
+        // 导航/切走时不能弹下载（浏览器会拦），所以只收尾 + 改界面 + 落盘
+        const bag = stopProbe('pagehide', { silent: true });
+        if (!bag || !bag.records || !bag.records.length) return;
+        try {
+          const slim = {
+            at: Date.now(),
+            from: String(location.href),
+            seconds: bag.seconds,
+            records: bag.records.slice(0, 260),
+            snapshot: { url: String(location.href), rules: (bag.snapshot && bag.snapshot.rules) || '' }
+          };
+          const text = JSON.stringify(slim);
+          // localStorage 一般 5 MB：超了就不写，绝不因为赶着落盘把导航搞坏
+          if (text.length <= 3 * 1024 * 1024) localStorage.setItem(PROBE_CARRY_KEY, text);
+        } catch (_) { /* ignore */ }
+      });
+
+      // 从 bfcache 回来（浏览器把页面挂在内存里，JS 堆没销毁）：定时器会接着走、计时会跳一大截。
+      // 这里把状态对齐：确实停了就摆成已停止并把救回的包留在浮层里，别让人对着「取证中」干等。
+      window.addEventListener('pageshow', ev => {
+        if (!ev || !ev.persisted) return;
+        if (probeSession && !Diagnostic.capture) stopProbe('bfcache', { silent: true });
+        if (probeBag && ui.probeSheet) {
+          ui.probeSheet.hidden = false;
+          ui.probeSheet.classList.add('is-stopped');
+          if (ui.psStop) ui.psStop.hidden = true;
+          if (ui.psClose) ui.psClose.hidden = false;
+          if (ui.psAgain) ui.psAgain.hidden = false;
+          paintMeta();
+          if (ui.psFoot) ui.psFoot.textContent = `页面被切走时已收尾，录到 ${probeBag.records.length} 条 / ${probeBag.seconds} 秒；点「再导一次」导出。`;
+        }
+      });
+
+      // 上一页被打断的取证：同站回来时摆回浮层，点「再导一次」直接导出（跨站存储不通，只能同站续）
+      try {
+        const raw = localStorage.getItem(PROBE_CARRY_KEY);
+        if (raw) {
+          localStorage.removeItem(PROBE_CARRY_KEY);
+          const saved = JSON.parse(raw);
+          const fresh = saved && saved.at && Date.now() - saved.at < 30 * 60 * 1000;
+          if (fresh && Array.isArray(saved.records) && saved.records.length) {
+            probeBag = { records: saved.records, snapshot: saved.snapshot || {}, seconds: Number(saved.seconds) || 0, full: '' };
+            if (ui.probeSheet) { ui.probeSheet.hidden = false; ui.probeSheet.classList.add('is-stopped'); }
+            if (ui.psTitle) ui.psTitle.textContent = '已停止（上一页导航打断）';
+            if (ui.psStop) ui.psStop.hidden = true;
+            if (ui.psClose) ui.psClose.hidden = false;
+            if (ui.psAgain) ui.psAgain.hidden = false;
+            paintMeta();
+            const from = String(saved.from || '').replace(/^https?:\/\//, '');
+            if (ui.psFoot) ui.psFoot.textContent = `上一页（${from}）被导航打断，已救回 ${saved.records.length} 条请求；点「再导一次」导出。`;
+            log(`📦 上一页的取证被导航打断，已救回 ${saved.records.length} 条 / ${saved.seconds} 秒；点「再导一次」导出`);
+          }
+        }
+      } catch (_) { /* ignore */ }
+
       ui.dvProbe.addEventListener('click', () => {
         if (typeof Diagnostic === 'undefined') return;
         if (!(typeof DevMode !== 'undefined' && DevMode.on)) { toast('开发者模式没开', 'warn'); return; }
@@ -7446,6 +7632,22 @@
           return;
         }
         startProbe();
+      });
+      if (ui.psFrame) ui.psFrame.addEventListener('click', () => {
+        if (!probeSession) { toast('先点「取证」再存帧', 'warn'); return; }
+        const shot = Diagnostic.grabFrame();
+        if (!shot.ok) {
+          log(`📷 没有存到帧：${shot.error}`);
+          if (ui.psFoot) ui.psFoot.textContent = shot.error;
+          return;
+        }
+        Diagnostic.pushFrame(shot);
+        const n = (probeSession.frames || []).length;
+        // 帧本身也记一条遥测，导出的 notes 里能对上「第几秒的画面」
+        Diagnostic.note('frame', { width: shot.width, height: shot.height, at: shot.at }, probeSession);
+        const st = Diagnostic.videoState();
+        log(`📷 存了一帧 ${shot.width}×${shot.height}${st ? `（第 ${Math.round(st.cur)} 秒）` : ''}，包里共 ${n} 张`);
+        if (ui.psFoot) ui.psFoot.textContent = `已存 ${n} 张画面（最多 3 张，新的顶掉旧的），跟着包一起导出。`;
       });
       if (ui.psStop) ui.psStop.addEventListener('click', () => stopProbe('user'));
       if (ui.psClose) ui.psClose.addEventListener('click', () => { if (ui.probeSheet) ui.probeSheet.hidden = true; });
@@ -7587,6 +7789,17 @@
       resetStartButton(text = '开始刷课') { setStatusFromText(text); },
       // 站点层：换平台时把品牌、站点条、主按钮文案、引导第二步一起换掉，
       // 免得在智慧职教页面上还写着「雨课堂助手」和「点开始刷课」。
+      // 三态：none 没配 / fail 连不上 / ok 上次通了。第一个字就要能看出「现在能不能答题」
+      setModelState(st) {
+        const info = st || {};
+        const state = String(info.state || '');
+        if (!ui.ssModel) return;
+        if (!state) { ui.ssModel.hidden = true; return; }
+        ui.ssModel.hidden = false;
+        ui.ssModel.className = `ss-model${state === 'ok' ? ' is-ok' : state === 'fail' ? ' is-fail' : ''}`;
+        ui.ssModel.textContent = info.label || (state === 'ok' ? '模型 已通' : state === 'fail' ? '模型 连不上' : '未配模型');
+        ui.ssModel.title = info.title || '';
+      },
       setSite(payload) {
         const info = payload || {};
         const siteId = String(info.siteId || 'yuketang');
@@ -8039,7 +8252,10 @@
         if (outcome === 'ended-unconfirmed') {
           // 心跳收到了、完成没记上：这是「在记账但没记完」，和「什么都没收到」是两回事，要说清
           const beats = typeof ProgressProbe !== 'undefined' ? ProgressProbe.beatSince(start).length : 0;
+          const ticks = typeof ProgressProbe !== 'undefined' ? ProgressProbe.tickSince(start).length : 0;
           if (beats) panel?.log?.(`⏳ 平台收到 ${beats} 次播放心跳，但还没把本节记为已学；进度条没动多半是这个原因`);
+          // 职教云 v2 那种「只按秒记时长」的平台：有 tick 说明在记账，但时长没攒够也不会给已学
+          if (ticks) panel?.log?.(`⏳ 平台收到 ${ticks} 次学习时长上报（每 15–20 秒一次），已记账但本节未记为已学；要么没播完，要么页面进度没刷`);
           return outcome;
         }
         if (timeout > 0 && Date.now() - start >= timeout) {
@@ -17161,6 +17377,9 @@ ${draftText}`;
       match: (host, href) => /(^|\.)(yuketang\.cn|gdufemooc\.cn)$/.test(host) || /(^|\.)xuetangx\.com$/.test(host),
       detectPage(loc) {
         if (/^examination\.xuetangx\.com$/i.test(loc.host)) {
+          // /result/{id} 是交卷后的结果/阅卷页：过去落到下面那条兜底，被认成「考试须知」，
+          // 面板于是提示人去读须知——真机上这一页是「刚交完卷，看分数」，不是任务页。
+          if (/^\/result(\/|$)/i.test(loc.path)) return { kind: 'exam-result', label: '结果 / 阅卷页' };
           // /exam/{id} 是考试须知/封面，再往下带子路径才是试卷
           if (/^\/exam\/\d+\/?$/i.test(loc.path)) return { kind: 'exam-cover', label: '考试须知' };
           return /\/exam\//i.test(loc.path) ? { kind: 'exam-paper', label: '学堂在线试卷页' } : { kind: 'exam-cover', label: '考试须知' };
@@ -17173,6 +17392,9 @@ ${draftText}`;
           if (/report|stat/i.test(tab)) return { kind: 'student-log', label: '学习报告（课程进度统计）' };
           return { kind: 'student-log', label: '学习日志（课程列表 / 未完成清单）' };
         }
+        // 首页 / 课程列表：过去按 /v2/web/ 前缀被认成「课程页（视频 / 课件）」，
+        // 于是自检说「本页没有播放器/题目/目录」。首页本来就没有任务点，要单列。
+        if (/^\/v2\/web\/(index|home)\/?$/i.test(loc.path)) return { kind: 'home', label: '首页（课程列表）' };
         if (/\/v2\/web\//.test(loc.path) || /\/pro\/lms\//.test(loc.path)) return { kind: 'course', label: '课程页（视频 / 课件）' };
         return { kind: 'other', label: '其他页面' };
       }
@@ -17189,6 +17411,16 @@ ${draftText}`;
           moduleId: PlatformUtil.param(loc, 'moduleId')
         };
         // v2 是新版（Vue3 + Element Plus）课程页：首页是模块折叠列表，进去才是课件
+        // 真机取证（2026-12-21，157 秒 / 148 条）：`...spoccourseIndex/courseware?fileType=ppt` 是**课件页**，
+        // 过去被同一路前缀认成「课程首页」，于是自检说「首页本来就没有任务点」、也不去播课件。
+        if (/\/study\/v2\/coursePreview\/spoccourseIndex\/courseware/i.test(loc.path)) {
+          const fileType = String(PlatformUtil.param(loc, 'fileType') || '').toLowerCase();
+          return {
+            kind: 'v2-courseware',
+            label: fileType === 'ppt' || fileType === 'pptx' || fileType === 'doc' || fileType === 'pdf' ? `课件页（v2 · ${fileType}）` : '课件页（v2）',
+            ids
+          };
+        }
         if (/\/study\/v2\/coursePreview\/spoccourseIndex/i.test(loc.path)) return { kind: 'v2-course-home', label: '课程首页（v2）', ids };
         // v2 里除了首页，其余（课件、目录）也走同一个前端路由，先认成「课程页（v2）」
         if (/^\/study\/v2\//i.test(loc.path)) return { kind: 'v2-page', label: '课程页（v2）', ids };
@@ -17219,6 +17451,9 @@ ${draftText}`;
         if (/\/exam\/test\//i.test(loc.path)) return { kind: 'exam', label: '考试作答页（不建议自动作答）', ids };
         if (/\/work\//i.test(loc.path)) return { kind: 'work-list', label: '作业 / 测验列表页', ids };
         if (/\/knowledge\/cards/i.test(loc.path)) return { kind: 'study-cards', label: '章节学习页（任务点）', ids };
+        // 真机取证（2026-12-21，70 秒 / 23 条）：`/mycourse/studentstudy?...chapterId=` 是**章节学习页**，
+        // 过去按 /mycourse/ 前缀认成「课程首页」，自检就说这一页没有播放器/目录。
+        if (/\/mycourse\/studentstudy/i.test(loc.path)) return { kind: 'study-cards', label: '章节学习页（任务点）', ids };
         if (/\/mycourse\//i.test(loc.path)) return { kind: 'course-home', label: '课程首页', ids };
         return { kind: 'other', label: '其他页面', ids };
       },
@@ -17292,6 +17527,27 @@ ${draftText}`;
     scopes(root) {
       return [root || document, ...SiteKit.frameDocs(root)];
     },
+    // 题目一道都没读到时，回答「是没有题，还是题在别处」。过去只有一句「本页没有题目」，
+    // 分不清这两种，就只能让人再录一遍取证去数 iframe。
+    questionLayers(doc, rules) {
+      const pick = (rules && (rules.question || rules.stem)) || '';
+      if (!pick) return '没有可用的题目选择器';
+      const count = scope => { try { return scope.querySelectorAll(pick).length; } catch (_) { return 0; } };
+      const root = doc || document;
+      const parts = [`顶层 ${count(root)}`];
+      let same = 0;
+      let cross = 0;
+      try {
+        Array.from(root.querySelectorAll('iframe, frame')).forEach(frame => {
+          const inner = SiteKit.doc(frame);
+          if (inner) same += count(inner);
+          else cross++;
+        });
+      } catch (_) { /* ignore */ }
+      parts.push(`iframe ${same}`);
+      if (cross) parts.push(`跨域 iframe ${cross} 个读不到`);
+      return parts.join(' / ');
+    },
     // 一页里「像目录 / 列表」的元素骨架。选择器对不上时，这一行就是下一次改动的依据，
     // 不用再让人手抄 HTML。只取标签 + class 前三个 + 前 18 个字，不带整段文本。
     skeleton(doc, limit = 14) {
@@ -17350,13 +17606,32 @@ ${draftText}`;
       taskDone: ['finished', 'complete', 'icon-finish', 'ok'],
       videoHost: '.jwplayer',
       // 作业页是 .e-q-body，考试页是另一套模板 .q_content，两边都要认
-      question: '.e-q-body, .q_content',
-      stem: '.e-q-title, .e-q-body .title, .stem, .divQuestionTitle',
-      option: '.e-choice-a .ErichText, .e-choice-a, .q_option',
+      question: '.e-q-body, .q_content, .question-item',
+      // 题干：老版 .e-q-title / .q_content 里的 .divQuestionTitle，填空题的题干挂在 [name=fillblankTitle] 上
+      stem: '.e-q-title, .e-q-body .title, .stem, .divQuestionTitle, [name="fillblankTitle"], .question-title',
+      // 选项取两个版本的并集：老版 `.e-choice-a` / `.q_option`，社区实测（OCS icve.ts）`.questionOptions .q_option`
+      // 与 `.answerOption`，v2（Element Plus）`.optionList > div`（OCS zjy.ts）。填空框 `.divTextarea` 不进来。
+      option: '.questionOptions .q_option, .answerOption, .optionList > div, .optionList .el-radio, .optionList .el-checkbox, .e-choice-a .ErichText, .e-choice-a, .q_option',
+      // 题型：职教云写的是字符（singlechoice / multichoice / fillblank / bijudgement）
+      typeInput: 'input[name="answertype"]',
       submit: '#submitHomeWork, .btnArea .submit',
       submitOk: '.btnArea .ok, .confirm .ok',
       richText: 'iframe#ueditor_0',
+      // 填空框：老版 `[name="fillblankTitle"]` 是单行填空的输入框，v2（Element Plus）是 .tkInput 里的 input / textarea
+      blankInput: 'input[name="fillblankTitle"], .divTextarea textarea, .tkInput input, .tkInput textarea, .questionOptions .divTextarea',
       docNext: '.MPreview-pageNext',
+      // v2 课件阅读器（Element Plus）：页码文本「上一页1/25下一页」，翻页靠 Vue 的 next() / skip()
+      slidePage: '.preview .page, .FilePreview .page',
+      slidePrev: '.preview .page',
+      // 职教云不能倍速：OCS zjy.ts 的设置说明里直接写着「职教云无法使用倍速」，
+      // 强行改 playbackRate 只改画面速度，站点记账仍按真实秒数走，反而更容易被判异常。锁 1 倍。
+      rateCap: 1,
+      // 任务点类型：v2 与老版并存，两类选择器都收，自检按命中数报「视频 / 课件 / 题目」
+      jobs: {
+        video: 'video, .jwplayer',
+        slides: '.preview .page, .FilePreview, .MPreview',
+        quiz: '.q_content, .optionList, .e-q-body'
+      },
       // 视频里弹出的随堂题：只认「弹窗形状」的容器，页面上正常摆着的题块不算
       videoQuiz: '.e-quiz, .video-quiz, .quiz-popup, .popup-question, .el-dialog__body .e-q-body'
     },
@@ -17367,20 +17642,108 @@ ${draftText}`;
       videoHost: '#video_html5_api, video',
       // 学习通一套模板多个版本：题块外层的 .singleQuesId[data=qid] 是当前模板的稳定锚点
       question: '.TiMu, .singleQuesId, .topic-item, .ans-topic',
-      stem: '.Zy_TItle, .mark_name, .clearfix.font-cxsecret, .TiMu .title',
-      option: '.answerBg, .num_option, .after, .ans-opt, .answer_p',
+      stem: '.Zy_TItle .clearfix, .Zy_TItle, .mark_name, .clearfix.font-cxsecret, .TiMu .title',
+      // 选项补齐到社区实测的那几层（OCS cx.ts：`ul li .after` 是选择题正文、`ul li label:not(.before)` 是另一套模板，
+      // `.stem_answer .answer_p` / `.answerBg .answer_p` 是作业页与章节测验页的文字节点）。
+      // 只收「可能是选项」的，不收 `ul li textarea` / `.InpDIV`：那是填空框，混进来会把填空题读成选择题。
+      option: 'ul li .after, ul li label:not(.before), .stem_answer .answer_p, .answerBg .answer_p, .answerBg, .num_option, .after, .ans-opt, .answer_p',
+      // 题型：学习通把题型写成**数字**放在 input[id^="answertype"] 的 value 上，
+      // 过去只认 name="answertype" 的字符值，于是学习通永远判成单选，多选题只填一个字母 = 必错。
+      typeInput: 'input[id^="answertype"]',
       // 真交卷的按钮排在前面：学习通的 #tempsave 只是「暂存」，点它不等于交上去了
       submit: '.completeBtn, .btnSubmit, .submitBtn, #tempsave',
       submitOk: '.layui-layer-btn0, #popok, #toastok, #okBtn, .bluebtn, .cx_alert-blue, .confirm',
       richText: 'iframe',
+      // 单行 / 多行填空框：学习通把空格写成 ul .InpDIV 里的 input（有 .blankItemDiv 时）或 ul li textarea
+      blankInput: 'ul .InpDIV input, ul .InpDIV, .blankItemDiv input, .blankItemDiv textarea, ul li textarea',
       // 图文/文档任务点的「下一页」：真机上类名没有统一语义，靠 playDocPages 里那层
       // 「按钮文案像不像下一页 + 点完内容变不变」判断，乱点不如不点
       docNext: '.prev_next.next, .nextPage, #prevNextButton, a.next',
       docNextMode: 'content',
       // 学习通的弹题：videoquiz / ans-videoquiz 是它自己的类名，popup-quiz 是别家模板的写法
       videoQuiz: '.popup-quiz, .ans-videoquiz, .videoquiz, .ans-video-CQ-box',
-      // 学习通用 2 倍速经常出现「看完了但计时没走」，站点自己的判定只认 1 倍
-      rateCap: 1
+      // 倍速上限从 1 抬到 2：社区口径一致是「2 倍及以下安全，>2 会被判拖动进度、进度回退或清空」
+      // （OCS cx.ts 在倍速设置处写着「2 倍速及以下安全」，并把 >1 直接挂成风险提示）。
+      // 过去锁 1 倍是保守过头——本节 40 分钟的视频就得实等 40 分钟，1 倍速下「计时没走」照样会发生。
+      rateCap: 2,
+      // 任务点类型：给自检报「这一页有几个视频 / 几道测验 / 几篇文档」，而不是只说「本页没有播放器」。
+      // 选择器取自 OCS cx.ts 的 searchJob 任务点识别表。
+      jobs: {
+        video: '#video, #audio, #video_html5_api',
+        quiz: '.TiMu',
+        read: '#img.imglook',
+        slides: '.swiper-container',
+        link: '#hyperlink',
+        timing: 'iframe[name="bookifame"][src*="timing"]'
+      }
+    }
+  };
+
+  // 职教云 v2 的「下一节」：老版靠目录里的 <a href>，v2 是 Vue 路由 + 折叠模块，页面上没有链接可点。
+  // 这里只读**页面自己已经渲染出来的那棵树**（社区实现读的是同一个位置：`.coursePreviewIndex` 上的 __vue__），
+  // 不去猜后端接口参数：读不到就如实说读不到，绝不硬拼 URL 赌一把。
+  const IcveV2 = {
+    tree(doc) {
+      const root = doc || document;
+      const hosts = ['.coursePreviewIndex', '.coursePreview', '.kejianList'];
+      let list = null;
+      for (const sel of hosts) {
+        const el = root.querySelector(sel);
+        if (!el) continue;
+        try {
+          const vue = el.__vue__ || (el.__vueParentComponent && el.__vueParentComponent.proxy) || null;
+          if (vue && Array.isArray(vue.list)) { list = vue.list; break; }
+        } catch (_) { /* 换下一个宿主 */ }
+      }
+      if (!Array.isArray(list)) return [];
+      const out = [];
+      const walk = nodes => {
+        (nodes || []).forEach(node => {
+          if (!node || !node.id) return;
+          out.push({
+            id: String(node.id),
+            name: String(node.name || ''),
+            fileType: String(node.fileType || ''),
+            courseDesignId: String(node.courseDesignId || '')
+          });
+          if (Array.isArray(node.children) && node.children.length) walk(node.children);
+        });
+      };
+      walk(list);
+      return out;
+    },
+    currentId(loc) {
+      const l = loc || location;
+      return String(PlatformUtil.param(l, 'id') || PlatformUtil.param(l, 'cellId') || '');
+    },
+    // 往下找第一个「不是测验 / 讨论 / 考试」的节点：那几类要么要答题，要么不该被跳过时连播
+    next(loc, doc) {
+      const all = IcveV2.tree(doc);
+      if (!all.length) return { ok: false, error: 'v2 目录树读不到（页面没暴露），需要手动进下一节' };
+      const cur = IcveV2.currentId(loc);
+      const at = all.findIndex(node => node.id === cur);
+      if (at < 0) return { ok: false, error: `目录里找不到当前节 ${cur || '(空)'}，先别跳` };
+      for (let i = at + 1; i < all.length; i++) {
+        const node = all[i];
+        if (/测验|讨论|考试|作业/.test(node.fileType)) continue;
+        if (node.id === cur) continue;
+        return { ok: true, node };
+      }
+      return { ok: false, error: '这一门已经到最后一节' };
+    },
+    // 跳转前先记下「还要接着跑」，新页面加载后自动续上；URL 参数沿用页面自己用的那两个
+    goto(node, loc) {
+      const l = loc || location;
+      try {
+        const url = new URL(l.href);
+        url.searchParams.set('id', node.id);
+        if (node.courseDesignId) url.searchParams.set('courseDesignId', node.courseDesignId);
+        if (typeof MultiTask !== 'undefined' && MultiTask.markResume) MultiTask.markResume('icve', url.href);
+        l.replace(url.href);
+        return { ok: true, href: url.href };
+      } catch (err) {
+        return { ok: false, error: `拼不出下一节地址：${String(err && err.message || err)}` };
+      }
     }
   };
 
@@ -17484,6 +17847,33 @@ ${draftText}`;
 
     // 页面快照：URL、认页结果、选择器命中、正文 HTML 与各同源 iframe 的 HTML。
     // 修选择器最缺的就是这个——DOM 改了，得看见真实的类和层级。
+    // 快照瘦身：真机取证暴露过一个大问题——职教云 v2 课件页前 300KB 全是内嵌的 SVG 图标精灵，
+    // 播放器一个字节都没进包里，选择器自然全 0。所以先摘掉脚本、样式、图标精灵、注释，再按字节截。
+    slimHtml(root, cap) {
+      if (!root) return '';
+      let clone = null;
+      try { clone = root.cloneNode(true); } catch (_) { clone = null; }
+      if (!clone) {
+        try { return String(root.outerHTML || '').slice(0, cap); } catch (_) { return ''; }
+      }
+      try {
+        const kill = clone.querySelectorAll('script, style, link, noscript, template, svg, canvas, video source');
+        for (let i = 0; i < kill.length; i++) {
+          const el = kill[i];
+          // SVG 只丢掉纯装饰的（无文本、无 id 引用价值）：整页精灵图动辄几百 KB
+          if (el.tagName === 'svg' || el.tagName === 'SVG') {
+            const text = String(el.textContent || '').trim();
+            if (text.length > 40 && !el.querySelector('use')) continue;
+          }
+          if (el.parentNode) el.parentNode.removeChild(el);
+        }
+      } catch (_) { /* 洗不干净就退化成原样截断，不能让取证整段失败 */ }
+      let html = '';
+      try { html = String(clone.outerHTML || ''); } catch (_) { html = ''; }
+      if (!html) { try { html = String(root.outerHTML || ''); } catch (_) { html = ''; } }
+      return html.replace(/<!--[\s\S]{0,4000}?-->/g, '').slice(0, cap);
+    },
+
     snapshot(win) {
       const out = {
         at: new Date().toISOString(),
@@ -17513,11 +17903,11 @@ ${draftText}`;
       }
       out.site = siteId;
       try { out.rules = siteId ? Diagnostic.rulesReport(siteId) : ''; } catch (_) { /* ignore */ }
-      try { out.html = String((document.documentElement && document.documentElement.outerHTML) || '').slice(0, 300000); } catch (_) { /* ignore */ }
+      try { out.html = Diagnostic.slimHtml(document.documentElement, 300000); } catch (_) { /* ignore */ }
       try {
         SiteKit.scopes(document).slice(1, 7).forEach((doc, i) => {
           let html = '';
-          try { html = String((doc.documentElement && doc.documentElement.outerHTML) || '').slice(0, 120000); } catch (_) { /* 跨域读不到就记空 */ }
+          try { html = Diagnostic.slimHtml(doc.documentElement, 120000); } catch (_) { /* 跨域读不到就记空 */ }
           out.frames.push({ index: i + 1, bytes: html.length, html });
         });
       } catch (_) { /* ignore */ }
@@ -17540,6 +17930,9 @@ ${draftText}`;
         limit,
         maxBytes,
         full: '',
+        // 遥测（视频播放状态）与手动截图单独放：不占请求条数、不影响导出里的 records 结构
+        notes: [],
+        frames: [],
         onRecord: typeof o.onRecord === 'function' ? o.onRecord : null
       };
       Diagnostic.__sink = rec => {
@@ -17566,6 +17959,67 @@ ${draftText}`;
       const s = session || Diagnostic.capture;
       return s ? s.bytes : 0;
     },
+    // 遥测：不进 records（那是请求），单独一列。上限 400 条，几秒钟一条够录一节课
+    note(kind, data, session) {
+      const s = session || Diagnostic.capture;
+      if (!s || !Array.isArray(s.notes)) return false;
+      if (s.notes.length >= 400) return false;
+      s.notes.push(Object.assign({ t: Date.now(), kind: String(kind || 'note') }, data || {}));
+      return true;
+    },
+    // 视频播放状态：这是录屏的替代品。哪一秒在播、播到哪、有没有卡、倍速多少，全在这几个数里
+    videoState(doc) {
+      const d = doc || document;
+      let v = null;
+      try { v = d.querySelector('video'); } catch (_) { v = null; }
+      if (!v) return null;
+      const num = x => (Number.isFinite(Number(x)) ? Math.round(Number(x) * 100) / 100 : 0);
+      let buffered = 0;
+      try { buffered = v.buffered && v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0; } catch (_) { buffered = 0; }
+      return {
+        cur: num(v.currentTime),
+        dur: num(v.duration),
+        paused: Boolean(v.paused),
+        ready: Number(v.readyState) || 0,
+        rate: num(v.playbackRate),
+        muted: Boolean(v.muted),
+        buf: num(buffered),
+        err: v.error ? Number(v.error.code) || -1 : 0
+      };
+    },
+    // 手动存一帧：canvas 抓 video 当前画面。跨域视频会被 Tainted Canvas 挡住，那就如实报错，不假装成功
+    grabFrame(doc, opts) {
+      const o = opts || {};
+      const d = doc || document;
+      let v = null;
+      try { v = d.querySelector('video'); } catch (_) { v = null; }
+      if (!v || !v.videoWidth) return { ok: false, error: '页面上没有正在出画面的 video' };
+      const maxW = Math.max(160, Math.min(1280, Number(o.width) || 960));
+      const scale = Math.min(1, maxW / v.videoWidth);
+      const w = Math.max(1, Math.round(v.videoWidth * scale));
+      const h = Math.max(1, Math.round(v.videoHeight * scale));
+      try {
+        const cv = d.createElement('canvas');
+        cv.width = w;
+        cv.height = h;
+        const ctx = cv.getContext('2d');
+        if (!ctx) return { ok: false, error: '取不到 canvas 画布' };
+        ctx.drawImage(v, 0, 0, w, h);
+        const url = cv.toDataURL('image/jpeg', 0.6);
+        return { ok: true, dataUrl: url, width: w, height: h, at: new Date().toISOString(), src: String(v.currentSrc || v.src || '').slice(0, 200) };
+      } catch (err) {
+        return { ok: false, error: `这一帧取不出来（${String((err && err.name) || err)}）：视频跨域且没开 CORS，浏览器不允许画进画布` };
+      }
+    },
+    // 截图入口：最多留 3 张，别把包撑爆
+    pushFrame(frame) {
+      const s = Diagnostic.capture;
+      if (!s || !frame || !frame.ok) return false;
+      if (!Array.isArray(s.frames)) s.frames = [];
+      if (s.frames.length >= 3) s.frames.shift();
+      s.frames.push({ at: frame.at, width: frame.width, height: frame.height, src: frame.src, dataUrl: frame.dataUrl });
+      return true;
+    },
     stopCapture(win) {
       const session = Diagnostic.capture;
       Diagnostic.active = false;
@@ -17575,7 +18029,14 @@ ${draftText}`;
       const w = win || session.win;
       let snapshot = null;
       try { snapshot = Diagnostic.snapshot(w); } catch (_) { snapshot = null; }
-      return { records: session.records, snapshot, seconds: Math.max(1, Math.round((Date.now() - session.at) / 1000)), full: session.full || '' };
+      return {
+        records: session.records,
+        snapshot,
+        seconds: Math.max(1, Math.round((Date.now() - session.at) / 1000)),
+        full: session.full || '',
+        notes: Array.isArray(session.notes) ? session.notes : [],
+        frames: Array.isArray(session.frames) ? session.frames : []
+      };
     },
     // 老的定时口径保留给脚本内其它调用方：录 N 秒就停
     async probeAll(opts) {
@@ -18117,10 +18578,18 @@ ${draftText}`;
     //  leaf   —— 雨课堂的 /c27/online_courseware/xty/instance/add_study_leaf，body 只有 leaf_id + classroom_id，
     //            200 就是「本节已记为已学」；取证里 7 个叶子 42 秒全记上了，页面进度条却没跟着刷新
     //  beat   —— 心跳/播放日志，只证明「平台在记账」，不代表学完：学习通 /multimedia/log、雨课堂 /video-log/heartbeat
+    // 职教云 v2 真机取证（2026-12-21，157 秒 / 148 条）纠正了一处误判：
+    // `POST /prod-api/spoc/studyRecord` 不是「学完」回执，而是 15–20 秒一次的学习时长心跳，
+    // body 是密文、响应是 `{code:200, data:1004}`（data 是累计秒数）。把它当 record 会得出
+    // 「平台已记为已学」的假结论——课件根本没看完。所以单列一个 tick 类。
+    TICK: [
+      // 顺序有意义：/update 更长，必须先匹配，否则会被下面的心跳前缀吞掉
+      { path: '/spoc/studyRecord/update', kind: 'record' },
+      { path: '/prod-api/spoc/studyRecord', kind: 'tick' }
+    ],
     KNOWN: [
-      { path: '/spoc/studyRecord', kind: 'record' },
-      { path: '/course/studyRecord', kind: 'record' },
       { path: '/studyRecord/update', kind: 'record' },
+      { path: '/course/studyRecord', kind: 'record' },
       { path: '/course/study/record', kind: 'record' },
       { path: '/instance/add_study_leaf', kind: 'leaf' },
       { path: '/multimedia/log', kind: 'beat' },
@@ -18133,6 +18602,10 @@ ${draftText}`;
     kindOf(url) {
       const raw = String(url || '');
       if (!raw) return '';
+      // 越具体的路径越先匹配：`/studyRecord/update` 是「学完」，`/spoc/studyRecord` 只是心跳
+      for (const item of ProgressProbe.TICK) {
+        if (raw.includes(item.path)) return item.kind;
+      }
       for (const item of ProgressProbe.KNOWN) {
         if (raw.includes(item.path)) return item.kind;
       }
@@ -18141,6 +18614,12 @@ ${draftText}`;
     pathOf(url) {
       const raw = String(url || '');
       if (!raw) return '';
+      for (const item of ProgressProbe.TICK) {
+        if (raw.includes(item.path)) {
+          const q = raw.indexOf('?');
+          return q < 0 ? raw : raw.slice(0, q);
+        }
+      }
       for (const p of ProgressProbe.PATHS) {
         if (raw.includes(p)) {
           const q = raw.indexOf('?');
@@ -18155,7 +18634,10 @@ ${draftText}`;
     // 返回是否记下（非进度接口直接忽略，不占内存）
     note(url, status, method) {
       const known = ProgressProbe.pathOf(url);
-      const m = String(method || 'GET').toUpperCase();
+      const m = (method === undefined || method === null || method === '') ? '' : String(method).toUpperCase();
+      // 记账一律走 POST：GET 到同名路径是「查记录」，把它当回执会得出「已经学完」的假结论。
+      // 没传方法的老调用方按「未知」放行，免得静默丢掉回执。
+      if (m && m !== 'POST') return false;
       let path = known;
       let guess = false;
       if (!path) {
@@ -18184,6 +18666,8 @@ ${draftText}`;
     },
     leafSince(from) { return ProgressProbe.since(from).filter(h => h.kind === 'leaf' && h.status >= 200 && h.status < 400); },
     beatSince(from) { return ProgressProbe.since(from).filter(h => h.kind === 'beat'); },
+    // 学习时长心跳：只证明「平台在按秒记账」，绝不等于本节学完
+    tickSince(from) { return ProgressProbe.since(from).filter(h => h.kind === 'tick' && h.status >= 200 && h.status < 400); },
     guessSince(from) { return ProgressProbe.since(from).filter(h => h.guess); },
     summary(from) {
       const list = ProgressProbe.since(from);
@@ -18531,7 +19015,88 @@ ${draftText}`;
       return { ok: false, error: '翻页按钮不在可翻状态（可能已经是末页）' };
     },
 
+    // 职教云 v2 课件阅读器（Element Plus）：页码写在 `.preview .page` 里（「上一页1/25下一页」），
+    // 翻页不是点按钮，而是调阅读器组件自己的 next() / skip()（在 .FilePreview / .guide / .teach 的 __vue__ 上）。
+    // 依据是社区实现在用的同一套（OCS zjy.ts watchFile）：读 1/25，翻一页，等一个间隔，到末页停。
+    // 站点按真实停留秒数记账，所以间隔不能被压到 0：翻太快等于没读。
+    async playV2Slides(doc, rules, readMs) {
+      const root = doc || document;
+      const pageEl = root.querySelector((rules && rules.slidePage) || '.preview .page');
+      if (!pageEl) return { ok: false, error: '本节没有课件阅读器页码' };
+      const parse = () => {
+        const text = SiteKit.text(pageEl).replace(/上一页|下一页|上一张|下一张/g, '');
+        const m = text.match(/(\d+)\s*[/／]\s*(\d+)/);
+        if (!m) return null;
+        const cur = Number(m[1]);
+        const total = Number(m[2]);
+        return cur > 0 && total > 0 && cur <= total ? { cur, total } : null;
+      };
+      const vueOf = () => {
+        const host = root.querySelector('.FilePreview, .guide, .teach, .preview');
+        try { return (host && host.__vue__) || null; } catch (_) { return null; }
+      };
+      const step = () => {
+        const vue = vueOf();
+        if (vue) {
+          for (const fn of ['next', 'skip']) {
+            try {
+              if (typeof vue[fn] === 'function') { vue[fn](); return 'vue'; }
+            } catch (_) { /* 换下一个方法 */ }
+          }
+        }
+        // 没有 Vue 实例时退回点「下一页」：只认按钮自己写的字，别把侧栏箭头点穿
+        const btns = Array.from(root.querySelectorAll('button, a, [role="button"]'));
+        const hit = btns.find(el => /^(下一页|下一张|next)$/i.test(SiteKit.text(el).trim()));
+        if (hit) { SiteKit.click(hit); return 'click'; }
+        return '';
+      };
+      let seen = parse();
+      if (!seen) return { ok: false, error: '页码读不出来（不是「1/25」这种格式）' };
+      if (seen.total > 400) return { ok: false, error: `页数 ${seen.total} 看着不像课件` };
+      const gap = Math.max(1200, Number(readMs) || Config.pptInterval || 3000);
+      let pages = 0;
+      while (seen.cur < seen.total) {
+        if (MultiTask.aborted) return { ok: pages > 0, pages, error: '已停止' };
+        const how = step();
+        if (!how) return { ok: pages > 0, pages, error: `第 ${seen.cur}/${seen.total} 页找不到翻页入口` };
+        await Utils.sleep(gap);
+        const now = parse();
+        if (!now) return { ok: false, pages, error: '翻页后页码读不出来' };
+        if (now.cur === seen.cur) {
+          // 翻不动就停：不在同一页上耗到天荒地老，也说清是哪个入口没生效
+          return { ok: pages > 0, pages, error: `停在 ${seen.cur}/${seen.total}（${how === 'vue' ? '组件 next() 没反应' : '按钮点了不动'}）` };
+        }
+        seen = now;
+        pages++;
+      }
+      return { ok: true, pages, total: seen.total };
+    },
+
     // 读题：题干 + 选项。学习通的题干常带 font-cxsecret（加密字体），先解再读。
+    // 学习通的题型编号（OCS cx.ts getQuestionType 实测）：数字不是通用标准，只在这一站成立，
+    // 所以两个映射分开写，认不出的编号一律 unknown——不猜题型，猜错就是整题白答。
+    typeOfNum(n) {
+      if (n === 0) return 'single';
+      if (n === 1) return 'multiple';
+      if (n === 3) return 'judgement';
+      if ([2, 4, 5, 6, 7, 8, 9, 10].indexOf(n) >= 0) return 'completion';
+      if (n === 11) return 'line';
+      if (n === 13) return 'sort';
+      if (n === 14) return 'fill';
+      if (n === 15) return 'reader';
+      if (n === 20) return 'common-options';
+      return 'unknown';
+    },
+    // 职教云写的是字符（singlechoice / multichoice / fillblank / bijudgement）
+    typeOfWord(word) {
+      const w = String(word || '');
+      if (/multi|多选|多项/i.test(w)) return 'multiple';
+      if (/judge|判断/i.test(w)) return 'judgement';
+      if (/fill|填空/i.test(w)) return 'completion';
+      if (/single|单选/i.test(w)) return 'single';
+      return 'unknown';
+    },
+
     readQuestions(doc, rules) {
       const out = [];
       SiteKit.scopes(doc).forEach(scope => {
@@ -18563,13 +19128,17 @@ ${draftText}`;
             out.push({ stem: stem.slice(0, 1200), options: [], decoded, masked: Boolean(masked), kind: 'blank', block });
             return;
           }
-          // 题型：职教云把 answertype 写在 input 上（singlechoice / multichoice / fillblank / bijudgement）
-          const hintEl = block.querySelector('input[name="answertype"], input[name="questionId"][answertype]');
-          const hint = String((hintEl && (hintEl.getAttribute('answertype') || hintEl.value)) || '');
+          // 题型：两站写法不同，先按站点的 typeInput 取，再退回通用写法。
+          // 学习通把题型写成**数字**放在 input[id^="answertype"] 的 value 上（OCS cx.ts 的 getQuestionType），
+          // 过去只认 name="answertype" 的字符值，于是学习通永远判成单选——多选题只填一个字母，必错。
+          const typeEl = (rules.typeInput && block.querySelector(rules.typeInput))
+            || block.querySelector('input[name="answertype"], input[name="questionId"][answertype]');
+          const typeRaw = String((typeEl && (typeEl.getAttribute('answertype') || typeEl.value)) || '').trim();
+          const type = /^\d+$/.test(typeRaw) ? MultiTask.typeOfNum(Number(typeRaw)) : MultiTask.typeOfWord(typeRaw);
           const boxes = block.querySelectorAll('input[type="checkbox"]').length;
           // 多选题只填一个字母就是错的，宁可不填，也别把「少选」当完成
-          const multi = /multi|多选|多项/i.test(hint) || boxes > 1;
-          out.push({ stem: stem.slice(0, 1200), options, decoded, masked: Boolean(masked), multi, block });
+          const multi = type === 'multiple' || boxes > 1;
+          out.push({ stem: stem.slice(0, 1200), options, decoded, masked: Boolean(masked), multi, type, block });
         });
       });
       return out;
@@ -18618,6 +19187,36 @@ ${draftText}`;
     },
 
     // 填空/简答：写进富文本编辑器（学习通、职教云都是 UEditor，正文在 iframe 里）
+    // 单行 / 多行填空框（不是富文本）：学习通 `ul .InpDIV` 里的 input、职教云 `[name="fillblankTitle"]`。
+    // 直接赋 value 在 Vue/React 页面上不触发双向绑定，提交时站点读到的还是空——必须走原型上的原生 setter，
+    // 再补 input / change / blur 三个事件，最后回读确认。回读对不上就报错，不当作填过。
+    fillBlankField(block, rules, text) {
+      const sel = (rules && rules.blankInput) || 'input[type="text"], input:not([type]), textarea';
+      let el = null;
+      try { el = block && block.querySelector ? block.querySelector(sel) : null; } catch (_) { el = null; }
+      // 选择器可能命中「包着输入框的容器」（职教云把题干和输入框放在同一个 [name] 节点下），
+      // 往 div/span 上写 value 只会挂个自定义属性、回读还能对得上——那是假成功。只认真正的表单元素。
+      if (el && !/^(INPUT|TEXTAREA)$/.test(String(el.tagName || ''))) {
+        try { el = el.querySelector('input, textarea'); } catch (_) { el = null; }
+      }
+      if (!el || !/^(INPUT|TEXTAREA)$/.test(String(el.tagName || ''))) return { ok: false, error: '没找到填空框' };
+      const value = String(text == null ? '' : text).trim();
+      if (!value) return { ok: false, error: '答案为空' };
+      try {
+        const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+        if (desc && typeof desc.set === 'function') desc.set.call(el, value);
+        else el.value = value;
+      } catch (_) {
+        try { el.value = value; } catch (__) { return { ok: false, error: '写不进 value' }; }
+      }
+      ['input', 'change', 'blur'].forEach(type => {
+        try { el.dispatchEvent(new Event(type, { bubbles: true })); } catch (_) { /* ignore */ }
+      });
+      const back = String(el.value || '');
+      return back.includes(value.slice(0, 6)) ? { ok: true, via: 'field' } : { ok: false, error: '写入后回读对不上' };
+    },
+
     fillRichText(doc, rules, text) {
       const top = doc || document;
       // 学习通的答题区是 UEditor：它有自己的内容模型，只改 iframe 里的 body 提交时会被它自己那份覆盖掉。
@@ -18674,9 +19273,17 @@ ${draftText}`;
       const out = { total: blanks.length, filled: 0, failed: 0, skipped: 0, notes: [] };
       const targets = [];
       (blanks || []).forEach((q, i) => {
+        const block = q && q.block;
         let editor = null;
-        try { editor = q.block && q.block.querySelector ? q.block.querySelector(rules.richText) : null; } catch (_) { editor = null; }
-        if (editor) targets.push({ q, i, editor });
+        try { editor = block && block.querySelector ? block.querySelector(rules.richText) : null; } catch (_) { editor = null; }
+        if (editor) { targets.push({ q, i, editor, field: false }); return; }
+        // 没有富文本编辑器的，退到「单行填空框」：学习通与职教云的填空大多是 input / textarea，
+        // 过去这类整题算 skipped，真机表现就是「填空题永远空着」。
+        if (rules.blankInput && block && block.querySelector) {
+          let field = null;
+          try { field = block.querySelector(rules.blankInput); } catch (_) { field = null; }
+          if (field) targets.push({ q, i, editor: field, field: true });
+        }
       });
       out.skipped = out.total - targets.length;
       if (!targets.length) return out;
@@ -18700,7 +19307,9 @@ ${draftText}`;
         const t = targets[k];
         const text = got.get(k);
         if (!text) { out.failed++; continue; }
-        const res = MultiTask.fillRichText(t.q.block, rules, text);
+        const res = t.field
+          ? MultiTask.fillBlankField(t.q.block, rules, text)
+          : MultiTask.fillRichText(t.q.block, rules, text);
         if (res.ok) out.filled++;
         else { out.failed++; if (res.error) out.notes.push(res.error); }
       }
@@ -18964,10 +19573,13 @@ ${draftText}`;
 
     // 自检：只报告「这一页看到了什么」，不下结论、不假装能跑。
     // 真机上选择器一失效，日志第一行就能看出是哪个环节空着。
-    inspect(siteId) {
+    inspect(siteId, kind) {
       const rules = SiteRules[siteId];
       if (!rules) return `未知平台 ${siteId}`;
       const parts = [];
+      // 这几类页面本来就没有播放器/题目/目录：先说明，免得「本页没有播放器」被当成故障
+      const NOT_TASK_PAGE = { home: '首页', 'student-log': '学习日志', 'exam-result': '结果页', 'work-exam-list': '作业列表', 'course-home': '课程首页' };
+      if (NOT_TASK_PAGE[String(kind || '')]) parts.push(`这一页是${NOT_TASK_PAGE[String(kind)]}，本来就没有任务点`);
       try {
         const host = document.querySelector(rules.videoHost);
         if (host) {
@@ -18983,7 +19595,29 @@ ${draftText}`;
       let questions = [];
       try { questions = MultiTask.readQuestions(document, rules); } catch (_) { questions = []; }
       const decoded = questions.filter(q => q.decoded).length;
-      parts.push(questions.length ? `题目 ${questions.length} 道${decoded ? `（其中 ${decoded} 道解开了加密字体）` : ''}` : '本页没有题目');
+      const multiCount = questions.filter(q => q.multi).length;
+      if (questions.length) {
+        const tail = [decoded ? `${decoded} 道解开了加密字体` : '', multiCount ? `${multiCount} 道多选` : ''].filter(Boolean).join('、');
+        parts.push(`题目 ${questions.length} 道${tail ? `（${tail}）` : ''}`);
+      } else {
+        // 只说「没有题目」分不清「这一页确实没题」和「题在另一层 iframe 里没读到」
+        const layers = (SiteKit && typeof SiteKit.questionLayers === 'function')
+          ? SiteKit.questionLayers(document, rules)
+          : '分层统计不可用';
+        parts.push(`本页没有题目（${layers}）`);
+      }
+      // 任务点分类型报数：这一页到底有视频 / 测验 / 课件，和「本页没有播放器」不是一回事
+      const jobs = rules.jobs || null;
+      if (jobs) {
+        const JOB_LABEL = { video: '视频', quiz: '测验', read: '文档', slides: '课件', link: '链接', timing: '计时阅读' };
+        const seen = [];
+        Object.keys(jobs).forEach(key => {
+          let n = 0;
+          try { SiteKit.scopes(document).forEach(scope => { n += scope.querySelectorAll(jobs[key]).length; }); } catch (_) { n = 0; }
+          if (n) seen.push(`${JOB_LABEL[key] || key} ${n}`);
+        });
+        if (seen.length) parts.push(`任务点：${seen.join(' / ')}`);
+      }
       let items = [];
       try { items = MultiTask.scan(document, rules); } catch (_) { items = []; }
       const todo = items.filter(item => !item.done).length;
@@ -19038,6 +19672,7 @@ ${draftText}`;
         icve: {
           'v2-course-home': { action: '进入第一节', tone: 'idle', guide: '自动展开没学完的模块，进第一节课件' },
           'v2-page': { action: '开始刷课', tone: 'idle', guide: '新版课程页：先播视频 / 翻图文，再按目录往下走' },
+          'v2-courseware': { action: '开始刷课', tone: 'idle', guide: '课件页：先播视频 / 翻 PPT 页，学完再回目录进下一节' },
           'course-learn': { action: '开始刷课', tone: 'idle', guide: '按目录顺序播视频、翻图文页，一节接一节往下走' },
           'study-resource': { action: '开始刷课', tone: 'idle', guide: '本页播完就跳到下一个没完成的课件' },
           'work-exam': { action: '开始作答', tone: 'idle', guide: '读题 → 作答 → 全填上才提交；按钮写「交卷」的考试页只填不交' },
@@ -19053,6 +19688,9 @@ ${draftText}`;
         },
         yuketang: {
           'student-log': { action: '去课程页', tone: 'warn', guide: '这一页只显示进度统计，刷课要点进具体课堂' },
+          home: { action: '去课程页', tone: 'warn', guide: '这是课程列表，点进具体课堂再运行' },
+          'exam-result': { action: '看结果', tone: 'done', guide: '已经交卷了：这一页只有分数与解析，回课程页继续' },
+          workspace: { action: '开始作答', tone: 'idle', guide: '作业 / 讨论 / 课件都在学习空间里，按页面提示运行' },
           course: { action: '开始刷课', tone: 'idle', guide: '在课堂页里播视频、做题、跳下一节' }
         }
       };
@@ -19105,12 +19743,19 @@ ${draftText}`;
         const video = await MultiTask.playNativeVideo(host, document, { rate: MultiTask.rateFor(rules) });
         if (video.ok) played.push('视频');
       }
+      // 职教云 v2 的 PPT / 文档不是「点下一页」，是阅读器页码 + 组件 next()。
+      // 放在 native video 之后、老版 docPages 之前：先试页码那套，读不到页码（返回 error）再走老路。
+      if (!played.length && siteId === 'icve') {
+        const slides = await MultiTask.playV2Slides(document, rules, Config.pptInterval);
+        if (slides.ok) played.push(`课件 ${slides.pages + 1}/${slides.total} 页`);
+        else if (slides.error && !/没有课件阅读器页码/.test(slides.error)) panel.log(`📄 课件翻页没跑完：${slides.error}`);
+      }
       if (!played.length) {
         const doc2 = await MultiTask.playDocPages(document, rules);
         if (doc2.ok) played.push(`图文 ${doc2.pages} 页`);
       }
       // 任务页上视频、图文都没找到：不是「本页没东西」，是选择器或加载时机变了
-      if (!played.length && /^(study-cards|study-resource|course-learn|v2-page|v2-course-home)$/.test(kind)) {
+      if (!played.length && /^(study-cards|study-resource|course-learn|v2-page|v2-course-home|v2-courseware)$/.test(kind)) {
         try { AutoDiag.hit('no-media', { note: `kind=${kind}，页面没有 video / jwplayer / 翻页按钮` }); } catch (_) { /* ignore */ }
       }
       if (MultiTask.aborted) return { ok: false, error: '已停止' };
@@ -19148,6 +19793,23 @@ ${draftText}`;
           parts.push(`跳到下一节「${next.name}」`);
         } else if (next) {
           parts.push('下一节就是本页，先别跳，免得原地打转');
+        }
+      }
+      // 职教云 v2 走另一条路：页面上没有 <a href> 目录，scan 必然扫出 0 节，
+      // 上面那条「还有没做完的节」永远为假——过去的结果就是 v2 刷完一节停在那里等人点。
+      // 这里改读页面自己那棵树找下一节；读不到就明说读不到，不硬拼地址赌一把。
+      if (!advanced && !todo && options.advance !== false && siteId === 'icve' && /^v2-/.test(kind) && played.length) {
+        const nx = IcveV2.next(location, document);
+        if (nx.ok) {
+          const moved = IcveV2.goto(nx.node, location);
+          if (moved.ok) {
+            advanced = { name: nx.node.name, href: moved.href };
+            parts.push(`跳到下一节「${nx.node.name}」`);
+          } else {
+            panel.log(`➡️ 没法自动进下一节：${moved.error}`);
+          }
+        } else {
+          panel.log(`➡️ 没法自动进下一节：${nx.error}`);
         }
       }
       if (!advanced) MultiTask.clearResume();
@@ -19214,6 +19876,7 @@ ${draftText}`;
         // 面板先按站点换皮：标题、站点条、主按钮文案、引导第二步全部跟着平台和页面走
         const plan = MultiTask.plan(platform.id, info);
         panel.setSite({ siteId: platform.id, label: platform.label, page: info.label, action: plan.action, tone: plan.tone, guide: plan.guide });
+        try { panel.setModelState(ModelState.current()); } catch (_) { /* 状态位不影响刷课 */ }
         panel.log(`${platform.label} · ${info.label}`);
         panel.setStopHandler(() => {
           MultiTask.stop();
@@ -19237,7 +19900,7 @@ ${draftText}`;
             }
           })();
         });
-        panel.log(`🔎 自检：${MultiTask.inspect(platform.id)}`);
+        panel.log(`🔎 自检：${MultiTask.inspect(platform.id, info && info.kind)}`);
         // 开发者模式开着：每次到页跟上次记的结构对一遍，改版了当场就说，不用等人去点诊断
         if (typeof DevMode !== 'undefined' && DevMode.on && typeof Diagnostic !== 'undefined') {
           try {
@@ -19266,6 +19929,7 @@ ${draftText}`;
       try {
         const yInfo = platform.detectPage(PlatformUtil.loc());
         panel.setSite({ siteId: 'yuketang', label: '雨课堂', page: yInfo.label, action: '开始刷课', tone: 'idle' });
+        try { panel.setModelState(ModelState.current()); } catch (_) { /* 状态位不影响刷课 */ }
       } catch (_) { /* 认页失败就沿用默认品牌，不影响刷课 */ }
       panel.log(`雨课堂刷课助手 v${Config.version} 已加载`);
       // 主键被清掉（清缓存、换浏览器）时用上一次保存的镜像补回来，别让人重头填一遍
