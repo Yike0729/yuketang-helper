@@ -140,6 +140,7 @@
       update: 'ykt_update_conf', // 更新配置：自动检查开关、自定义更新源、上次检查结果 // 外发失败的待补推队列（最多 20 条，启动时补推）
       confBackup: 'ykt_conf_backup_v1', // 全部配置的镜像备份：主键被清掉或读坏时用它恢复
       examNotice: 'ykt_exam_notice_v1',
+      fingerprint: 'ykt_fingerprint_v1', // 开发者模式：每个站点/页面类型上次的结构指纹，用来发现改版掉选择器
       devMode: 'ykt_dev_mode_v1', // 开发者模式（隐藏）：连点品牌角标 7 次开关，开着才露出诊断/取证入口
     wrongBook: 'ykt_wrongbook_v1',
     lastCourseUrl: 'ykt_last_course_url_v1', // 考试须知（一次性提交/每空一词），跨“须知页→试卷页”导航复用 // 结构化本地运行日志（最近若干条，自动脱敏，不上传）
@@ -3273,6 +3274,26 @@
     }
     .site-strip .ss-btn:hover { color: var(--text); border-color: var(--acc); }
     .site-strip .ss-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+    .dev-strip {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin: -4px 14px 8px;
+      padding: 5px 8px;
+      border: 1px dashed var(--warn);
+      border-radius: 9px;
+      background: color-mix(in srgb, var(--warn) 8%, transparent);
+    }
+    .dev-strip[hidden] { display: none; }
+    .dev-strip .dv-tag {
+      font-size: 10px;
+      letter-spacing: .06em;
+      color: var(--warn);
+      font-weight: 600;
+      flex: none;
+    }
+    .dev-strip .ss-btn { padding: 2px 7px; font-size: 11px; }
+    .dev-strip .ss-btn.on { color: var(--text); border-color: var(--acc); background: color-mix(in srgb, var(--acc) 18%, transparent); }
 
     @media (prefers-reduced-motion: reduce) {
       .dock *, .dock *::before, .dock *::after {
@@ -3319,8 +3340,14 @@
       <div class="site-strip is-idle" id="site-strip" hidden>
         <span class="ss-dot" aria-hidden="true"></span>
         <span class="ss-text" id="ss-text"></span>
-        <button type="button" class="ss-btn" id="ss-diag" title="把这一页认到的结构、选择器命中情况写进日志" hidden>诊断</button>
-        <button type="button" class="ss-btn" id="ss-probe" title="全量取证 60 秒：请求原文（token 打码）+ 页面快照，录完自动导出">取证</button>
+      </div>
+
+      <div class="dev-strip" id="dev-strip" hidden>
+        <span class="dv-tag">开发</span>
+        <button type="button" class="ss-btn" id="dv-diag" title="把这一页的结构、每条选择器在每层 iframe 里命中几个写进日志">诊断</button>
+        <button type="button" class="ss-btn" id="dv-probe" title="全量取证 60 秒：请求原文（token 打码）+ 页面快照，录完自动导出">取证</button>
+        <button type="button" class="ss-btn" id="dv-pick" title="点一下页面上的元素，把它像哪条规则、选择器怎么写进日志">拾取</button>
+        <button type="button" class="ss-btn" id="dv-fixture" title="把本页裁成一份能直接放进回归测试的 HTML 夹具">夹具</button>
       </div>
 
       <div class="view-switch" role="tablist" aria-label="面板视图">
@@ -4010,8 +4037,11 @@
       brandSub: q('#brand-sub'),
       siteStrip: q('#site-strip'),
       ssText: q('#ss-text'),
-      ssDiag: q('#ss-diag'),
-      ssProbe: q('#ss-probe'),
+      devStrip: q('#dev-strip'),
+      dvDiag: q('#dv-diag'),
+      dvProbe: q('#dv-probe'),
+      dvPick: q('#dv-pick'),
+      dvFixture: q('#dv-fixture'),
       igStep1Title: q('#ig-step1-title'),
       igStep1Desc: q('#ig-step1-desc'),
       igStep2Title: q('#ig-step2-title'),
@@ -7115,11 +7145,10 @@
       });
     }
 
-    // 站点条上的「诊断」：把这一页认到的结构写进日志，省得再让人手抄 HTML。
-    // 开发者模式：连点品牌角标 7 次翻转，露出/收起「诊断 / 取证」。界面上没有别的入口。
+    // 开发者模式：连点品牌角标 7 次翻转，露出「开发」那条按钮栏。界面上没有别的入口。
     const syncDevButtons = () => {
       const on = (typeof DevMode !== 'undefined') ? DevMode.on : false;
-      [ui.ssDiag, ui.ssProbe].forEach(btn => { if (btn) btn.hidden = !on; });
+      if (ui.devStrip) ui.devStrip.hidden = !on;
       return on;
     };
     if (ui.brandMark) {
@@ -7128,15 +7157,35 @@
         const flipped = DevMode.tap(1500);
         if (flipped === null) return;
         syncDevButtons();
-        toast(flipped ? '开发者模式已开：站点条多了「诊断 / 取证」' : '开发者模式已关', 'ok');
+        toast(flipped ? '开发者模式已开：多了一条「开发」按钮栏' : '开发者模式已关', 'ok');
       });
     }
     syncDevButtons();
 
-    // 「取证」：全量录 60 秒——同站所有请求原文（token 类参数打码）+ 页面与 iframe 的 HTML 快照，
-    // 录完直接导出一份 JSON，全程不出本机。这是给维护者定位改版用的，不是给使用者的功能。
-    if (ui.ssProbe) {
-      ui.ssProbe.addEventListener('click', () => {
+    // 诊断：结构骨架 + 每条选择器在每一层 iframe 里命中几个 + 和上次比哪条掉了
+    if (ui.dvDiag) {
+      ui.dvDiag.addEventListener('click', () => {
+        try {
+          const shape = (typeof SiteKit !== 'undefined' && SiteKit.skeleton) ? SiteKit.skeleton(document).join(' / ') : '';
+          log(shape ? `🧭 本页结构：${shape}` : '🧭 本页没扫到像目录 / 列表的结构');
+          if (typeof Diagnostic !== 'undefined') {
+            const siteId = ui.site || 'yuketang';
+            log(Diagnostic.rulesReport(siteId));
+            const fp = Diagnostic.fingerprint(siteId);
+            const diff = Diagnostic.diffFingerprint(Diagnostic.readFingerprint(siteId, fp.kind), fp);
+            log(diff.length ? `🧬 结构有变：${diff.join('；')}` : '🧬 结构和上次记的一致');
+            Diagnostic.saveFingerprint(siteId, fp.kind, fp);
+          }
+          toast('结构已写进日志页', 'ok');
+        } catch (err) {
+          log(`🧭 诊断失败：${String(err && err.message || err)}`);
+        }
+      });
+    }
+
+    // 取证：全量录 60 秒——同站所有请求原文（token 类参数打码）+ 页面与 iframe 的 HTML 快照，录完导出
+    if (ui.dvProbe) {
+      ui.dvProbe.addEventListener('click', () => {
         if (typeof Diagnostic === 'undefined') return;
         if (!(typeof DevMode !== 'undefined' && DevMode.on)) { toast('开发者模式没开', 'warn'); return; }
         if (Diagnostic.active) { toast('正在录，等它自己停', 'warn'); return; }
@@ -7153,17 +7202,41 @@
       });
     }
 
-    if (ui.ssDiag) {
-      ui.ssDiag.addEventListener('click', () => {
-        try {
-          const shape = (typeof SiteKit !== 'undefined' && SiteKit.skeleton) ? SiteKit.skeleton(document).join(' / ') : '';
-          log(shape ? `🧭 本页结构：${shape}` : '🧭 本页没扫到像目录 / 列表的结构');
-          if (typeof Diagnostic !== 'undefined') log(Diagnostic.rulesReport(ui.site || 'yuketang'));
-          // 面板默认停在「运行」页，日志区在另一页：不给个提示等于点了没反应
-          toast('结构已写进日志页', 'ok');
-        } catch (err) {
-          log(`🧭 诊断失败：${String(err && err.message || err)}`);
-        }
+    // 拾取：点页面上任意元素，回答「它像哪条规则、选择器怎么写」。拾一次自动退出，免得一直拦点击。
+    let picking = null;
+    const stopPick = () => {
+      if (picking) { try { picking.stop(); } catch (_) { /* ignore */ } picking = null; }
+      if (ui.dvPick) ui.dvPick.classList.remove('on');
+    };
+    if (ui.dvPick) {
+      ui.dvPick.addEventListener('click', () => {
+        if (typeof Diagnostic === 'undefined') return;
+        if (picking) { stopPick(); toast('已退出拾取', 'ok'); return; }
+        if (ui.dvPick) ui.dvPick.classList.add('on');
+        toast('拾取模式：点页面上任意元素，结果进日志', 'ok');
+        picking = Diagnostic.pick(info => {
+          log(`🔍 拾取：${info.tag}${info.text ? ` 「${info.text}」` : ''}`);
+          log(`🔍 路径：${info.path}`);
+          log(info.rules && info.rules.length
+            ? `🔍 命中规则：${info.rules.join('、')}`
+            : '🔍 不像任何已登记规则：把上一行路径补进 SiteRules 就能用');
+          stopPick();
+        });
+        // 页面把点击吃掉也不至于卡在拾取态：6 秒没点就自己退
+        setTimeout(() => { if (picking) { stopPick(); toast('拾取超时，已退出', 'warn'); } }, 6000);
+      });
+    }
+
+    // 夹具：把本页裁成能直接贴进 tools/check-*.mjs 的 HTML，本地导出一份
+    if (ui.dvFixture) {
+      ui.dvFixture.addEventListener('click', () => {
+        if (typeof Diagnostic === 'undefined') return;
+        const fx = Diagnostic.fixture();
+        if (!fx.ok) { log(`🧪 夹具失败：${fx.error}`); return; }
+        log(`🧪 夹具：${Math.round(fx.bytes / 1024)} KB，${fx.meta.page || '未认页'}`);
+        const saved = Diagnostic.download(fx, 'ykt-夹具.json');
+        if (saved.ok) { log(`🧪 已导出 ${saved.name}（${Math.round(saved.bytes / 1024)} KB）`); toast('夹具已导出', 'ok'); }
+        else log(`⚠️ 导出失败：${saved.error}`);
       });
     }
 
@@ -17196,19 +17269,203 @@ ${draftText}`;
       }
     },
 
-    // 哪条选择器还活着、哪条已经 0 命中：真机日志里最有用的一行
+    // 逐层列出这条选择器命中几个：顶层 0 命中而 iframe 里 12 个，说明改的是层级不是选择器
+    scopes() {
+      const list = [{ label: 'top', doc: document }];
+      try {
+        const all = (typeof SiteKit !== 'undefined' && SiteKit.scopes) ? SiteKit.scopes(document) : [];
+        all.slice(1, 8).forEach((doc, i) => list.push({ label: `if${i + 1}`, doc }));
+      } catch (_) { /* 读不到 iframe 就只报顶层 */ }
+      return list;
+    },
+
     rulesReport(siteId) {
       const rules = (typeof SiteRules !== 'undefined' && SiteRules[siteId]) || null;
       if (!rules) return `🧩 未知平台 ${siteId}`;
+      const scopes = Diagnostic.scopes();
       const parts = [];
       Diagnostic.selectorKeys.forEach(key => {
         const sel = rules[key];
         if (!sel) return;
-        let count = -1;
-        try { count = document.querySelectorAll(sel).length; } catch (_) { count = -1; }
-        parts.push(`${key} ${count < 0 ? '选择器无效' : count}${count === 0 ? ' ✗' : ''}`);
+        let total = 0;
+        const detail = [];
+        scopes.forEach(scope => {
+          let n = -1;
+          try { n = scope.doc.querySelectorAll(sel).length; } catch (_) { n = -1; }
+          if (n !== 0) detail.push(`${scope.label}:${n < 0 ? '无效' : n}`);
+          total += Math.max(0, n);
+        });
+        parts.push(`${key} ${total}${total === 0 ? ' ✗' : ''}${detail.length ? `(${detail.join(',')})` : ''}`);
       });
       return parts.length ? `🧩 选择器命中：${parts.join(' / ')}` : '🧩 这个站点没有登记选择器';
+    },
+
+    // 元素的短路径：能直接贴进 SiteRules 试的那种
+    pathOf(el, depth) {
+      const parts = [];
+      let node = el;
+      let level = 0;
+      const max = depth || 5;
+      while (node && node.nodeType === 1 && level < max) {
+        let part = String(node.tagName || '').toLowerCase();
+        const id = String(node.id || '');
+        if (id) { parts.unshift(`${part}#${id}`); break; }
+        const cls = String(node.className || '').split(/\s+/).filter(Boolean).slice(0, 2);
+        if (cls.length) part += `.${cls.join('.')}`;
+        parts.unshift(part);
+        node = node.parentElement;
+        level++;
+      }
+      return parts.join(' > ');
+    },
+
+    // 这个元素像哪条规则？拾取器回答的就是这一个问题
+    describe(el) {
+      const out = {
+        tag: String((el && el.tagName) || '').toLowerCase(),
+        cls: String((el && el.className) || '').slice(0, 120),
+        text: String((el && (el.innerText || el.textContent)) || '').replace(/\s+/g, ' ').trim().slice(0, 40),
+        path: Diagnostic.pathOf(el),
+        rules: []
+      };
+      try {
+        const platform = Platform.current();
+        const rules = SiteRules[platform.id] || {};
+        out.site = platform.id;
+        out.rules = Diagnostic.selectorKeys.filter(key => {
+          try { return el.matches(rules[key]); } catch (_) { return false; }
+        });
+      } catch (_) { out.rules = []; }
+      return out;
+    },
+
+    // 拾取模式：鼠标划过描边，点一下就把「像哪条规则 + 路径」交出去。同源 iframe 一起挂。
+    pick(onPick) {
+      const scopes = Diagnostic.scopes();
+      const marks = [];
+      const handlers = [];
+      let stopped = false;
+      const clear = () => {
+        marks.forEach(el => { try { el.style.outline = el.__yktOutline || ''; delete el.__yktOutline; } catch (_) { /* ignore */ } });
+        marks.length = 0;
+      };
+      scopes.forEach(scope => {
+        const doc = scope.doc;
+        if (!doc || !doc.addEventListener) return;
+        let last = null;
+        const move = ev => {
+          const el = ev.target;
+          if (!el || el === last || !el.style) return;
+          clear();
+          last = el;
+          try { el.__yktOutline = el.style.outline; el.style.outline = '2px solid #5B8CFF'; marks.push(el); } catch (_) { /* ignore */ }
+        };
+        const click = ev => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const el = ev.target;
+          clear();
+          try { onPick(Diagnostic.describe(el)); } catch (_) { /* 回调自己出错别拦住页面 */ }
+        };
+        doc.addEventListener('mousemove', move, true);
+        doc.addEventListener('click', click, true);
+        handlers.push(() => {
+          try {
+            doc.removeEventListener('mousemove', move, true);
+            doc.removeEventListener('click', click, true);
+          } catch (_) { /* ignore */ }
+        });
+      });
+      return {
+        stop() {
+          if (stopped) return;
+          stopped = true;
+          handlers.forEach(fn => fn());
+          clear();
+        }
+      };
+    },
+
+    // 结构指纹：每条选择器的命中数 + 认页结果 + HTML 体积。改版就是这几样一起变。
+    fingerprint(siteId) {
+      const rules = (typeof SiteRules !== 'undefined' && SiteRules[siteId]) || {};
+      const fp = { at: Date.now(), siteId };
+      Diagnostic.selectorKeys.forEach(key => {
+        const sel = rules[key];
+        if (!sel) return;
+        let n = 0;
+        try { n = document.querySelectorAll(sel).length; } catch (_) { n = -1; }
+        fp[key] = n;
+      });
+      try { fp.kind = Platform.current().detectPage(PlatformUtil.loc()).kind; } catch (_) { fp.kind = ''; }
+      try { fp.htmlBytes = String((document.documentElement && document.documentElement.outerHTML) || '').length; } catch (_) { fp.htmlBytes = 0; }
+      return fp;
+    },
+
+    // 只报「掉到 0」和「0 变成有」：正常渲染的条数波动不该天天报警
+    diffFingerprint(prev, next) {
+      if (!prev || !next) return [];
+      const out = [];
+      Object.keys(next).forEach(key => {
+        if (key === 'kind' || key === 'htmlBytes' || key === 'at' || key === 'siteId') return;
+        const before = Number(prev[key]);
+        const after = Number(next[key]);
+        if (!Number.isFinite(before) || !Number.isFinite(after) || before === after) return;
+        if (before > 0 && after === 0) out.push(`${key} 从 ${before} 掉到 0，这条选择器大概率失效`);
+        else if (before === 0 && after > 0) out.push(`${key} 从 0 变成 ${after}，上次可能是没加载完`);
+      });
+      if (prev.kind && next.kind && prev.kind !== next.kind) out.push(`认页从 ${prev.kind} 变成 ${next.kind}`);
+      return out;
+    },
+
+    // 读/写上次的指纹，按「站点|页面类型」分开存，换页不会互相覆盖
+    fpKey() {
+      try { return (typeof Config !== 'undefined' && Config.storageKeys && Config.storageKeys.fingerprint) || 'ykt_fingerprint_v1'; } catch (_) { return 'ykt_fingerprint_v1'; }
+    },
+    // 抽模块单测里没有全局 localStorage，退到 window.localStorage；真机两者是同一个
+    fpStore() {
+      try { return (typeof localStorage !== 'undefined' && localStorage) || (window && window.localStorage) || null; } catch (_) { return null; }
+    },
+    readFingerprint(siteId, kind) {
+      let all = null;
+      try {
+        const ls = Diagnostic.fpStore();
+        if (!ls) return null;
+        const raw = ls.getItem(Diagnostic.fpKey());
+        all = (typeof Utils !== 'undefined' && Utils.safeJSONParse) ? (Utils.safeJSONParse(raw, {}) || {}) : (JSON.parse(raw || '{}') || {});
+      } catch (_) { return null; }
+      return (all && all[`${siteId}|${kind || ''}`]) || null;
+    },
+    saveFingerprint(siteId, kind, fp) {
+      try {
+        const ls = Diagnostic.fpStore();
+        if (!ls) return false;
+        const raw = ls.getItem(Diagnostic.fpKey());
+        const all = (typeof Utils !== 'undefined' && Utils.safeJSONParse) ? (Utils.safeJSONParse(raw, {}) || {}) : (JSON.parse(raw || '{}') || {});
+        all[`${siteId}|${kind || ''}`] = fp;
+        ls.setItem(Diagnostic.fpKey(), JSON.stringify(all));
+        return true;
+      } catch (_) { return false; }
+    },
+
+    // 夹具：把当前页裁成一份能直接丢进 tools/check-*.mjs 的 HTML（去脚本、样式、内联事件）
+    fixture() {
+      let clone = null;
+      try { clone = document.documentElement.cloneNode(true); } catch (_) { return { ok: false, error: '页面还没就绪' }; }
+      if (!clone) return { ok: false, error: '页面还没就绪' };
+      try { clone.querySelectorAll('script, style, link, noscript').forEach(el => el.remove()); } catch (_) { /* ignore */ }
+      try { clone.querySelectorAll('[id^="yt-"], yt-panel').forEach(el => el.remove()); } catch (_) { /* 面板自己不要 */ }
+      try {
+        clone.querySelectorAll('*').forEach(el => {
+          Array.from(el.attributes || []).forEach(attr => {
+            if (/^on/i.test(attr.name) || attr.name === 'style') el.removeAttribute(attr.name);
+          });
+        });
+      } catch (_) { /* ignore */ }
+      const html = String(clone.outerHTML || '').replace(/>\s+</g, '><').slice(0, 120000);
+      const meta = { at: new Date().toISOString(), url: String(location.href), page: '' };
+      try { meta.page = `${Platform.current().id} · ${Platform.current().detectPage(PlatformUtil.loc()).kind}`; } catch (_) { /* ignore */ }
+      return { ok: true, meta, html, bytes: html.length };
     },
 
     // 收一条：同路径同状态只留第一条，最多 40 条，落库前就把值换成类型
@@ -18196,6 +18453,15 @@ ${draftText}`;
           })();
         });
         panel.log(`🔎 自检：${MultiTask.inspect(platform.id)}`);
+        // 开发者模式开着：每次到页跟上次记的结构对一遍，改版了当场就说，不用等人去点诊断
+        if (typeof DevMode !== 'undefined' && DevMode.on && typeof Diagnostic !== 'undefined') {
+          try {
+            const fp = Diagnostic.fingerprint(platform.id);
+            const diff = Diagnostic.diffFingerprint(Diagnostic.readFingerprint(platform.id, fp.kind), fp);
+            if (diff.length) panel.log(`🧬 这一页结构和上次不同：${diff.join('；')}`);
+            Diagnostic.saveFingerprint(platform.id, fp.kind, fp);
+          } catch (_) { /* 指纹算不出不影响运行 */ }
+        }
         if (platform.id === 'chaoxing') panel.log('提示：学习通对倍速敏感，进度不上就调低倍速或改成 1 倍');
         panel.log(`点「${plan.action}」：${plan.guide}`);
         panel.resetStartButton('开始刷课');

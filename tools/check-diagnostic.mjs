@@ -30,11 +30,13 @@ const ok = (name, cond, detail = '') => {
 };
 
 const build = new Function(
-  'Utils', 'panel', 'document', 'window', 'location',
+  'Utils', 'panel', 'document', 'window', 'location', 'Platform', 'PlatformUtil',
   `${obj('SiteRules')}\n${obj('Diagnostic')}\nreturn { SiteRules, Diagnostic };`
 );
 const { Diagnostic } = build(
-  { sleep: ms => new Promise(r => setTimeout(r, ms)) }, { log() {} }, document, window, window.location
+  { sleep: ms => new Promise(r => setTimeout(r, ms)) }, { log() {} }, document, window, window.location,
+  { current: () => ({ id: 'icve', detectPage: () => ({ kind: 'study-resource', label: '课件学习页' }) }) },
+  { loc: () => window.location }
 );
 
 // ---------- 只收站内课程接口 ----------
@@ -200,6 +202,60 @@ flipped = DevMode.tap(5000);
 ok('第 7 次打开', flipped === true && store.on === true, String(flipped));
 for (let i = 0; i < 7; i++) flipped = DevMode.tap(5000);
 ok('再连点 7 次关掉', flipped === false && store.on === false, String(flipped));
+
+// ---------- 拾取器：路径、像哪条规则、点一次就退 ----------
+document.body.innerHTML = `
+  <div class="e-q-body"><div class="e-q-title">1、题</div>
+    <div class="e-choice-a"><span class="ErichText">A．MySQL</span></div>
+  </div>`;
+const optionEl = document.querySelector('.e-choice-a .ErichText');
+const path = Diagnostic.pathOf(optionEl);
+ok('路径能写进 SiteRules 试', /div\.e-choice-a > span\.ErichText$/.test(path), path);
+const desc = Diagnostic.describe(optionEl);
+ok('拾取说出它像哪条规则', Array.isArray(desc.rules) && desc.rules.includes('option'), JSON.stringify(desc.rules));
+ok('拾取带文本与标签', desc.text.includes('MySQL') && desc.tag === 'span', JSON.stringify({ t: desc.text, tag: desc.tag }));
+
+let picked = null;
+const picker = Diagnostic.pick(info => { picked = info; });
+optionEl.dispatchEvent(new window.MouseEvent('mousemove', { bubbles: true }));
+ok('划过会描边', /solid/.test(String(optionEl.style.outline || '')), optionEl.style.outline);
+optionEl.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+ok('点一下交出信息', picked && picked.rules.includes('option'), JSON.stringify(picked && picked.rules));
+ok('描边会清掉', !/solid/.test(String(optionEl.style.outline || '')), optionEl.style.outline);
+picked = null;
+picker.stop();
+optionEl.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+ok('停掉之后不再拦点击', picked === null);
+
+// ---------- 结构指纹：只报「掉到 0」和「0 变成有」 ----------
+const prevFp = { question: 3, option: 12, submit: 1, docNext: 1, kind: 'study-resource', htmlBytes: 5000 };
+const nextFp = { question: 0, option: 14, submit: 0, docNext: 1, kind: 'study-resource', htmlBytes: 4900 };
+const diff = Diagnostic.diffFingerprint(prevFp, nextFp);
+ok('选择器掉到 0 会被点名', diff.some(line => /question 从 3 掉到 0/.test(line)), JSON.stringify(diff));
+ok('正常条数波动不报警', !diff.some(line => /option/.test(line)), JSON.stringify(diff));
+ok('页面类型变了也报', Diagnostic.diffFingerprint({ kind: 'homework' }, { kind: 'exam' }).some(line => /认页/.test(line)));
+ok('第一次没有旧指纹时不报', Diagnostic.diffFingerprint(null, nextFp).length === 0);
+
+// 指纹读写：按站点|页面类型分开存
+document.body.innerHTML = '<div class="jwplayer"></div><div class="e-q-body"></div><div class="e-q-title">题</div>';
+const fp = Diagnostic.fingerprint('icve');
+ok('指纹里带认页类型与选择器计数', fp.kind === 'study-resource' && Number(fp.videoHost) === 1, JSON.stringify(fp));
+Diagnostic.saveFingerprint('icve', 'study-resource', fp);
+const back = Diagnostic.readFingerprint('icve', 'study-resource');
+ok('存进去能读回来', back && Number(back.videoHost) === 1, JSON.stringify(back));
+ok('别的页面类型不串', Diagnostic.readFingerprint('icve', 'homework') === null);
+
+// ---------- 夹具：去脚本去面板、留结构 ----------
+document.body.innerHTML = `
+  <script>window.secret = 1;</script>
+  <div id="app" onclick="evil()" style="color:red"><div class="TiMu"><span class="Zy_TItle">1、题干</span></div></div>
+  <yt-panel id="yt-abc"></yt-panel>`;
+const fx = Diagnostic.fixture();
+ok('夹具成功且有元信息', fx.ok === true && /icve · study-resource/.test(String(fx.meta.page || '')), JSON.stringify(fx.meta));
+ok('夹具里没有 script', !/<script/i.test(fx.html), fx.html.slice(0, 80));
+ok('夹具里没有面板自己', !/yt-panel/i.test(fx.html), fx.html.slice(0, 120));
+ok('夹具里没有内联事件与样式', !/onclick=/i.test(fx.html) && !/style=/i.test(fx.html), fx.html.slice(0, 200));
+ok('夹具留住了真实结构', /TiMu/.test(fx.html) && /Zy_TItle/.test(fx.html), fx.html.slice(0, 200));
 
 console.log(`\n诊断探针：${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);
