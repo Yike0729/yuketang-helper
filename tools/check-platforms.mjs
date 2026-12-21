@@ -47,6 +47,12 @@ const ykt = PlatformAdapters.find(a => a.id === 'yuketang');
 
 ok('雨课堂认 AI 学习空间', ykt.detectPage(at('www.yuketang.cn', '/ai-workspace/lms-graph/32219006')).kind === 'workspace');
 ok('雨课堂认课程页', ykt.detectPage(at('www.yuketang.cn', '/v2/web/studentCards')).kind === 'course');
+// 真机取证（ykt-取证-2026-12-21）里，学习报告页被认成了「课程页（视频 / 课件）」，面板跟着报
+// 「本页没有播放器/题目/目录」。这两页只有进度统计，认成刷课页等于让人以为脚本坏了。
+ok('雨课堂认学习报告页', ykt.detectPage(at('www.yuketang.cn', '/v2/web/studentLog/32219142', '?university_id=2613&tab=student_school_report')).kind === 'student-log');
+ok('学习报告页标签写的是报告', /学习报告/.test(ykt.detectPage(at('www.yuketang.cn', '/v2/web/studentLog/32219142', '?tab=student_school_report')).label));
+ok('学习日志页也认得', /学习日志/.test(ykt.detectPage(at('www.yuketang.cn', '/v2/web/studentLog/32219142')).label));
+ok('学习日志页不再被当成课程页', ykt.detectPage(at('www.yuketang.cn', '/v2/web/studentLog/32219142')).kind !== 'course');
 ok('学堂在线认试卷页', ykt.detectPage(at('examination.xuetangx.com', '/exam/paper/1')).kind === 'exam-paper');
 ok('学堂在线认须知页', ykt.detectPage(at('examination.xuetangx.com', '/exam/1')).kind === 'exam-cover');
 

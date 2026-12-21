@@ -16974,6 +16974,13 @@ ${draftText}`;
           return /\/exam\//i.test(loc.path) ? { kind: 'exam-paper', label: '学堂在线试卷页' } : { kind: 'exam-cover', label: '考试须知' };
         }
         if (/\/ai-workspace\/lms-graph\//.test(loc.path)) return { kind: 'workspace', label: 'AI 学习空间（作业 / 课件 / 讨论）' };
+        // 学习日志 / 学习报告：这两页只有进度统计和课程卡片，没有播放器也没有题。
+        // 过去按 /v2/web/ 前缀一律认成课程页，面板自检就会报「本页没有播放器/题目/目录」，看着像坏了。
+        if (/^\/v2\/web\/studentLog\//i.test(loc.path)) {
+          const tab = String(PlatformUtil.param(loc, 'tab') || '');
+          if (/report|stat/i.test(tab)) return { kind: 'student-log', label: '学习报告（课程进度统计）' };
+          return { kind: 'student-log', label: '学习日志（课程列表 / 未完成清单）' };
+        }
         if (/\/v2\/web\//.test(loc.path) || /\/pro\/lms\//.test(loc.path)) return { kind: 'course', label: '课程页（视频 / 课件）' };
         return { kind: 'other', label: '其他页面' };
       }
@@ -17129,6 +17136,21 @@ ${draftText}`;
 
   // 选择器表。每条后面的注释是它在线下真实页面里代表什么，改之前先确认站点还是这个样子。
   const SiteRules = {
+    yuketang: {
+      label: '雨课堂',
+      // 雨课堂刷课走的是专用流程（Solver + AiWorkspaceRunner），不经这里的选择器；
+      // 这份登记只给诊断和结构指纹用：让「诊断」能报出每条选择器在真实页面命中了几个，
+      // 而不是一句「未知平台 yuketang」。类名取自本脚本一直在用的雨课堂结构。
+      catalogLink: 'a[href*="/v2/web/studentLog/"], a[href*="lms-graph"]',
+      taskDone: ['finished', 'complete', 'is-finish', 'icon-finish', 'done'],
+      videoHost: '.video-js, video, .xt_video_player',
+      question: '.subject-item, .problem-main, .problem-content, .question-box, .timu-item',
+      stem: '.problem-content, .problem-main, .subject-title, .exam-question-title',
+      option: '.option, .option-item, .choice-item, .answer-item, [class*="option-item"]',
+      submit: '.submit-btn, .J_submit, .btn-submit',
+      submitOk: '.el-message-box__btns .el-button--primary, .dialog-footer .el-button--primary',
+      docNext: '.next-page, .J_next, [class*="next-page"]'
+    },
     icve: {
       label: '智慧职教',
       // 真机目录页还有两层：process.html（学习进度）与 directory.html（课程目录），少了它们扫不到章节
@@ -17873,11 +17895,26 @@ ${draftText}`;
       }
       return '';
     },
+    // 雨课堂这类平台的上报接口没有公开文档：先广谱收「POST 到 logs / progress / study / record」的请求。
+    // 这类只记录、不当判据——攒到路径就能写进上面的 PATHS，把「不知道」变成知道。
+    GUESS: /(log|logs|progress|study|record|report|heartbeat|stat)/i,
     // 返回是否记下（非进度接口直接忽略，不占内存）
-    note(url, status) {
-      const path = ProgressProbe.pathOf(url);
-      if (!path) return false;
-      ProgressProbe.hits.push({ at: Date.now(), path, status: Number(status) || 0 });
+    note(url, status, method) {
+      const known = ProgressProbe.pathOf(url);
+      const m = String(method || 'GET').toUpperCase();
+      let path = known;
+      let guess = false;
+      if (!path) {
+        const raw = String(url || '');
+        if (!raw) return false;
+        const q = raw.indexOf('?');
+        const clean = q < 0 ? raw : raw.slice(0, q);
+        // 只有 POST 才是「交记录」的形状；GET 的 /logs/ 是查日志，收了只会误导
+        if (m !== 'POST' || !ProgressProbe.GUESS.test(clean)) return false;
+        path = clean;
+        guess = true;
+      }
+      ProgressProbe.hits.push({ at: Date.now(), path, status: Number(status) || 0, guess });
       if (ProgressProbe.hits.length > ProgressProbe.MAX) ProgressProbe.hits.splice(0, ProgressProbe.hits.length - ProgressProbe.MAX);
       return true;
     },
@@ -17886,8 +17923,9 @@ ${draftText}`;
       const t = Number(from) || 0;
       return ProgressProbe.hits.filter(h => h.at >= t);
     },
-    // 有 2xx/3xx 回执才算「平台收到了」，4xx/5xx 一律不算
-    okSince(from) { return ProgressProbe.since(from).some(h => h.status >= 200 && h.status < 400); },
+    // 有 2xx/3xx 回执才算「平台收到了」，4xx/5xx 一律不算；猜测命中的不算判据
+    okSince(from) { return ProgressProbe.since(from).some(h => !h.guess && h.status >= 200 && h.status < 400); },
+    guessSince(from) { return ProgressProbe.since(from).filter(h => h.guess); },
     summary(from) {
       const list = ProgressProbe.since(from);
       if (!list.length) return { count: 0, lastStatus: 0, path: '' };
@@ -17910,10 +17948,9 @@ ${draftText}`;
             } catch (_) { /* ignore */ }
             const promise = origFetch.apply(w, args);
             try {
-              if (ProgressProbe.pathOf(url)) {
-                promise.then(res => { try { ProgressProbe.note(url, res && res.status); } catch (_) { /* ignore */ } })
-                  .catch(() => { try { ProgressProbe.note(url, 0); } catch (_) { /* ignore */ } });
-              }
+              const method = String((args[1] && args[1].method) || 'GET');
+              promise.then(res => { try { ProgressProbe.note(url, res && res.status, method); } catch (_) { /* ignore */ } })
+                .catch(() => { try { ProgressProbe.note(url, 0, method); } catch (_) { /* ignore */ } });
             } catch (_) { /* ignore */ }
             return promise;
           };
@@ -17923,15 +17960,16 @@ ${draftText}`;
           const origOpen = XHR.prototype.open;
           const origSend = XHR.prototype.send;
           XHR.prototype.open = function progressOpen(method, url) {
-            try { this.__yktProgressUrl = url; } catch (_) { /* ignore */ }
+            try { this.__yktProgressUrl = url; this.__yktProgressMethod = method; } catch (_) { /* ignore */ }
             return origOpen.apply(this, arguments);
           };
           XHR.prototype.send = function progressSend() {
             try {
               const url = this.__yktProgressUrl;
-              if (ProgressProbe.pathOf(url)) {
+              const self = this;
+              if (url) {
                 this.addEventListener('loadend', () => {
-                  try { ProgressProbe.note(url, this.status); } catch (_) { /* ignore */ }
+                  try { ProgressProbe.note(url, self.status, self.__yktProgressMethod); } catch (_) { /* ignore */ }
                 });
               }
             } catch (_) { /* ignore */ }
@@ -18034,6 +18072,7 @@ ${draftText}`;
       if (jobGate) {
         const started = Date.now();
         let lastLog = started;
+        let guessLogged = false;
         for (;;) {
           if (MultiTask.aborted) { try { video.pause(); } catch (_) { /* ignore */ } return { ok: false, error: '已停止' }; }
           let pending = true;
@@ -18042,6 +18081,13 @@ ${draftText}`;
           // 播到片尾还拿到 2xx 回执 = 平台确实收下了本节学习记录，不必再干等页面那个完成标记。
           // 只认「临近片尾」时的回执：播放途中的回执可能只是心跳式存点，拿它当完成会少学一段。
           const nearEnd = video.ended || (video.duration > 0 && video.currentTime >= video.duration - 1.5);
+          if (!guessLogged && typeof ProgressProbe !== 'undefined') {
+            const g = ProgressProbe.guessSince(started);
+            if (g.length) {
+              guessLogged = true;
+              panel.log(`🔎 看到疑似进度上报：${g[0].status || '?'} ${g[0].path}（先只记录，还没当判据）`);
+            }
+          }
           if (nearEnd && typeof ProgressProbe !== 'undefined' && ProgressProbe.okSince(started)) {
             panel.log('✅ 平台已收到本节学习记录（接口回执正常），不再等页面标记');
             return { ok: true, watched: Math.round(video.currentTime || 0), byRecord: true };
@@ -18746,7 +18792,10 @@ ${draftText}`;
           'work-list': { action: '看作业列表', tone: 'warn', guide: '列表页不刷课，点进具体作业再运行' },
           'course-home': { action: '先打开章节', tone: 'warn', guide: '课程首页没有任务点，进「章节」再运行' }
         },
-        yuketang: {}
+        yuketang: {
+          'student-log': { action: '去课程页', tone: 'warn', guide: '这一页只显示进度统计，刷课要点进具体课堂' },
+          course: { action: '开始刷课', tone: 'idle', guide: '在课堂页里播视频、做题、跳下一节' }
+        }
       };
       const picked = (table[siteId] && table[siteId][kind]) || null;
       if (picked) return picked;

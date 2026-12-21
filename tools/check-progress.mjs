@@ -123,5 +123,31 @@ const make = () => {
   ok('脚本一加载就挂上（document-start）', /try \{ ProgressProbe\.install\(\); \}/.test(src));
 }
 
+// 9. 未知平台（雨课堂）的上报接口：只收 POST，且不当判据
+{
+  const { Probe } = make();
+  ok('GET 的 /logs/ 不收（那是查日志）', Probe.note('https://www.yuketang.cn/v2/api/web/logs/learn/32219006?page=0', 200, 'GET') === false);
+  ok('POST 到未知 logs 接口会被收下', Probe.note('https://www.yuketang.cn/v2/api/web/logs/play/1', 200, 'POST') === true);
+  ok('标记成猜测', Probe.hits[0].guess === true);
+  ok('猜测命中不能当「平台已收到」', Probe.okSince(0) === false);
+  ok('但能单独取出来给日志用', Probe.guessSince(0).length === 1);
+  Probe.note('https://x/spoc/studyRecord/update', 200, 'POST');
+  ok('已知接口仍然算收到', Probe.okSince(0) === true);
+  ok('已知接口不标猜测', Probe.hits[Probe.hits.length - 1].guess === false);
+}
+{
+  const { Probe } = make();
+  ok('路径不像上报的 POST 也不收', Probe.note('https://x/train_platform/v1/classroom/train_classes/', 200, 'POST') === false);
+}
+
+// 10. XHR 也要带上方法（雨课堂不少上报走 XHR）
+{
+  const { win, Probe } = make();
+  Probe.install(win);
+  const xhr = new win.XMLHttpRequest();
+  xhr.open('POST', 'https://www.yuketang.cn/v2/api/web/logs/progress');
+  ok('XHR open 记下了方法与地址', xhr.__yktProgressMethod === 'POST');
+}
+
 console.log(`\n进度上报观测：${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);

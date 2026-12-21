@@ -142,6 +142,9 @@ ok('报出还活着的选择器', /videoHost 1(?!\d)/.test(icveReport) && /quest
 ok('0 命中的选择器标 ✗', /submit 0 ✗/.test(icveReport), icveReport);
 ok('不把 rateCap / 文案当成选择器数', !/rateCap/.test(Diagnostic.rulesReport('chaoxing')) && !/label /.test(Diagnostic.rulesReport('chaoxing')), Diagnostic.rulesReport('chaoxing'));
 ok('未知平台直接说不知道', /未知平台/.test(Diagnostic.rulesReport('nope')));
+// 真机取证实录：雨课堂页面上诊断只报「🧩 未知平台 yuketang」。雨课堂是主平台，不该被当陌生站。
+ok('雨课堂不再被当成未知平台', !/未知平台/.test(Diagnostic.rulesReport('yuketang')), Diagnostic.rulesReport('yuketang'));
+ok('雨课堂也报选择器命中数', /question \d/.test(Diagnostic.rulesReport('yuketang')), Diagnostic.rulesReport('yuketang'));
 
 // ---------- 全量取证：同站全收、值保留、凭据打码 ----------
 const deep = Diagnostic.deepOf('/api/user/profile?token=SECRET123&tab=1', 'post');
