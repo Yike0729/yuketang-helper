@@ -18906,6 +18906,35 @@ ${draftText}`;
     },
 
     // 视频：原生 <video> 直接接管，静音 + 倍速 + 等结束；播不动就如实返回原因
+    // 职教云 v2 每次进视频课件都会弹「上次观看到"01:29"，是否继续播放?」（Element Plus MessageBox）。
+    // 它是浮在播放器上面的一层，不点掉视频就停在原地——取证 13-54-04 里这段文案是原样抄的。
+    // 点「确定」= 从上次的位置接着播，比从头再看一遍省时间；找不到就安静返回，不硬点别的按钮。
+    dismissResume(doc) {
+      const root = doc || document;
+      try {
+        const boxes = root.querySelectorAll('.el-message-box');
+        for (let i = 0; i < boxes.length; i++) {
+          const box = boxes[i];
+          const wrap = box.closest ? box.closest('.el-message-box__wrapper') : null;
+          // display:none 的是「用过的历史节点」，点它等于点空气
+          if (wrap && wrap.style && String(wrap.style.display) === 'none') continue;
+          const msg = box.querySelector('.el-message-box__message');
+          const text = String((msg && msg.textContent) || '');
+          if (!/继续播放|上次观看/.test(text)) continue;
+          const btns = box.querySelectorAll('.el-message-box__btns button');
+          let target = null;
+          for (let j = 0; j < btns.length; j++) {
+            if (/确定|继续/.test(String(btns[j].textContent || ''))) { target = btns[j]; break; }
+          }
+          if (!target && btns.length) target = btns[btns.length - 1];
+          if (!target) continue;
+          SiteKit.click(target);
+          return { ok: true, text: text.replace(/\s+/g, ' ').trim().slice(0, 40) };
+        }
+      } catch (_) { /* 页面结构变了就当没有这个弹窗 */ }
+      return { ok: false };
+    },
+
     async playNativeVideo(win, doc, opts) {
       const root = doc || document;
       let video = null;
@@ -18922,6 +18951,13 @@ ${draftText}`;
       if (!video) return { ok: false, error: '页面里没有 <video>' };
       const ownerWin = (ownerDoc && ownerDoc.defaultView) || win || window;
       const rate = Math.min(4, Math.max(1, Number(opts && opts.rate) || 2));
+      // 职教云 v2 是阿里播放器（Aliplayer / .prism-player）：<video> 的 src 是 blob，默认静音自动播。
+      // 开播前先处理它的「上次观看到 01:29，是否继续播放?」弹窗——不点掉，片子会停在原地不动。
+      // 取证 13-54-04 里这段文案原文是：上次观看到"01:29"，是否继续播放?
+      try {
+        const back = MultiTask.dismissResume(ownerDoc || document);
+        if (back.ok) panel.log(`▶ 点了「继续播放」，从上次位置接着播（${back.text}）`);
+      } catch (_) { /* ignore */ }
       try { video.muted = true; } catch (_) { /* 有些站点禁用静音属性 */ }
       try { video.playbackRate = rate; } catch (_) { /* ignore */ }
       // videojs 管的播放器，直接改 playbackRate 会被它覆盖回去
@@ -18970,7 +19006,12 @@ ${draftText}`;
             return { ok: false, error: '视频 90 分钟页面仍未标记完成（可能被暂停、弹题或被风控）' };
           }
           if (video.paused) {
-            const cover = ownerDoc.querySelector('.vjs-big-play-button');
+            // 停着不动有两种常见原因：大播放按钮没点、或被「是否继续播放?」的弹窗挡着。
+            // 两个都试一遍再 play()，顺序无所谓——没挡着的那个就是多点一次空。
+            try { MultiTask.dismissResume(ownerDoc); } catch (_) { /* ignore */ }
+            // 各站的「大播放按钮」不是一个东西：video.js 是 .vjs-big-play-button，
+            // 职教云 v2 的阿里播放器是 .prism-big-play-btn（取证 13-54-04 里有这个类，暂停时 display 会从 none 变回来）。
+            const cover = ownerDoc.querySelector('.vjs-big-play-button, .prism-big-play-btn');
             if (cover) SiteKit.click(cover);
             try { await video.play(); } catch (_) { /* ignore */ }
           }
