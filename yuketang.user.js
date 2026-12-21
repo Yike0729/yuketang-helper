@@ -2882,6 +2882,9 @@
     @keyframes pop { from { opacity: 0; transform: translateY(4px) scale(.98); } }
     .menu button { padding: 7px 9px; border: none; border-radius: 7px; background: transparent; color: var(--soft); font-size: 11.5px; text-align: left; }
     .menu button:hover { background: rgba(148, 163, 184, .14); color: var(--text); }
+    /* 运行中被按死的项要看得出来，不然点了没反应像坏了 */
+    .menu button:disabled { opacity: .38; cursor: not-allowed; }
+    .menu button:disabled:hover { background: transparent; color: var(--soft); }
     .menu .danger { color: var(--err); }
     .menu hr { margin: 4px 2px; border: none; border-top: 1px solid var(--line); }
     .menu-label { padding: 6px 9px 3px; color: var(--faint); font-size: 9.5px; font-weight: 800; letter-spacing: .12em; }
@@ -2900,6 +2903,7 @@
     .sheet-title { font-size: 16px; font-weight: 800; letter-spacing: -.01em; }
     .sheet-title::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; vertical-align: 2px; background: linear-gradient(135deg, var(--acc), var(--acc-2)); box-shadow: 0 0 10px rgba(10, 133, 255, .7); }
     .sheet-sub { margin-top: 2px; font-size: 10.5px; color: var(--faint); }
+    .sheet-sub .site-note { display: block; margin-top: 2px; color: var(--warn); }
     .sheet-search { position: relative; margin-top: 9px; }
     .sheet-search input { width: 100%; height: 30px; padding: 0 28px; border-radius: 9px; border: 1px solid transparent; background: var(--fill); color: var(--text); font-size: 11.5px; }
     .sheet-search input:focus { outline: none; border-color: transparent; box-shadow: 0 0 0 3px var(--focus); }
@@ -3439,7 +3443,7 @@
           <div class="sheet-title-row">
             <div>
               <div class="sheet-title">脚本设置<span class="dirty" id="settings-dirty" hidden>未保存</span></div>
-              <div class="sheet-sub">改完点「保存」生效；带 * 的项保存后立即作用于当前播放器</div>
+              <div class="sheet-sub">改完点「保存」生效；带 * 的项保存后立即作用于当前播放器<span class="site-note" id="settings-site-note" hidden></span></div>
             </div>
             <button type="button" class="icon-btn" id="close_settings" aria-label="关闭设置">×</button>
           </div>
@@ -4013,6 +4017,7 @@
       settingsEmpty: q('#settings-empty'),
       settingsClearSearch: q('#settings-clear-search'),
       settingsDirty: q('#settings-dirty'),
+      settingsSiteNote: q('#settings-site-note'),
       btnSetting: q('#btn-setting'),
       btnQueue: q('#btn-queue'),
       btnMore: q('#btn-more'),
@@ -4730,6 +4735,10 @@
         if (ui.idleGuide) ui.idleGuide.hidden = phase !== 'idle';
         ui.miniBasic.classList.toggle('running', phase === 'running');
         ui.dock.dataset.phase = phase;
+        // 运行中把「清除本课进度 / 重新加载」按死：这时候点一下等于把正在跑的页面刷掉
+        const busy = phase === 'running';
+        if (ui.btnClear) { ui.btnClear.disabled = busy; ui.btnClear.title = busy ? '先停止再清除进度' : ''; }
+        if (ui.btnReload) { ui.btnReload.disabled = busy; ui.btnReload.title = busy ? '先停止再重新加载' : ''; }
         const startText = phase === 'running' ? '⏸ 刷课中…' : phase === 'done' ? '✓ 已完成' : idleStartLabel;
         ui.btnStart.textContent = startText;
         ui.btnStart.dataset.phase = phase;
@@ -5619,9 +5628,24 @@
         }
         OverlayFocus.focusFirst(ui.settings);
       };
-      const close = () => {
+      // 关设置有未保存的改动时先拦一次：× / 取消 / Esc 都走这里，
+      // 连点两次才真丢——比「改了半天点错一下就白改」划算。
+      let discardArmedAt = 0;
+      const close = (force = false) => {
+        const dirty = Boolean(ui.settingsDirty && !ui.settingsDirty.hidden);
+        if (!force && dirty) {
+          const now = Date.now();
+          if (now - discardArmedAt > 4000) {
+            discardArmedAt = now;
+            if (ui.closeSettings2) ui.closeSettings2.textContent = '再点一次丢弃';
+            toast('有没保存的改动，再点一次就丢弃', 'warn');
+            return;
+          }
+        }
+        discardArmedAt = 0;
         ui.settings.classList.remove('open');
         if (ui.settingsDirty) ui.settingsDirty.hidden = true;
+        if (ui.closeSettings2) ui.closeSettings2.textContent = '取消';
         OverlayFocus.restore(ui.settings);
       };
 
@@ -5789,7 +5813,9 @@
             PageRestore.screenCheckUndo = null;
           }
         }
-        close();
+        // 保存成功就是“没有未保存内容”，强制关，别再拦一次让人点两下
+        close(true);
+        if (ui.settingsDirty) ui.settingsDirty.hidden = true;
         syncAI();
         syncChips();
         log('✅ 脚本配置已保存');
@@ -7046,7 +7072,9 @@
     const setStatusFromText = text => {
       if (text === '刷完啦~') { running = false; Runtime.setPhase('done', '已完成'); return; }
       if (text === '开始刷课') { running = false; Runtime.setPhase('idle', '待机'); return; }
-      if (/刷课中/.test(text)) { running = true; Runtime.setPhase('running', '运行中'); return; }
+      // 「运行中」是给三个新平台用的哨兵：它们的入口叫进第一节 / 开始作答，不叫刷课，
+      // 但一样要进 running 相位，否则计时不走、清进度不禁用、状态灯一直显示待机。
+      if (/刷课中|运行中/.test(text)) { running = true; Runtime.setPhase('running', '运行中'); return; }
       Runtime.setPhase('idle', text || '待机');
     };
 
@@ -7082,6 +7110,8 @@
         try {
           const shape = (typeof SiteKit !== 'undefined' && SiteKit.skeleton) ? SiteKit.skeleton(document).join(' / ') : '';
           log(shape ? `🧭 本页结构：${shape}` : '🧭 本页没扫到像目录 / 列表的结构');
+          // 面板默认停在「运行」页，日志区在另一页：不给个提示等于点了没反应
+          toast('结构已写进日志页', 'ok');
         } catch (err) {
           log(`🧭 诊断失败：${String(err && err.message || err)}`);
         }
@@ -7197,6 +7227,17 @@
         if (action) idleStartLabel = `▶ ${action}`;
         // 课程队列是雨课堂独有的（按课堂 ID 排课），别的平台上挂着只会点了没反应
         if (ui.btnQueue) ui.btnQueue.hidden = siteId !== 'yuketang';
+        // 设置里「反检测 / 队列」是雨课堂专用：风控降速、按课堂 ID 排课，别的平台点了只会空转。
+        // 只收起、不删除，并写明为什么少了两页，避免看起来像功能被砍了。
+        const ykOnly = ['stealth', 'queue'];
+        const hiddenTabs = siteId === 'yuketang' ? [] : ykOnly;
+        if (ui.settingTabs) {
+          ui.settingTabs.forEach(tab => { tab.hidden = hiddenTabs.includes(String(tab.dataset.tab || '')); });
+        }
+        if (ui.settingsSiteNote) {
+          ui.settingsSiteNote.hidden = !hiddenTabs.length;
+          ui.settingsSiteNote.textContent = hiddenTabs.length ? `当前是${label}：反检测 / 队列是雨课堂专用，已收起` : '';
+        }
         // 三个平台的入口页不一样：雨课堂在课程目录，职教云 v2 在课程首页，学习通在章节页
         if (ui.igStep1Title && siteId !== 'yuketang') {
           ui.igStep1Title.textContent = '打开课程页';
@@ -17302,8 +17343,8 @@ ${draftText}`;
       let aiOn = true;
       try { if (typeof Store !== 'undefined' && Store.getFeatureConf) aiOn = Boolean(Store.getFeatureConf().autoAI); } catch (_) { aiOn = true; }
       if (!aiOn) {
-        panel.log(`⏸ AI 自动作答是关的：本页 ${questions.length} 道题不代答（要自动答去设置里打开）`);
-        return { ok: false, error: '本页有题，但 AI 自动作答关着，一题没动', total: all.length, filled: 0 };
+        panel.log(`⏸ AI 自动作答没开（设置 → AI 与答题 里打开）：本页 ${questions.length} 道题不代答`);
+        return { ok: false, error: '本页有题，但 AI 自动作答没开，一题没动（设置 → AI 与答题）', total: all.length, filled: 0 };
       }
       panel.log(`📖 本页读到 ${questions.length} 道题${questions.some(q => q.decoded) ? '（已还原加密字体）' : ''}`);
       const batch = questions.map((q, i) => {

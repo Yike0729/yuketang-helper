@@ -561,7 +561,7 @@ document.body.innerHTML = `
     <div class="e-choice-a"><span class="ErichText">B. 快递</span></div>
   </div>`;
 const offRes = await gateBuild.answerPage('icve', document, { submit: true });
-ok('AI 关着就不代答', offRes.ok === false && /关着/.test(offRes.error), JSON.stringify(offRes));
+ok('AI 关着就不代答', offRes.ok === false && /AI 自动作答没开/.test(offRes.error), JSON.stringify(offRes));
 ok('AI 关着时一次请求都不发', autoCalls === 0, String(autoCalls));
 
 const onBuild = new Function(
