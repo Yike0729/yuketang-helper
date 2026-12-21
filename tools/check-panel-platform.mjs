@@ -96,7 +96,9 @@ const diagBtn = q('#dv-diag');
 const pickBtn = q('#dv-pick');
 const fixtureBtn = q('#dv-fixture');
 check('开发栏默认藏着', devStrip?.hidden === true);
+const autoBtn = q('#dv-auto');
 check('四个入口都在（本人可见时）', Boolean(probeBtn && diagBtn && pickBtn && fixtureBtn));
+check('自动诊断开关也在，默认显示为开', Boolean(autoBtn) && /自动诊断 开/.test(autoBtn.textContent || ''), String(autoBtn?.textContent || ''));
 check('连点 6 次还不开', (() => { for (let i = 0; i < 6; i++) q('#brand-mark').click(); return devStrip.hidden === true; })());
 q('#brand-mark').click();
 await new Promise(r => setTimeout(r, 80));
@@ -109,6 +111,14 @@ await new Promise(r => setTimeout(r, 200));
 const logText = String(q('#info')?.textContent || '');
 check('点诊断会写结构', /本页结构/.test(logText), logText.slice(0, 120));
 check('点诊断会报选择器命中', /选择器命中/.test(logText), logText.slice(0, 200));
+
+// 自动诊断开关：点一下关、状态落本地、再点开回
+autoBtn?.click();
+await new Promise(r => setTimeout(r, 100));
+check('点一下关掉自动诊断', /自动诊断 关/.test(autoBtn.textContent || '') && window.localStorage.getItem('ykt_autodiag_v1') === '0', String(autoBtn.textContent));
+autoBtn?.click();
+await new Promise(r => setTimeout(r, 100));
+check('再点一下开回来', /自动诊断 开/.test(autoBtn.textContent || '') && window.localStorage.getItem('ykt_autodiag_v1') === '1');
 
 console.log(`\n面板平台交互：${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);

@@ -142,6 +142,7 @@
       examNotice: 'ykt_exam_notice_v1',
       fingerprint: 'ykt_fingerprint_v1', // 开发者模式：每个站点/页面类型上次的结构指纹，用来发现改版掉选择器
       devMode: 'ykt_dev_mode_v1', // 开发者模式（隐藏）：连点品牌角标 7 次开关，开着才露出诊断/取证入口
+      autoDiag: 'ykt_autodiag_v1', // 自动诊断：出错时自己采证据推飞书，开发者栏里可关
     wrongBook: 'ykt_wrongbook_v1',
     lastCourseUrl: 'ykt_last_course_url_v1', // 考试须知（一次性提交/每空一词），跨“须知页→试卷页”导航复用 // 结构化本地运行日志（最近若干条，自动脱敏，不上传）
       aiHandoff: 'ykt_ai_courseware_handoff', // AI 学习空间直连模式下，新标签课件任务交接状态
@@ -1598,6 +1599,14 @@
     },
     setDevMode(on) {
       try { localStorage.setItem(Config.storageKeys.devMode, on ? '1' : '0'); } catch (_) { /* 存储满时忽略 */ }
+      return Boolean(on);
+    },
+    // 自动诊断：出错时自己采证据推飞书。默认开，没配 webhook 时只写本地日志，等于无害
+    getAutoDiag() {
+      try { return localStorage.getItem(Config.storageKeys.autoDiag) !== '0'; } catch (_) { return true; }
+    },
+    setAutoDiag(on) {
+      try { localStorage.setItem(Config.storageKeys.autoDiag, on ? '1' : '0'); } catch (_) { /* 存储满时忽略 */ }
       return Boolean(on);
     },
     getPendingAutoStart() {
@@ -3348,6 +3357,7 @@
         <button type="button" class="ss-btn" id="dv-probe" title="全量取证 60 秒：请求原文（token 打码）+ 页面快照，录完自动导出">取证</button>
         <button type="button" class="ss-btn" id="dv-pick" title="点一下页面上的元素，把它像哪条规则、选择器怎么写进日志">拾取</button>
         <button type="button" class="ss-btn" id="dv-fixture" title="把本页裁成一份能直接放进回归测试的 HTML 夹具">夹具</button>
+        <button type="button" class="ss-btn" id="dv-auto" aria-pressed="true" title="出错时自动采一份结构证据，和日志一起推到飞书；没配 webhook 就只写本地日志">自动诊断 开</button>
       </div>
 
       <div class="view-switch" role="tablist" aria-label="面板视图">
@@ -4042,6 +4052,7 @@
       dvProbe: q('#dv-probe'),
       dvPick: q('#dv-pick'),
       dvFixture: q('#dv-fixture'),
+      dvAuto: q('#dv-auto'),
       igStep1Title: q('#ig-step1-title'),
       igStep1Desc: q('#ig-step1-desc'),
       igStep2Title: q('#ig-step2-title'),
@@ -5249,7 +5260,10 @@
         return true;
       };
 
-      return { start, stop, flush, onEntry, test, pushNow, dump, active, queued: () => readQueue().length, lastOk: () => lastOkAt };
+      // 给自动诊断留一个通用出口：走和摘要同一条通道（关键词、脱敏、切字节、失败入队都一样）
+      const sendText = text => send(text);
+
+      return { start, stop, flush, onEntry, test, pushNow, dump, sendText, active, queued: () => readQueue().length, lastOk: () => lastOkAt };
     })();
 
     // ---------- 版本与更新 ----------
@@ -7149,6 +7163,11 @@
     const syncDevButtons = () => {
       const on = (typeof DevMode !== 'undefined') ? DevMode.on : false;
       if (ui.devStrip) ui.devStrip.hidden = !on;
+      if (ui.dvAuto) {
+        const auto = (() => { try { return Store.getAutoDiag(); } catch (_) { return true; } })();
+        ui.dvAuto.textContent = auto ? '自动诊断 开' : '自动诊断 关';
+        ui.dvAuto.setAttribute('aria-pressed', auto ? 'true' : 'false');
+      }
       return on;
     };
     if (ui.brandMark) {
@@ -7237,6 +7256,16 @@
         const saved = Diagnostic.download(fx, 'ykt-夹具.json');
         if (saved.ok) { log(`🧪 已导出 ${saved.name}（${Math.round(saved.bytes / 1024)} KB）`); toast('夹具已导出', 'ok'); }
         else log(`⚠️ 导出失败：${saved.error}`);
+      });
+    }
+
+    // 自动诊断开关：关掉后出错不再自己采证据（只留原有报错日志）
+    if (ui.dvAuto) {
+      ui.dvAuto.addEventListener('click', () => {
+        const next = !Store.getAutoDiag();
+        Store.setAutoDiag(next);
+        syncDevButtons();
+        log(next ? '🧪 自动诊断已开：出错时采一份结构证据随日志推送' : '🧪 自动诊断已关：出错只写日志，不再采集');
       });
     }
 
@@ -17578,6 +17607,107 @@ ${draftText}`;
     }
   };
 
+  // 自动诊断：只在「这一页本该能做、却做不了」的时候自己采一份证据，连同日志尾部推给飞书。
+  // 不做全量抓包——触发条件有限、同类 10 分钟冷却、一次运行最多 3 份，避免变成噪音。
+  const AutoDiag = {
+    MAX_PER_SESSION: 3,
+    COOLDOWN_MS: 10 * 60 * 1000,
+    lastAt: {},
+    count: 0,
+    kinds: {
+      'no-question': '这一页该有题，却一题没读到',
+      'no-media': '这一页该有视频或课件，却什么也没找到',
+      'no-submit': '找不到提交按钮，或点了没反应',
+      'no-entry': '这一页该能进下一节，却找不到入口',
+      'spin': '同一节被反复跳回'
+    },
+
+    reset() {
+      AutoDiag.count = 0;
+      AutoDiag.lastAt = {};
+    },
+
+    // 页面身份：认页失败也要能写清「在哪一页出的事」
+    pageInfo() {
+      const out = { site: '', page: '', kind: '' };
+      try {
+        const platform = Platform.current();
+        const info = platform.detectPage(PlatformUtil.loc());
+        out.site = String(platform.id || '');
+        out.page = String(platform.label || '');
+        out.kind = String(info.kind || '');
+      } catch (_) { /* 认不出就留空 */ }
+      if (!out.site) {
+        const host = String((typeof location !== 'undefined' && location.hostname) || '');
+        out.site = /\.icve\.com\.cn$/.test(host) ? 'icve' : (/\.chaoxing\.com$/.test(host) ? 'chaoxing' : 'yuketang');
+      }
+      return out;
+    },
+
+    build(reason, extra) {
+      const info = AutoDiag.pageInfo();
+      const lines = [];
+      lines.push(`🧪 自动诊断 · ${reason}（${AutoDiag.kinds[reason] || '未登记情况'}）`);
+      lines.push(`页面：${info.site}${info.page ? ` · ${info.page}` : ''}${info.kind ? `（${info.kind}）` : ''}`);
+      lines.push(`时间：${new Date().toLocaleString('zh-CN')} · 版本 ${Config.version}`);
+      if (extra && extra.note) lines.push(`线索：${String(extra.note).slice(0, 500)}`);
+      try { lines.push(`选择器：${Diagnostic.rulesReport(info.site)}`); } catch (_) { /* ignore */ }
+      try {
+        const shape = (typeof SiteKit !== 'undefined' && SiteKit.skeleton) ? SiteKit.skeleton(document).join(' / ') : '';
+        if (shape) lines.push(`骨架：${shape.slice(0, 600)}`);
+      } catch (_) { /* ignore */ }
+      try {
+        const tail = LogCenter.tailText(8);
+        if (tail) lines.push(`日志尾部：\n${String(tail).slice(0, 4000)}`);
+      } catch (_) { /* 日志读不到就只发结构 */ }
+      // 开发者模式开着才附 HTML 片段：日常不把页面正文往外送
+      try {
+        if (typeof DevMode !== 'undefined' && DevMode.on) {
+          const html = String((document.documentElement && document.documentElement.outerHTML) || '').replace(/\s+/g, ' ');
+          if (html) lines.push(`HTML 片段：${html.slice(0, 1500)}`);
+        }
+      } catch (_) { /* ignore */ }
+      return lines.join('\n');
+    },
+
+    // 返回 { ok, why?, sent? }：ok=false 表示这次没采（冷却/超限），不影响主流程
+    hit(reason, extra) {
+      const key = String(reason || 'unknown');
+      const now = Date.now();
+      let on = true;
+      try { on = Store.getAutoDiag(); } catch (_) { /* 存储读不到按开处理，维护信息宁多勿少 */ }
+      if (!on) return { ok: false, why: '自动诊断已关（开发者栏里可开）' };
+      if (AutoDiag.count >= AutoDiag.MAX_PER_SESSION) return { ok: false, why: `本次已采满 ${AutoDiag.MAX_PER_SESSION} 份` };
+      if (now - Number(AutoDiag.lastAt[key] || 0) < AutoDiag.COOLDOWN_MS) return { ok: false, why: '同类 10 分钟内刚采过' };
+      AutoDiag.lastAt[key] = now;
+      AutoDiag.count++;
+      let text = '';
+      try { text = AutoDiag.build(key, extra || {}); } catch (err) { return { ok: false, why: `采集出错：${String(err && err.message || err)}` }; }
+      try { if (panel && panel.log) panel.log(`🧪 自动诊断（${AutoDiag.kinds[key] || key}）已采集，随日志推送`); } catch (_) { /* ignore */ }
+      let sent = false;
+      try {
+        if (typeof Reporter !== 'undefined' && Reporter.sendText) {
+          const ret = Reporter.sendText(text);
+          if (ret && typeof ret.then === 'function') {
+            ret.then(ok => {
+              sent = Boolean(ok);
+              try {
+                if (panel && panel.log) {
+                  panel.log(ok ? '🧪 诊断已推送到飞书' : '🧪 上报没开或没配 webhook：诊断只留在本机日志');
+                }
+              } catch (_) { /* ignore */ }
+            }).catch(() => { /* 推送失败已由上报队列兜住 */ });
+          }
+        } else {
+          try { if (panel && panel.log) panel.log('🧪 上报模块不可用：诊断只留在本机日志'); } catch (_) { /* ignore */ }
+        }
+      } catch (err) {
+        try { if (panel && panel.log) panel.log(`🧪 推送诊断出错：${String(err && err.message || err)}`); } catch (_) { /* ignore */ }
+      }
+      return { ok: true, sent, text };
+    }
+  };
+
   const MultiTask = {
     rules(siteId) { return SiteRules[siteId] || null; },
 
@@ -18026,7 +18156,11 @@ ${draftText}`;
       if (!rules) return { ok: false, error: `未知平台 ${siteId}` };
       const root = doc || document;
       const all = MultiTask.readQuestions(root, rules);
-      if (!all.length) return { ok: false, error: '这一页没读到题目' };
+      if (!all.length) {
+        // 该有题的页面上读不到题，是改版最常见的样子：当场采证据，连着日志推上去
+        try { AutoDiag.hit('no-question', { note: `readQuestions 返回 0（${siteId}）` }); } catch (_) { /* 采不到不影响返回 */ }
+        return { ok: false, error: '这一页没读到题目' };
+      }
       // 加密字体没解开时，题干和选项都是一堆乱码。发给模型只会换回一个错的字母，
       // 还得真人回来改——宁可空着记待办，也不猜。
       const blocked = all.filter(q => q.masked && !q.decoded);
@@ -18148,7 +18282,11 @@ ${draftText}`;
       if (opts && opts.submit) {
         const done = await MultiTask.submit(root, rules);
         if (done.ok && done.tempSave) panel.log(`⚠️ ${done.note}，请人工点一次提交`);
-        else panel.log(done.ok ? `📤 已提交${done.confirmed ? '' : '（没弹确认框，请人工看一眼）'}` : `⚠️ ${done.error}`);
+        else if (done.ok) panel.log(`📤 已提交${done.confirmed ? '' : '（没弹确认框，请人工看一眼）'}`);
+        else {
+          panel.log(`⚠️ ${done.error}`);
+          try { AutoDiag.hit('no-submit', { note: done.error }); } catch (_) { /* ignore */ }
+        }
       }
       return { ok: true, filled, total: pool.length, subjFilled: subj.filled };
     },
@@ -18299,7 +18437,10 @@ ${draftText}`;
       // 智慧职教 v2 课程首页：先展开没学完的模块进第一节，进完就交还给页面自己跳
       if (kind === 'v2-course-home') {
         const entered = await MultiTask.enterV2Course(document);
-        if (!entered.ok) return { ok: false, error: entered.error };
+        if (!entered.ok) {
+          try { AutoDiag.hit('no-entry', { note: entered.error }); } catch (_) { /* ignore */ }
+          return { ok: false, error: entered.error };
+        }
         return { ok: true, summary: `已从课程首页进入「${entered.module}」的「${entered.name}」`, entered: true };
       }
       // 作业 / 考试页：页面上只有题，读完答完就结束，别去跳下一节
@@ -18328,6 +18469,10 @@ ${draftText}`;
       if (!played.length) {
         const doc2 = await MultiTask.playDocPages(document, rules);
         if (doc2.ok) played.push(`图文 ${doc2.pages} 页`);
+      }
+      // 任务页上视频、图文都没找到：不是「本页没东西」，是选择器或加载时机变了
+      if (!played.length && /^(study-cards|study-resource|course-learn|v2-page|v2-course-home)$/.test(kind)) {
+        try { AutoDiag.hit('no-media', { note: `kind=${kind}，页面没有 video / jwplayer / 翻页按钮` }); } catch (_) { /* ignore */ }
       }
       if (MultiTask.aborted) return { ok: false, error: '已停止' };
       const pending = MultiTask.readQuestions(document, rules);
@@ -18376,6 +18521,7 @@ ${draftText}`;
         try { window.sessionStorage.setItem('ykt_multitask_hops', JSON.stringify(hops)); } catch (_) { /* 存不了就不防 */ }
         if (hops[key] > 2) {
           MultiTask.clearResume();
+          try { AutoDiag.hit('spin', { note: `「${advanced.name}」跳回 ${hops[key]} 次，站点一直没标完成` }); } catch (_) { /* ignore */ }
           return { ok: false, error: `「${advanced.name}」跳回来已经 ${hops[key]} 次，站点没把它标成完成，先停下让人看一眼`, advanced };
         }
       }
