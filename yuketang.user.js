@@ -16949,6 +16949,35 @@ ${draftText}`;
       return { ok: true, filled, total: questions.length };
     },
 
+    // 自检：只报告「这一页看到了什么」，不下结论、不假装能跑。
+    // 真机上选择器一失效，日志第一行就能看出是哪个环节空着。
+    inspect(siteId) {
+      const rules = SiteRules[siteId];
+      if (!rules) return `未知平台 ${siteId}`;
+      const parts = [];
+      try {
+        const host = document.querySelector(rules.videoHost);
+        if (host) {
+          const isJw = /jwplayer/.test(rules.videoHost + ' ' + String(host.className || '') + ' ' + String(host.id || ''));
+          const hasApi = isJw && typeof (window.jwplayer || (window.top && window.top.jwplayer)) === 'function';
+          parts.push(isJw ? `播放器 jwplayer${hasApi ? '' : '（实例还没就绪）'}` : '播放器 <video>');
+        } else if (document.querySelector('video')) {
+          parts.push('播放器 <video>');
+        } else {
+          parts.push('本页没有播放器');
+        }
+      } catch (_) { parts.push('播放器没测出来'); }
+      let questions = [];
+      try { questions = MultiTask.readQuestions(document, rules); } catch (_) { questions = []; }
+      const decoded = questions.filter(q => q.decoded).length;
+      parts.push(questions.length ? `题目 ${questions.length} 道${decoded ? `（其中 ${decoded} 道解开了加密字体）` : ''}` : '本页没有题目');
+      let items = [];
+      try { items = MultiTask.scan(document, rules); } catch (_) { items = []; }
+      const todo = items.filter(item => !item.done).length;
+      parts.push(items.length ? `目录 ${items.length} 节，未完成 ${todo} 节` : '本页没有目录');
+      return parts.join('；');
+    },
+
     // 下一节：只挑「没完成」的第一条，跳过去。
     // 跳转前先记住意图，新页面加载后自己接着跑；记不住就会变成「每节都要人点一次」。
     pickNext(items) {
@@ -17092,6 +17121,7 @@ ${draftText}`;
             }
           })();
         });
+        panel.log(`🔎 自检：${MultiTask.inspect(platform.id)}`);
         panel.log('点[开始刷课]：先播本页视频，再按题目作答并提交');
         panel.resetStartButton('开始刷课');
         // 上一节点过来的：到页就接着跑，不用人再点一次

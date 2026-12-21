@@ -210,6 +210,21 @@ const spin = await navTask.run('icve', { advance: true, submit: false });
 ok('下一节就是本页时不跳，避免原地打转', /原地打转/.test(spin.summary), spin.summary);
 ok('不跳就把记录清掉', navTask.readResume('icve') === null);
 
+// ---------- 自检：只说看到了什么 ----------
+document.body.innerHTML = `
+  <div class="jwplayer" id="player1"></div>
+  <ul><li><a href="/study/courseLearn/resourcesStudy.html?cellId=1">第一节</a><i class="finished"></i></li>
+      <li><a href="/study/courseLearn/resourcesStudy.html?cellId=2">第二节</a><i></i></li></ul>`;
+const noApi = navTask.inspect('icve');
+ok('自检看得出播放器是 jwplayer', /播放器 jwplayer/.test(noApi), noApi);
+ok('jwplayer 实例没起来时如实说', /实例还没就绪/.test(noApi), noApi);
+ok('自检报目录节数与未完成数', /目录 2 节，未完成 1 节/.test(noApi), noApi);
+document.body.innerHTML = '<div>空白页</div>';
+const empty = navTask.inspect('icve');
+ok('空白页三个环节都说没有，而不是硬报成功',
+  /本页没有播放器/.test(empty) && /本页没有题目/.test(empty) && /本页没有目录/.test(empty), empty);
+ok('自检不认识的平台直接说不知道', /未知平台/.test(navTask.inspect('nope')));
+
 // ---------- 脚本侧接线 ----------
 ok('两个平台都注册了答题钩子',
   /fillChoice\(question, letter\)/.test(src) && (src.match(/fillChoice\(question, letter\)/g) || []).length >= 2);
@@ -218,6 +233,7 @@ ok('跑完能复位，按钮点得动第二次', /finishRun\(\)/.test(src));
 ok('学习通题干带 font-cxsecret 时会先解字体', /FontCrack\.decodeElement\(masked/.test(src));
 ok('新平台的[停止]真的能停', /panel\.setStopHandler\(\(\) => \{\s*MultiTask\.stop\(\)/.test(src));
 ok('新平台到页会自动接着上一节跑', /MultiTask\.readResume\(platform\.id\)/.test(src));
+ok('面板一打开就自检一行', /panel\.log\(`🔎 自检：\$\{MultiTask\.inspect\(platform\.id\)\}`\)/.test(src));
 
 console.log(`\n多平台引擎：${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);
