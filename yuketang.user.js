@@ -17142,7 +17142,9 @@ ${draftText}`;
       submit: '#submitHomeWork, .btnArea .submit',
       submitOk: '.btnArea .ok, .confirm .ok',
       richText: 'iframe#ueditor_0',
-      docNext: '.MPreview-pageNext'
+      docNext: '.MPreview-pageNext',
+      // 视频里弹出的随堂题：只认「弹窗形状」的容器，页面上正常摆着的题块不算
+      videoQuiz: '.e-quiz, .video-quiz, .quiz-popup, .popup-question, .el-dialog__body .e-q-body'
     },
     chaoxing: {
       label: '学习通',
@@ -17161,6 +17163,8 @@ ${draftText}`;
       // 「按钮文案像不像下一页 + 点完内容变不变」判断，乱点不如不点
       docNext: '.prev_next.next, .nextPage, #prevNextButton, a.next',
       docNextMode: 'content',
+      // 学习通的弹题：videoquiz / ans-videoquiz 是它自己的类名，popup-quiz 是别家模板的写法
+      videoQuiz: '.popup-quiz, .ans-videoquiz, .videoquiz, .ans-video-CQ-box',
       // 学习通用 2 倍速经常出现「看完了但计时没走」，站点自己的判定只认 1 倍
       rateCap: 1
     }
@@ -17669,7 +17673,8 @@ ${draftText}`;
       'no-media': '这一页该有视频或课件，却什么也没找到',
       'no-submit': '找不到提交按钮，或点了没反应',
       'no-entry': '这一页该能进下一节，却找不到入口',
-      'spin': '同一节被反复跳回'
+      'spin': '同一节被反复跳回',
+      'no-record': '视频播完了，平台没收到本节学习记录'
     },
 
     reset() {
@@ -17847,6 +17852,101 @@ ${draftText}`;
     }
   };
 
+  // 进度上报观测：职教云 / MOOC 学院不是按秒上报，而是「一个课件交一条学习记录」
+  // （icve: POST /spoc/studyRecord/update；mooc: POST /course/studyRecord）。
+  // 播完却没有任何上报，平台就永远收不到进度——社区 #46「刷完进度不动」的根因就在这里。
+  // 这里只读：不拦请求、不改参数、不改返回值，只把回执记下来。
+  const ProgressProbe = {
+    // 已确认的三条：职教云 SPOC 的 /spoc/studyRecord/update、MOOC 学院的 /course/studyRecord、
+    // 学习通播放器的 /multimedia/log；多一条只是多一次字符串包含判断，不会误伤
+    PATHS: ['/spoc/studyRecord', '/course/studyRecord', '/studyRecord/update', '/course/study/record', '/multimedia/log'],
+    hits: [],
+    MAX: 30,
+    pathOf(url) {
+      const raw = String(url || '');
+      if (!raw) return '';
+      for (const p of ProgressProbe.PATHS) {
+        if (raw.includes(p)) {
+          const q = raw.indexOf('?');
+          return q < 0 ? raw : raw.slice(0, q);
+        }
+      }
+      return '';
+    },
+    // 返回是否记下（非进度接口直接忽略，不占内存）
+    note(url, status) {
+      const path = ProgressProbe.pathOf(url);
+      if (!path) return false;
+      ProgressProbe.hits.push({ at: Date.now(), path, status: Number(status) || 0 });
+      if (ProgressProbe.hits.length > ProgressProbe.MAX) ProgressProbe.hits.splice(0, ProgressProbe.hits.length - ProgressProbe.MAX);
+      return true;
+    },
+    reset() { ProgressProbe.hits.length = 0; },
+    since(from) {
+      const t = Number(from) || 0;
+      return ProgressProbe.hits.filter(h => h.at >= t);
+    },
+    // 有 2xx/3xx 回执才算「平台收到了」，4xx/5xx 一律不算
+    okSince(from) { return ProgressProbe.since(from).some(h => h.status >= 200 && h.status < 400); },
+    summary(from) {
+      const list = ProgressProbe.since(from);
+      if (!list.length) return { count: 0, lastStatus: 0, path: '' };
+      const last = list[list.length - 1];
+      return { count: list.length, lastStatus: last.status, path: last.path };
+    },
+    // 只在第一次调用时包 fetch/XHR；包完仍然原样透传，失败也不影响页面
+    install(win) {
+      const w = win || ((typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : (typeof window !== 'undefined' ? window : null));
+      if (!w || w.__yktProgressHooked) return false;
+      try {
+        const origFetch = w.fetch;
+        if (typeof origFetch === 'function') {
+          w.fetch = function progressFetch() {
+            const args = arguments;
+            let url = '';
+            try {
+              const input = args[0];
+              url = typeof input === 'string' ? input : String((input && input.url) || '');
+            } catch (_) { /* ignore */ }
+            const promise = origFetch.apply(w, args);
+            try {
+              if (ProgressProbe.pathOf(url)) {
+                promise.then(res => { try { ProgressProbe.note(url, res && res.status); } catch (_) { /* ignore */ } })
+                  .catch(() => { try { ProgressProbe.note(url, 0); } catch (_) { /* ignore */ } });
+              }
+            } catch (_) { /* ignore */ }
+            return promise;
+          };
+        }
+        const XHR = w.XMLHttpRequest;
+        if (XHR && XHR.prototype) {
+          const origOpen = XHR.prototype.open;
+          const origSend = XHR.prototype.send;
+          XHR.prototype.open = function progressOpen(method, url) {
+            try { this.__yktProgressUrl = url; } catch (_) { /* ignore */ }
+            return origOpen.apply(this, arguments);
+          };
+          XHR.prototype.send = function progressSend() {
+            try {
+              const url = this.__yktProgressUrl;
+              if (ProgressProbe.pathOf(url)) {
+                this.addEventListener('loadend', () => {
+                  try { ProgressProbe.note(url, this.status); } catch (_) { /* ignore */ }
+                });
+              }
+            } catch (_) { /* ignore */ }
+            return origSend.apply(this, arguments);
+          };
+        }
+        w.__yktProgressHooked = true;
+        return true;
+      } catch (_) { return false; }
+    }
+  };
+
+  // document-start 时页面还没发请求，正好在这里挂上；挂不上也不影响后面任何逻辑
+  try { ProgressProbe.install(); } catch (_) { /* ignore */ }
+
   const MultiTask = {
     rules(siteId) { return SiteRules[siteId] || null; },
 
@@ -17927,6 +18027,8 @@ ${draftText}`;
       // 视频 ended 早于计时达标时，这里继续等页面认账，而不是自己宣布看完。
       // isUnFinishJob 有时挂在顶层 window 上（视频在 iframe 里、判定在父页面），逐层找一遍
       const gateOf = w => { try { return w && typeof w.isUnFinishJob === 'function' ? w : null; } catch (_) { return null; } };
+      // 播放一开始就盯弹题（社区 #39 的缺口就在这里：视频播到一半弹题，不答就停在那）
+      try { MultiTask.startQuizWatch(ownerDoc || doc || document, ownerWin); } catch (_) { /* ignore */ }
       let jobGate = gateOf(ownerWin) || gateOf(win);
       if (!jobGate) { try { jobGate = gateOf(window.top); } catch (_) { jobGate = null; } }
       if (jobGate) {
@@ -17937,7 +18039,21 @@ ${draftText}`;
           let pending = true;
           try { pending = Boolean(jobGate.isUnFinishJob()); } catch (_) { pending = true; }
           if (!pending) return { ok: true, watched: Math.round(video.currentTime || 0), byJobGate: true };
-          if (Date.now() - started > 1000 * 60 * 90) return { ok: false, error: '视频 90 分钟页面仍未标记完成（可能被暂停、弹题或被风控）' };
+          // 播到片尾还拿到 2xx 回执 = 平台确实收下了本节学习记录，不必再干等页面那个完成标记。
+          // 只认「临近片尾」时的回执：播放途中的回执可能只是心跳式存点，拿它当完成会少学一段。
+          const nearEnd = video.ended || (video.duration > 0 && video.currentTime >= video.duration - 1.5);
+          if (nearEnd && typeof ProgressProbe !== 'undefined' && ProgressProbe.okSince(started)) {
+            panel.log('✅ 平台已收到本节学习记录（接口回执正常），不再等页面标记');
+            return { ok: true, watched: Math.round(video.currentTime || 0), byRecord: true };
+          }
+          if (Date.now() - started > 1000 * 60 * 90) {
+            // 播了 90 分钟、页面没标完成、接口也没收到任何记录：不是网慢，是上报这条路没走通
+            const noRecord = typeof ProgressProbe === 'undefined' || !ProgressProbe.since(started).length;
+            if (noRecord) {
+              try { AutoDiag.hit('no-record', { note: '90 分钟内没有任何 studyRecord 回执（/spoc/studyRecord 或 /course/studyRecord）' }); } catch (_) { /* ignore */ }
+            }
+            return { ok: false, error: '视频 90 分钟页面仍未标记完成（可能被暂停、弹题或被风控）' };
+          }
           if (video.paused) {
             const cover = ownerDoc.querySelector('.vjs-big-play-button');
             if (cover) SiteKit.click(cover);
@@ -17952,9 +18068,15 @@ ${draftText}`;
           await Utils.sleep(1000);
         }
       }
+      const endedAt = Date.now();
       const ended = await SiteKit.until(() => MultiTask.aborted || video.ended || (video.duration > 0 && video.currentTime >= video.duration - 0.6), 1000 * 60 * 90, 2000);
       if (MultiTask.aborted) return { ok: false, error: '已停止' };
       if (!ended) return { ok: false, error: '视频 90 分钟没播完（可能被暂停、弹题或被风控）' };
+      // 播完立刻查一眼：这条链路上一份学习记录都没有，就当场说清，别让用户回头发现进度没动
+      await Utils.sleep(1500);
+      if (typeof ProgressProbe === 'undefined' || !ProgressProbe.okSince(endedAt - 1500)) {
+        panel.log('⚠️ 视频播完了，但没看到平台的学习记录回执；若课程页进度没动，请在开发者栏点「取证」把这一段发我');
+      }
       return { ok: true, duration: Math.round(video.duration || 0) };
     },
 
@@ -17973,6 +18095,8 @@ ${draftText}`;
         if (MultiTask.aborted) return { ok: false, error: '已停止' };
         if (!durationNow()) return { ok: false, error: '本节没有可播的视频（时长为 0）' };
       }
+      // jwplayer 那条路不走 playNativeVideo 的轮询，弹题得在这里单独盯
+      try { MultiTask.startQuizWatch(doc || document, win); } catch (_) { /* ignore */ }
       try { player.setMute(true); } catch (_) { /* ignore */ }
       try { player.setPlaybackRate(Math.min(4, Math.max(1, Number(opts && opts.rate) || 2))); } catch (_) { /* ignore */ }
       return await new Promise(resolve => {
@@ -18437,6 +18561,65 @@ ${draftText}`;
         }
       }
       return { ok: true, filled, total: pool.length, subjFilled: subj.filled };
+    },
+
+    // 视频弹题（社区 #39；2827 这类脚本明确支持，说明可行）：播放期间盯着弹题容器。
+    // 只在容器真的出现时动手；容器里读不到题就只写一行日志，绝不乱点页面。
+    handleVideoQuiz(doc, win) {
+      let siteId = '';
+      try { siteId = (Platform.current() || {}).id || ''; } catch (_) { siteId = ''; }
+      const rules = SiteRules[siteId];
+      const sel = rules && rules.videoQuiz;
+      if (!sel || !doc || typeof doc.querySelector !== 'function') return 0;
+      let box = null;
+      try { box = doc.querySelector(sel); } catch (_) { return 0; }
+      if (!box) return 0;
+      if (!MultiTask.__quizSeen) MultiTask.__quizSeen = [];
+      const seen = MultiTask.__quizSeen;
+      if (seen.some(x => x && x.el === box)) return 0;
+      seen.push({ el: box, at: Date.now() });
+      if (seen.length > 20) seen.shift();
+      const qs = MultiTask.readQuestions(box, rules);
+      if (!qs.length) {
+        panel.log('❓ 视频里弹出了题，但按现有选择器读不到题干（这一屏请点开发者栏「取证」发我）');
+        try { AutoDiag.hit('no-question', { note: `视频弹题容器 ${String(sel).slice(0, 48)} 内读到 0 题` }); } catch (_) { /* ignore */ }
+        return 0;
+      }
+      // 弹题多半自己会暂停视频；没暂停的按一下，免得题目还没答就播过去了
+      try {
+        const video = doc.querySelector('video');
+        if (video && !video.paused && !video.ended) video.pause();
+      } catch (_) { /* ignore */ }
+      panel.log(`🎬 视频里弹出 ${qs.length} 道题，先答这几题，答完继续播`);
+      Promise.resolve()
+        .then(() => MultiTask.answerPage(siteId, box, {}))
+        .catch(err => panel.log(`⚠️ 视频弹题没答成：${String(err && err.message || err)}`));
+      return qs.length;
+    },
+
+    // 播放期间每 2.5 秒看一眼（播放器卡在视频上时定时器照跑）；视频播完且没有弹题就自己停
+    startQuizWatch(doc, win) {
+      MultiTask.stopQuizWatch();
+      const d = doc || document;
+      const video = (() => { try { return d.querySelector('video'); } catch (_) { return null; } })();
+      const tick = () => {
+        if (MultiTask.aborted || !d || !d.documentElement) { MultiTask.stopQuizWatch(); return; }
+        let hit = 0;
+        try { hit = MultiTask.handleVideoQuiz(d, win); } catch (_) { hit = 0; }
+        if (!hit && video && (video.ended || (video.duration > 0 && video.currentTime >= video.duration - 0.5))) {
+          MultiTask.stopQuizWatch();
+        }
+      };
+      MultiTask.__quizTimer = setInterval(tick, 2500);
+      setTimeout(tick, 1200);
+      setTimeout(() => MultiTask.stopQuizWatch(), 1000 * 60 * 180);
+      return MultiTask.__quizTimer;
+    },
+    stopQuizWatch() {
+      if (MultiTask.__quizTimer) {
+        try { clearInterval(MultiTask.__quizTimer); } catch (_) { /* ignore */ }
+        MultiTask.__quizTimer = null;
+      }
     },
 
     // 多选题：逐个勾。隐藏域格式各站不一样（有的存 AC，有的存 A,C，学习通还存 JSON），
