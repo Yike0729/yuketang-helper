@@ -459,5 +459,92 @@ ok('新平台的[停止]真的能停', /panel\.setStopHandler\(\(\) => \{\s*Mult
 ok('新平台到页会自动接着上一节跑', /MultiTask\.readResume\(platform\.id\)/.test(src));
 ok('面板一打开就自检一行', /panel\.log\(`🔎 自检：\$\{MultiTask\.inspect\(platform\.id\)\}`\)/.test(src));
 
+// ---------- 页面分派：作业页不戳播放器，v2 首页先展开 ----------
+const platformStub = {
+  current: () => ({ id: 'icve', label: '智慧职教', detectPage: () => ({ kind: pageKind, label: pageKind }) })
+};
+let pageKind = 'work-exam';
+const platformUtilStub = { loc: () => ({ path: '/study/v2/coursePreview/spoccourseIndex' }) };
+const dispatchTask = new Function(
+  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'document', 'window', 'location', 'Platform', 'PlatformUtil',
+  `${obj('SiteKit')}\n${obj('SiteRules')}\n${obj('MultiTask')}\nreturn { MultiTask };`
+)(stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack, stubs.Solver, document, window, window.location, platformStub, platformUtilStub).MultiTask;
+
+document.body.innerHTML = `
+  <div class="e-q-body"><div class="e-q-title">1. 运输方式？</div>
+    <div class="e-choice-a"><span class="ErichText">A. 公路</span></div>
+    <div class="e-choice-a"><span class="ErichText">B. 快递</span></div>
+  </div>`;
+const examRun = await dispatchTask.run('icve', { submit: false });
+ok('作业页直接作答，不去播视频', examRun.total === 1 && examRun.filled === 1, JSON.stringify(examRun));
+
+pageKind = 'v2-course-home';
+document.body.innerHTML = `
+  <div class="el-collapse-item is-active"><div class="el-collapse-item__header">模块一 起步<span>已学: 0%</span></div>
+    <div class="el-collapse-item__content"><ul><li><a href="/study/courseLearn/resourcesStudy.html?cellId=1">第一节</a></li></ul></div>
+  </div>`;
+const homeRun = await dispatchTask.run('icve', { submit: true });
+ok('v2 首页先展开进节，不当成空页面', homeRun.entered === true && /进入「模块一 起步」/.test(homeRun.summary), JSON.stringify(homeRun));
+
+// ---------- 目录跨 iframe ----------
+pageKind = 'course-learn';
+document.body.innerHTML = `
+  <ul class="catalog_points">
+    <li><a href="/study/courseLearn/resourcesStudy.html?cellId=11">第 1 节</a><span aria-label="已完成">✓</span></li>
+    <li><a href="/study/courseLearn/resourcesStudy.html?cellId=12">第 2 节</a></li>
+  </ul>
+  <iframe></iframe>`;
+const innerDoc = document.querySelector('iframe').contentDocument;
+innerDoc.body.innerHTML = `
+  <ul class="catalog_points">
+    <li><a href="/study/courseLearn/resourcesStudy.html?cellId=11">第 1 节（重复）</a></li>
+    <li><a href="/study/courseLearn/resourcesStudy.html?cellId=13">第 3 节</a></li>
+  </ul>`;
+const scanned = dispatchTask.scan(document, SiteRules.icve);
+ok('目录跨 iframe 也能扫到', scanned.length === 3, JSON.stringify(scanned.map(x => x.name)));
+ok('两层扫到同一个 href 只算一次', scanned.filter(x => /cellId=11/.test(x.href)).length === 1, JSON.stringify(scanned.map(x => x.href)));
+ok('iframe 里的那节也被列出来', scanned.some(x => /cellId=13/.test(x.href)), JSON.stringify(scanned.map(x => x.href)));
+ok('aria-label 写已完成就认完成', scanned.find(x => /cellId=11/.test(x.href)).done === true);
+ok('没标的仍算未完成', scanned.find(x => /cellId=13/.test(x.href)).done === false);
+
+// ---------- 视频在 iframe 里 ----------
+document.body.innerHTML = '<div id="wrap"></div><iframe></iframe>';
+const vDoc = document.querySelector('iframe').contentDocument;
+vDoc.body.innerHTML = '<video id="video_html5_api"></video>';
+const vEl = vDoc.querySelector('video');
+let playedTimes = 0;
+Object.defineProperty(vEl, 'play', { value: () => { playedTimes++; return Promise.resolve(); } });
+Object.defineProperty(vEl, 'paused', { value: false, configurable: true });
+Object.defineProperty(vEl, 'duration', { value: 1, configurable: true });
+Object.defineProperty(vEl, 'currentTime', { value: 1, configurable: true });
+Object.defineProperty(vEl, 'ended', { value: true, configurable: true });
+const vRes = await dispatchTask.playNativeVideo(window, document, { rate: 2 });
+ok('iframe 里的 <video> 也能接管', vRes.ok === true && playedTimes > 0, JSON.stringify(vRes));
+
+// ---------- 每页该干什么 ----------
+ok('v2 首页的按钮是「进入第一节」', dispatchTask.plan('icve', { kind: 'v2-course-home' }).action === '进入第一节');
+ok('作业页的按钮是「开始作答」', dispatchTask.plan('icve', { kind: 'work-exam' }).action === '开始作答');
+ok('考试页给提醒色', dispatchTask.plan('chaoxing', { kind: 'exam' }).tone === 'warn');
+ok('认不出的页面不吹能刷', dispatchTask.plan('chaoxing', { kind: 'other' }).tone === 'warn');
+
+// 视频在 iframe 里、完成判定挂在顶层 window：学习通就是这么写的
+document.body.innerHTML = '<iframe></iframe>';
+const gDoc = document.querySelector('iframe').contentDocument;
+gDoc.body.innerHTML = '<video id="video_html5_api"></video>';
+const gEl = gDoc.querySelector('video');
+Object.defineProperty(gEl, 'play', { value: () => Promise.resolve() });
+Object.defineProperty(gEl, 'paused', { value: false, configurable: true });
+Object.defineProperty(gEl, 'duration', { value: 10, configurable: true });
+Object.defineProperty(gEl, 'currentTime', { value: 1, configurable: true });
+Object.defineProperty(gEl, 'ended', { value: false, configurable: true });
+window.isUnFinishJob = () => false;
+const gateRes = await dispatchTask.playNativeVideo(window, document, { rate: 1 });
+delete window.isUnFinishJob;
+ok('顶层 isUnFinishJob 也当成完成判定', gateRes.ok === true && gateRes.byJobGate === true, JSON.stringify(gateRes));
+
+// 面板换肤：两个分支都要接上 setSite，否则在职教云页面还写着「雨课堂助手」
+ok('两个平台分支都调了面板换肤', (src.match(/panel\.setSite\(/g) || []).length >= 2);
+ok('换肤会连主按钮文案一起换', /idleStartLabel = `▶ \$\{action\}`/.test(src));
+
 console.log(`\n多平台引擎：${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);

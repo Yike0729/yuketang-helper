@@ -3217,6 +3217,50 @@
     }
     .dock ::selection { background: rgba(10, 133, 255, .28); }
 
+    /* 站点条：三个平台共用一块，先说清「这是哪个站、哪一页、我要做什么」 */
+    .site-strip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0 14px;
+      padding: 7px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--line);
+      background: var(--card);
+      font-size: 12px;
+      color: var(--soft);
+    }
+    .site-strip[hidden] { display: none; }
+    .site-strip .ss-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--acc);
+      flex: 0 0 auto;
+    }
+    .site-strip.is-idle .ss-dot { background: var(--faint); }
+    .site-strip.is-done .ss-dot { background: var(--ok); }
+    .site-strip.is-warn .ss-dot { background: var(--warn); }
+    .site-strip .ss-text {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .site-strip .ss-btn {
+      flex: 0 0 auto;
+      appearance: none;
+      border: 1px solid var(--line-strong);
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .site-strip .ss-btn:hover { color: var(--text); border-color: var(--acc); }
+    .site-strip .ss-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
     @media (prefers-reduced-motion: reduce) {
       .dock *, .dock *::before, .dock *::after {
         animation-duration: .001ms !important;
@@ -3246,9 +3290,9 @@
           <button type="button" class="tl tl-zoom" id="btn-zoom" title="加宽 / 还原" aria-label="加宽或还原面板"></button>
         </div>
         <div class="brand">
-          <div class="mark" aria-hidden="true">雨</div>
+          <div class="mark" id="brand-mark" aria-hidden="true">雨</div>
           <div class="titles">
-            <div class="title">雨课堂助手</div>
+            <div class="title" id="brand-title">雨课堂助手</div>
             <div class="sub" id="brand-sub">YUKETANG</div>
           </div>
         </div>
@@ -3258,6 +3302,12 @@
           <button type="button" class="icon-btn" id="question" title="关于与快捷键" aria-label="关于">?</button>
         </div>
       </header>
+
+      <div class="site-strip is-idle" id="site-strip" hidden>
+        <span class="ss-dot" aria-hidden="true"></span>
+        <span class="ss-text" id="ss-text"></span>
+        <button type="button" class="ss-btn" id="ss-diag" title="把这个页面认到的结构写进日志">诊断</button>
+      </div>
 
       <div class="view-switch" role="tablist" aria-label="面板视图">
         <button type="button" class="view-tab on" id="view-run" role="tab" aria-selected="true" aria-controls="view-run-panel">运行</button>
@@ -3319,8 +3369,8 @@
       <section class="idle-guide" id="idle-guide" aria-label="上手步骤">
         <div class="ig-head">三步开跑</div>
         <ol class="ig-steps">
-          <li><span class="ig-n">1</span><span class="ig-t">打开课程目录页</span><span class="ig-d">进入要刷的课程，页面上能看到任务点列表</span></li>
-          <li><span class="ig-n">2</span><span class="ig-t">点「开始刷课」</span><span class="ig-d">按任务点顺序自动播放、翻页、作答，无需人工干预</span></li>
+          <li><span class="ig-n">1</span><span class="ig-t" id="ig-step1-title">打开课程目录页</span><span class="ig-d" id="ig-step1-desc">进入要刷的课程，页面上能看到任务点列表</span></li>
+          <li><span class="ig-n">2</span><span class="ig-t" id="ig-step2-title">点「开始刷课」</span><span class="ig-d" id="ig-step2-desc">按任务点顺序自动播放、翻页、作答，无需人工干预</span></li>
           <li><span class="ig-n">3</span><span class="ig-t">走开就行</span><span class="ig-d">异常会记进日志，结束时生成运行报告</span></li>
         </ol>
         <button type="button" class="ig-foot" id="btn-guide-doctor">面板没反应？跑一遍环境自检 →</button>
@@ -3941,6 +3991,16 @@
       updateAuto: q('#update_auto'),
       updateSource: q('#update_source'),
       btnStart: q('#btn-start'),
+      brandMark: q('#brand-mark'),
+      brandTitle: q('#brand-title'),
+      brandSub: q('#brand-sub'),
+      siteStrip: q('#site-strip'),
+      ssText: q('#ss-text'),
+      ssDiag: q('#ss-diag'),
+      igStep1Title: q('#ig-step1-title'),
+      igStep1Desc: q('#ig-step1-desc'),
+      igStep2Title: q('#ig-step2-title'),
+      igStep2Desc: q('#ig-step2-desc'),
       btnStop: q('#btn-stop'),
       viewRun: q('#view-run'),
       viewLogs: q('#view-logs'),
@@ -4648,7 +4708,7 @@
         } else if (state.phase === 'stopped') {
           ui.nowMeta.textContent = `已停止 · 本次 ${fmtClock(elapsed())}`;
         } else {
-          ui.nowMeta.textContent = '在课程目录页点「开始刷课」';
+          ui.nowMeta.textContent = idleMetaText;
         }
         ui.statTime.textContent = state.phase === 'idle' ? '0m' : fmtClock(elapsed());
       };
@@ -4670,7 +4730,7 @@
         if (ui.idleGuide) ui.idleGuide.hidden = phase !== 'idle';
         ui.miniBasic.classList.toggle('running', phase === 'running');
         ui.dock.dataset.phase = phase;
-        const startText = phase === 'running' ? '⏸ 刷课中…' : phase === 'done' ? '✓ 已完成' : '▶ 开始刷课';
+        const startText = phase === 'running' ? '⏸ 刷课中…' : phase === 'done' ? '✓ 已完成' : idleStartLabel;
         ui.btnStart.textContent = startText;
         ui.btnStart.dataset.phase = phase;
         if (phase === 'running') {
@@ -6978,6 +7038,11 @@
     const activeTabOr = fallback => (ui.settingTabs.find(tab => tab.getAttribute('aria-selected') === 'true')?.dataset.tab) || fallback;
 
     // ---------- 面板 API ----------
+    // 空闲态主按钮的文案：雨课堂是「开始刷课」，职教云 v2 首页是「进入第一节」，作业页是「开始作答」。
+    // 相位切换只认三个哨兵值（开始刷课 / 刷课中 / 刷完啦），文案单独存，别把哨兵改掉。
+    let idleStartLabel = '▶ 开始刷课';
+    let idleMetaText = '在课程目录页点「开始刷课」';
+
     const setStatusFromText = text => {
       if (text === '刷完啦~') { running = false; Runtime.setPhase('done', '已完成'); return; }
       if (text === '开始刷课') { running = false; Runtime.setPhase('idle', '待机'); return; }
@@ -7008,6 +7073,18 @@
         const idx = Number(cell.dataset.idx);
         if (!Number.isFinite(idx)) return;
         try { qmapPick(idx); } catch (_) { /* 切题失败不影响已作答内容 */ }
+      });
+    }
+
+    // 站点条上的「诊断」：把这一页认到的结构写进日志，省得再让人手抄 HTML。
+    if (ui.ssDiag) {
+      ui.ssDiag.addEventListener('click', () => {
+        try {
+          const shape = (typeof SiteKit !== 'undefined' && SiteKit.skeleton) ? SiteKit.skeleton(document).join(' / ') : '';
+          log(shape ? `🧭 本页结构：${shape}` : '🧭 本页没扫到像目录 / 列表的结构');
+        } catch (err) {
+          log(`🧭 诊断失败：${String(err && err.message || err)}`);
+        }
       });
     }
 
@@ -7096,6 +7173,40 @@
       },
       start() { invokeStart(); },
       resetStartButton(text = '开始刷课') { setStatusFromText(text); },
+      // 站点层：换平台时把品牌、站点条、主按钮文案、引导第二步一起换掉，
+      // 免得在智慧职教页面上还写着「雨课堂助手」和「点开始刷课」。
+      setSite(payload) {
+        const info = payload || {};
+        const siteId = String(info.siteId || 'yuketang');
+        const label = String(info.label || '雨课堂');
+        const page = String(info.page || '');
+        const action = String(info.action || '');
+        const tone = String(info.tone || '');
+        const mark = { yuketang: '雨', icve: '职', chaoxing: '超' }[siteId] || '课';
+        const sub = { yuketang: 'YUKETANG', icve: 'ICVE', chaoxing: 'CHAOXING' }[siteId] || 'COURSE';
+        if (ui.brandMark) ui.brandMark.textContent = mark;
+        if (ui.brandTitle) ui.brandTitle.textContent = `${label}助手`;
+        // 副标题保留版本号：换平台只换站名，别把版本一起吞掉（面板冒烟测试按这行判版本是否渲染）
+        if (ui.brandSub) ui.brandSub.textContent = `${sub} · v${Config.version}`;
+        if (ui.dock) ui.dock.dataset.site = siteId;
+        if (ui.siteStrip) {
+          ui.siteStrip.hidden = !(page || action);
+          ui.siteStrip.className = `site-strip${tone ? ` is-${tone}` : ''}`;
+        }
+        if (ui.ssText) ui.ssText.textContent = [label, page].filter(Boolean).join(' · ');
+        if (action) idleStartLabel = `▶ ${action}`;
+        // 三个平台的入口页不一样：雨课堂在课程目录，职教云 v2 在课程首页，学习通在章节页
+        if (ui.igStep1Title && siteId !== 'yuketang') {
+          ui.igStep1Title.textContent = '打开课程页';
+          if (ui.igStep1Desc) ui.igStep1Desc.textContent = '进到有目录 / 任务点的那一页，再运行';
+        }
+        if (ui.igStep2Title) ui.igStep2Title.textContent = action ? `点「${action}」` : '点「开始刷课」';
+        if (ui.igStep2Desc && info.guide) ui.igStep2Desc.textContent = info.guide;
+        // 空闲态那行小字也跟着页面走：v2 首页不写「在课程目录页点开始刷课」
+        if (info.guide && action) idleMetaText = `点「${action}」${info.guide}`;
+        // 已经停在空闲态时立刻重画按钮；运行中不打扰
+        if (!running) setStatusFromText('开始刷课');
+      },
       updateRuntimeStats() { Runtime.renderMeta(); }
     };
   }
@@ -16634,6 +16745,8 @@ ${draftText}`;
         };
         // v2 是新版（Vue3 + Element Plus）课程页：首页是模块折叠列表，进去才是课件
         if (/\/study\/v2\/coursePreview\/spoccourseIndex/i.test(loc.path)) return { kind: 'v2-course-home', label: '课程首页（v2）', ids };
+        // v2 里除了首页，其余（课件、目录）也走同一个前端路由，先认成「课程页（v2）」
+        if (/^\/study\/v2\//i.test(loc.path)) return { kind: 'v2-page', label: '课程页（v2）', ids };
         if (/\/workExam\/testWork\//i.test(loc.path)) return { kind: 'work-exam', label: '作业 / 考试作答页', ids };
         if (/\/workExam\//i.test(loc.path)) return { kind: 'work-exam-list', label: '作业 / 考试列表页', ids };
         if (/\/resourcesStudy\.html/i.test(loc.path)) return { kind: 'study-resource', label: '课件学习页', ids };
@@ -16794,7 +16907,8 @@ ${draftText}`;
       question: '.TiMu, .singleQuesId, .topic-item, .ans-topic',
       stem: '.Zy_TItle, .mark_name, .clearfix.font-cxsecret, .TiMu .title',
       option: '.answerBg, .num_option, .after, .ans-opt, .answer_p',
-      submit: '#tempsave, .completeBtn, .btnSubmit',
+      // 真交卷的按钮排在前面：学习通的 #tempsave 只是「暂存」，点它不等于交上去了
+      submit: '.completeBtn, .btnSubmit, .submitBtn, #tempsave',
       submitOk: '.layui-layer-btn0, #popok, #toastok, #okBtn, .bluebtn, .cx_alert-blue, .confirm',
       richText: 'iframe',
       // 学习通用 2 倍速经常出现「看完了但计时没走」，站点自己的判定只认 1 倍
@@ -16819,38 +16933,71 @@ ${draftText}`;
     reset() { MultiTask.aborted = false; },
 
     // 目录 / 章节页上的任务点：只认 href 命中目录链接的 <a>，完成态看图标 class
+    // 职教云的旧目录在 iframe 里、学习通的章节目录也可能在 frame 里，所以要跨层扫；
+    // 跨层又要防同一 href 被两层同时扫到，用 seen 去重。
     scan(doc, rules) {
       const items = [];
       const seen = new Set();
-      (doc || document).querySelectorAll(rules.catalogLink).forEach(link => {
-        const href = String(link.getAttribute('href') || '');
-        if (!href || href.startsWith('javascript') || seen.has(href)) return;
-        seen.add(href);
-        const box = link.closest('li, tr, .item, .chapter_item') || link;
-        const marks = String(box.className || '') + ' ' + String((box.querySelector('[class]') || {}).className || '');
-        // 两个站点都在目录上写「100%」或「已完成」而不止靠图标，单看 class 会漏判
-        const done = rules.taskDone.some(mark => marks.includes(mark)) || /100\s*%|已完成|已学完/.test(SiteKit.text(box));
-        items.push({ href, name: SiteKit.text(link).slice(0, 60) || href, done, el: link });
+      const scopes = SiteKit.scopes(doc || document);
+      scopes.forEach(scope => {
+        let links = [];
+        try { links = Array.from(scope.querySelectorAll(rules.catalogLink)); } catch (_) { return; }
+        links.forEach(link => {
+          const href = String(link.getAttribute('href') || '');
+          if (!href || href.startsWith('javascript') || seen.has(href)) return;
+          seen.add(href);
+          const box = link.closest('li, tr, .item, .chapter_item, .catalog_points, [class*="cell"], [class*="module"]') || link;
+          const icon = box.querySelector('[class*="job-icon"], [class*="icon-finish"], [class*="finished"], [class*="complete"]');
+          const marks = [
+            String(box.className || ''),
+            String((box.querySelector('[class]') || {}).className || ''),
+            String(link.className || ''),
+            String(link.getAttribute('aria-label') || ''),
+            String((icon && icon.className) || '')
+          ].join(' ');
+          // 站点常把完成态写成 aria-label（无障碍标签），只扫 class 会漏
+          let aria = '';
+          try { aria = Array.from(box.querySelectorAll('[aria-label]')).map(el => String(el.getAttribute('aria-label') || '')).join(' '); } catch (_) { aria = ''; }
+          const label = String(link.getAttribute('title') || '');
+          // 两个站点都在目录上写「100%」或「已完成」而不止靠图标，单看 class 会漏判
+          const done = rules.taskDone.some(mark => marks.includes(mark)) || /100\s*%|已完成|已学完|finished/i.test(`${SiteKit.text(box)} ${marks} ${aria}`);
+          items.push({ href, name: (label || SiteKit.text(link)).slice(0, 60) || href, done, el: link });
+        });
       });
       return items;
     },
 
     // 视频：原生 <video> 直接接管，静音 + 倍速 + 等结束；播不动就如实返回原因
     async playNativeVideo(win, doc, opts) {
-      const video = (doc || document).querySelector('video');
+      const root = doc || document;
+      let video = null;
+      let ownerDoc = root;
+      try { video = root.querySelector('video'); } catch (_) { video = null; }
+      // 学习通、职教云都把播放器放在 iframe 里，只看顶层永远找不到
+      if (!video) {
+        for (const scope of SiteKit.scopes(root)) {
+          let found = null;
+          try { found = scope.querySelector('video'); } catch (_) { found = null; }
+          if (found) { video = found; ownerDoc = scope; break; }
+        }
+      }
       if (!video) return { ok: false, error: '页面里没有 <video>' };
+      const ownerWin = (ownerDoc && ownerDoc.defaultView) || win || window;
       const rate = Math.min(4, Math.max(1, Number(opts && opts.rate) || 2));
       try { video.muted = true; } catch (_) { /* 有些站点禁用静音属性 */ }
       try { video.playbackRate = rate; } catch (_) { /* ignore */ }
       // videojs 管的播放器，直接改 playbackRate 会被它覆盖回去
       try {
-        const vjs = win && win.videojs;
+        const vjs = ownerWin && ownerWin.videojs;
         if (vjs && video.id) vjs(video.id).playbackRate(rate);
       } catch (_) { /* 没装 videojs */ }
       try { await video.play(); } catch (_) { /* 自动播放被浏览器拦，下面照样等 ended */ }
       // 学习通页面自己带着 isUnFinishJob()：它才是「本节任务点是否都完成了」的判定方，
       // 视频 ended 早于计时达标时，这里继续等页面认账，而不是自己宣布看完。
-      const jobGate = typeof win.isUnFinishJob === 'function' ? win : null;
+      // isUnFinishJob 有时挂在顶层 window 上（视频在 iframe 里、判定在父页面），逐层找一遍
+      const gateOf = w => { try { return w && typeof w.isUnFinishJob === 'function' ? w : null; } catch (_) { return null; } };
+      let jobGate = gateOf(ownerWin) || gateOf(win);
+      if (!jobGate) { try { jobGate = gateOf(window.top); } catch (_) { jobGate = null; } }
       if (jobGate) {
         const started = Date.now();
         let lastLog = started;
@@ -16861,7 +17008,7 @@ ${draftText}`;
           if (!pending) return { ok: true, watched: Math.round(video.currentTime || 0), byJobGate: true };
           if (Date.now() - started > 1000 * 60 * 90) return { ok: false, error: '视频 90 分钟页面仍未标记完成（可能被暂停、弹题或被风控）' };
           if (video.paused) {
-            const cover = (doc || document).querySelector('.vjs-big-play-button');
+            const cover = ownerDoc.querySelector('.vjs-big-play-button');
             if (cover) SiteKit.click(cover);
             try { await video.play(); } catch (_) { /* ignore */ }
           }
@@ -17112,11 +17259,15 @@ ${draftText}`;
 
     // 提交：点提交，再点确认框。提交按钮找不到就明确失败，不假装提交过。
     async submit(doc, rules) {
-      const btn = (doc || document).querySelector(rules.submit);
+      const root = doc || document;
+      let btn = root.querySelector(rules.submit);
       if (!btn) return { ok: false, error: '没找到提交按钮' };
+      // #tempsave 是暂存：点完页面还是「未提交」，得让人知道这一步没交上去
+      const tempSave = String(btn.id || '') === 'tempsave' || /暂存|临时保存/.test(SiteKit.text(btn));
       SiteKit.click(btn);
       const confirm = await SiteKit.until(() => (doc || document).querySelector(rules.submitOk), 6000, 300);
       if (confirm) { SiteKit.click(confirm); await Utils.sleep(800); }
+      if (tempSave) return { ok: true, confirmed: Boolean(confirm), tempSave: true, note: '点的是「暂存」，作业还没交上去' };
       return { ok: true, confirmed: Boolean(confirm) };
     },
 
@@ -17182,7 +17333,8 @@ ${draftText}`;
       }
       if (opts && opts.submit) {
         const done = await MultiTask.submit(doc || document, rules);
-        panel.log(done.ok ? `📤 已提交${done.confirmed ? '' : '（没弹确认框，请人工看一眼）'}` : `⚠️ ${done.error}`);
+        if (done.ok && done.tempSave) panel.log(`⚠️ ${done.note}，请人工点一次提交`);
+        else panel.log(done.ok ? `📤 已提交${done.confirmed ? '' : '（没弹确认框，请人工看一眼）'}` : `⚠️ ${done.error}`);
       }
       return { ok: true, filled, total: questions.length };
     },
@@ -17256,12 +17408,55 @@ ${draftText}`;
       } catch (_) { return null; }
     },
 
+    // 每页该干什么：面板上的主按钮文案、站点条提示都从这里来，避免三个平台各写一套判断。
+    plan(siteId, page) {
+      const kind = String((page && page.kind) || 'other');
+      const table = {
+        icve: {
+          'v2-course-home': { action: '进入第一节', tone: 'idle', guide: '自动展开没学完的模块，进第一节课件' },
+          'v2-page': { action: '开始刷课', tone: 'idle', guide: '新版课程页：先播视频 / 翻图文，再按目录往下走' },
+          'course-learn': { action: '开始刷课', tone: 'idle', guide: '按目录顺序播视频、翻图文页，一节接一节往下走' },
+          'study-resource': { action: '开始刷课', tone: 'idle', guide: '本页播完就跳到下一个没完成的课件' },
+          'work-exam': { action: '开始作答', tone: 'idle', guide: '读题 → 作答 → 填完再问你要不要提交' },
+          'work-exam-list': { action: '看作业列表', tone: 'warn', guide: '列表页不刷课，点进具体作业再运行' },
+          'exam-paper': { action: '开始作答', tone: 'warn', guide: '考试页只填不改，交卷仍要你自己点' }
+        },
+        chaoxing: {
+          'study-cards': { action: '开始刷课', tone: 'idle', guide: '任务点逐个跑，视频倍速会被压到站点认的档位' },
+          homework: { action: '开始作答', tone: 'idle', guide: '题在 iframe 里，答案直写题目隐藏域再回读' },
+          exam: { action: '开始作答', tone: 'warn', guide: '考试页只填不改，交卷仍要你自己点' },
+          'work-list': { action: '看作业列表', tone: 'warn', guide: '列表页不刷课，点进具体作业再运行' },
+          'course-home': { action: '先打开章节', tone: 'warn', guide: '课程首页没有任务点，进「章节」再运行' }
+        },
+        yuketang: {}
+      };
+      const picked = (table[siteId] && table[siteId][kind]) || null;
+      if (picked) return picked;
+      return { action: '开始刷课', tone: 'warn', guide: '这一页可能没有任务点，看日志里的自检结果' };
+    },
+
     // 主循环：当前页把能做的做完。不猜状态，做完就报告做完什么、还剩什么。
     async run(siteId, opts) {
       const rules = SiteRules[siteId];
       if (!rules) return { ok: false, error: `未知平台 ${siteId}` };
       if (MultiTask.aborted) return { ok: false, error: '已停止' };
       const options = opts || {};
+      // 先认清这一页是什么，再决定碰什么：作业页不该去戳播放器，v2 首页根本没有视频。
+      let page = null;
+      try {
+        page = (typeof Platform !== 'undefined' && Platform.current) ? Platform.current().detectPage(PlatformUtil.loc()) : null;
+      } catch (_) { page = null; }
+      const kind = String((page && page.kind) || '');
+      // 智慧职教 v2 课程首页：先展开没学完的模块进第一节，进完就交还给页面自己跳
+      if (kind === 'v2-course-home') {
+        const entered = await MultiTask.enterV2Course(document);
+        if (!entered.ok) return { ok: false, error: entered.error };
+        return { ok: true, summary: `已从课程首页进入「${entered.module}」的「${entered.name}」`, entered: true };
+      }
+      // 作业 / 考试页：页面上只有题，读完答完就结束，别去跳下一节
+      if (/^(work-exam|homework|exam|exam-paper)$/.test(kind)) {
+        return await MultiTask.answerPage(siteId, document, { submit: Boolean(options.submit) });
+      }
       const host = SiteKit.win(document.querySelector('iframe, frame')) || window;
       const played = [];
       if (siteId === 'icve') {
@@ -17277,12 +17472,6 @@ ${draftText}`;
         if (doc2.ok) played.push(`图文 ${doc2.pages} 页`);
       }
       if (MultiTask.aborted) return { ok: false, error: '已停止' };
-      // 智慧职教 v2 课程首页：这一页本来就没有视频也没有题，先展开没学完的模块进第一节
-      if (siteId === 'icve' && /\/study\/v2\/coursePreview\/spoccourseIndex/i.test(String(location.pathname || ''))) {
-        const entered = await MultiTask.enterV2Course(document);
-        if (!entered.ok) return { ok: false, error: entered.error };
-        return { ok: true, summary: `已从课程首页进入「${entered.module}」的「${entered.name}」`, entered: true };
-      }
       const pending = MultiTask.readQuestions(document, rules);
       let answered = null;
       if (pending.length) {
@@ -17312,6 +17501,18 @@ ${draftText}`;
         }
       }
       if (!advanced) MultiTask.clearResume();
+      // 同一节被反复跳回来，说明站点没把这一节标成完成。跳第三次就停下报错，不陪着原地转圈。
+      if (advanced) {
+        const key = `ykt_hop|${siteId}|${String(advanced.href).slice(0, 200)}`;
+        let hops = {};
+        try { hops = JSON.parse(window.sessionStorage.getItem('ykt_multitask_hops') || '{}') || {}; } catch (_) { hops = {}; }
+        hops[key] = Number(hops[key] || 0) + 1;
+        try { window.sessionStorage.setItem('ykt_multitask_hops', JSON.stringify(hops)); } catch (_) { /* 存不了就不防 */ }
+        if (hops[key] > 2) {
+          MultiTask.clearResume();
+          return { ok: false, error: `「${advanced.name}」跳回来已经 ${hops[key]} 次，站点没把它标成完成，先停下让人看一眼`, advanced };
+        }
+      }
       const result = { ok: true, summary: parts.join('；'), played: played.length, questions, todo, advanced };
       if (advanced) {
         // 交给页面自己跳，脚本只负责把地址算对
@@ -17359,6 +17560,9 @@ ${draftText}`;
       try {
         panel = createPanel();
         const info = platform.detectPage(PlatformUtil.loc());
+        // 面板先按站点换皮：标题、站点条、主按钮文案、引导第二步全部跟着平台和页面走
+        const plan = MultiTask.plan(platform.id, info);
+        panel.setSite({ siteId: platform.id, label: platform.label, page: info.label, action: plan.action, tone: plan.tone, guide: plan.guide });
         panel.log(`${platform.label} · ${info.label}`);
         panel.setStopHandler(() => {
           MultiTask.stop();
@@ -17399,6 +17603,10 @@ ${draftText}`;
     }
     try {
       panel = createPanel();
+      try {
+        const yInfo = platform.detectPage(PlatformUtil.loc());
+        panel.setSite({ siteId: 'yuketang', label: '雨课堂', page: yInfo.label, action: '开始刷课', tone: 'idle' });
+      } catch (_) { /* 认页失败就沿用默认品牌，不影响刷课 */ }
       panel.log(`雨课堂刷课助手 v${Config.version} 已加载`);
       // 主键被清掉（清缓存、换浏览器）时用上一次保存的镜像补回来，别让人重头填一遍
       try {
