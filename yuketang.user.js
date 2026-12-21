@@ -16775,6 +16775,12 @@ ${draftText}`;
   const MultiTask = {
     rules(siteId) { return SiteRules[siteId] || null; },
 
+    // 停止：面板的[停止]只是把开关拨下去，各个等待循环自己退出。
+    // 不做「强行关播放器」——那会把页面状态弄脏，下一节反而播不动。
+    aborted: false,
+    stop() { MultiTask.aborted = true; },
+    reset() { MultiTask.aborted = false; },
+
     // 目录 / 章节页上的任务点：只认 href 命中目录链接的 <a>，完成态看图标 class
     scan(doc, rules) {
       const items = [];
@@ -16785,7 +16791,8 @@ ${draftText}`;
         seen.add(href);
         const box = link.closest('li, tr, .item, .chapter_item') || link;
         const marks = String(box.className || '') + ' ' + String((box.querySelector('[class]') || {}).className || '');
-        const done = rules.taskDone.some(mark => marks.includes(mark));
+        // 两个站点都在目录上写「100%」或「已完成」而不止靠图标，单看 class 会漏判
+        const done = rules.taskDone.some(mark => marks.includes(mark)) || /100\s*%|已完成|已学完/.test(SiteKit.text(box));
         items.push({ href, name: SiteKit.text(link).slice(0, 60) || href, done, el: link });
       });
       return items;
@@ -16804,7 +16811,8 @@ ${draftText}`;
         if (vjs && video.id) vjs(video.id).playbackRate(rate);
       } catch (_) { /* 没装 videojs */ }
       try { await video.play(); } catch (_) { /* 自动播放被浏览器拦，下面照样等 ended */ }
-      const ended = await SiteKit.until(() => video.ended || (video.duration > 0 && video.currentTime >= video.duration - 0.6), 1000 * 60 * 90, 2000);
+      const ended = await SiteKit.until(() => MultiTask.aborted || video.ended || (video.duration > 0 && video.currentTime >= video.duration - 0.6), 1000 * 60 * 90, 2000);
+      if (MultiTask.aborted) return { ok: false, error: '已停止' };
       if (!ended) return { ok: false, error: '视频 90 分钟没播完（可能被暂停、弹题或被风控）' };
       return { ok: true, duration: Math.round(video.duration || 0) };
     },
@@ -16831,6 +16839,7 @@ ${draftText}`;
         }
         // 兜底轮询：有的播放器不发 playlistComplete
         const poll = setInterval(() => {
+          if (MultiTask.aborted) { clearInterval(poll); finish({ ok: false, error: '已停止' }); return; }
           try {
             if (player.getState() === 'complete') { clearInterval(poll); finish({ ok: true }); }
           } catch (_) { /* ignore */ }
@@ -16940,10 +16949,38 @@ ${draftText}`;
       return { ok: true, filled, total: questions.length };
     },
 
-    // 主循环：当前页把能做的做完。不跳页、不猜状态，做完就报告做完什么、还剩什么。
+    // 下一节：只挑「没完成」的第一条，跳过去。
+    // 跳转前先记住意图，新页面加载后自己接着跑；记不住就会变成「每节都要人点一次」。
+    pickNext(items) {
+      const list = Array.isArray(items) ? items : [];
+      return list.find(item => !item.done) || null;
+    },
+
+    resumeKey: 'ykt_multitask_resume',
+    markResume(siteId, href) {
+      try {
+        window.localStorage.setItem(MultiTask.resumeKey, JSON.stringify({ siteId, href, at: Date.now() }));
+      } catch (_) { /* 隐私模式禁用存储就算了，最多不自动续跑 */ }
+    },
+    clearResume() {
+      try { window.localStorage.removeItem(MultiTask.resumeKey); } catch (_) { /* ignore */ }
+    },
+    readResume(siteId, maxAgeMs = 1000 * 60 * 20) {
+      try {
+        const raw = window.localStorage.getItem(MultiTask.resumeKey);
+        if (!raw) return null;
+        const saved = JSON.parse(raw);
+        if (!saved || saved.siteId !== siteId) return null;
+        if (!saved.at || Date.now() - saved.at > maxAgeMs) return null;
+        return saved;
+      } catch (_) { return null; }
+    },
+
+    // 主循环：当前页把能做的做完。不猜状态，做完就报告做完什么、还剩什么。
     async run(siteId, opts) {
       const rules = SiteRules[siteId];
       if (!rules) return { ok: false, error: `未知平台 ${siteId}` };
+      if (MultiTask.aborted) return { ok: false, error: '已停止' };
       const options = opts || {};
       const host = SiteKit.win(document.querySelector('iframe, frame')) || window;
       const played = [];
@@ -16955,6 +16992,7 @@ ${draftText}`;
         const video = await MultiTask.playNativeVideo(host, document, { rate: Config.playbackRate || 2 });
         if (video.ok) played.push('视频');
       }
+      if (MultiTask.aborted) return { ok: false, error: '已停止' };
       const pending = MultiTask.readQuestions(document, rules);
       let answered = null;
       if (pending.length) {
@@ -16970,7 +17008,26 @@ ${draftText}`;
         items.length ? `目录 ${items.length} 节，还剩 ${todo} 节未完成` : '本页没有目录'
       ];
       if (answered && answered.ok) parts.push(`已答 ${answered.filled}/${answered.total} 题${options.submit ? '并提交' : '（未提交，请核对后手动交）'}`);
-      return { ok: true, summary: parts.join('；'), played: played.length, questions, todo };
+      // 还有没做完的节：把意图写下来，再跳到第一节去。同一节不重复跳，否则会原地打转。
+      let advanced = null;
+      if (options.advance !== false && todo > 0) {
+        const next = MultiTask.pickNext(items);
+        const here = String(location.href || '');
+        if (next && next.href && String(next.href) !== here) {
+          MultiTask.markResume(siteId, String(next.href));
+          advanced = next;
+          parts.push(`跳到下一节「${next.name}」`);
+        } else if (next) {
+          parts.push('下一节就是本页，先别跳，免得原地打转');
+        }
+      }
+      if (!advanced) MultiTask.clearResume();
+      const result = { ok: true, summary: parts.join('；'), played: played.length, questions, todo, advanced };
+      if (advanced) {
+        // 交给页面自己跳，脚本只负责把地址算对
+        try { location.href = new URL(advanced.href, location.href).href; } catch (_) { location.href = advanced.href; }
+      }
+      return result;
     }
   };
 
@@ -17013,8 +17070,16 @@ ${draftText}`;
         panel = createPanel();
         const info = platform.detectPage(PlatformUtil.loc());
         panel.log(`${platform.label} · ${info.label}`);
+        panel.setStopHandler(() => {
+          MultiTask.stop();
+          MultiTask.clearResume();
+          panel.log('已停止本页任务（当前等待中的视频会在 2 秒内退出）');
+          panel.resetStartButton('开始刷课');
+          panel.finishRun();
+        });
         panel.setStartHandler(() => {
           void (async () => {
+            MultiTask.reset();
             panel.resetStartButton('运行中');
             try {
               const result = await MultiTask.run(platform.id, { submit: true });
@@ -17029,6 +17094,12 @@ ${draftText}`;
         });
         panel.log('点[开始刷课]：先播本页视频，再按题目作答并提交');
         panel.resetStartButton('开始刷课');
+        // 上一节点过来的：到页就接着跑，不用人再点一次
+        const resume = MultiTask.readResume(platform.id);
+        if (resume && !Session.isStopped()) {
+          panel.log('接上一节继续跑…');
+          setTimeout(() => { try { panel.start(); } catch (_) { /* 面板还没就绪就手动点 */ } }, 1200);
+        }
       } catch (err) {
         console.warn('[网课助手] 新平台面板挂载失败', err);
       }

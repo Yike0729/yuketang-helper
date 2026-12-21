@@ -167,12 +167,57 @@ const bad = buildBad(
 const badResult = await bad.answerPage('icve', document, {});
 ok('模型回复不合格式时明确失败，不假装填过', badResult.ok === false && /格式/.test(badResult.error), JSON.stringify(badResult));
 
+// ---------- 停止 ----------
+// 用户在等视频时点[停止]，必须当场退出，不能把按钮卡在「运行中」等到 90 分钟。
+MultiTask.stop();
+const stoppedRun = await MultiTask.run('icve', {});
+ok('点了停止后不会再开始跑', stoppedRun.ok === false && /已停止/.test(stoppedRun.error), JSON.stringify(stoppedRun));
+document.body.innerHTML = '<video></video>';
+const stoppedVideo = await MultiTask.playNativeVideo(window, document, { rate: 2 });
+ok('等视频时点停止，2 秒内退出', stoppedVideo.ok === false && /已停止/.test(stoppedVideo.error), JSON.stringify(stoppedVideo));
+MultiTask.reset();
+ok('复位后可以再跑一次', MultiTask.aborted === false);
+
+// ---------- 目录推进：跳到下一节 ----------
+// 用可写 location 再造一份，钉住「跳对地址、记住意图、同一节不原地打转」。
+const navLoc = { href: 'https://mooc.icve.com.cn/study/courseLearn/resourcesStudy.html?cellId=1', pathname: '/study/courseLearn/resourcesStudy.html', search: '?cellId=1' };
+const navBuild = new Function(
+  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'document', 'window', 'location',
+  `${obj('SiteKit')}\n${obj('SiteRules')}\n${obj('MultiTask')}\nreturn { MultiTask };`
+);
+const navTask = navBuild(
+  stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack, stubs.Solver, document, window, navLoc
+).MultiTask;
+
+document.body.innerHTML = `
+  <ul>
+    <li><a href="https://mooc.icve.com.cn/study/courseLearn/resourcesStudy.html?cellId=1">第一节</a><i class="finished"></i></li>
+    <li><a href="/study/courseLearn/resourcesStudy.html?cellId=2">第二节</a><i></i></li>
+    <li><a href="/study/courseLearn/resourcesStudy.html?cellId=3">第三节<span class="pct">100%</span></a><i></i></li>
+  </ul>`;
+const items = navTask.scan(document, SiteRules.icve);
+ok('目录里挑下一节时跳过已完成的', navTask.pickNext(items).href === '/study/courseLearn/resourcesStudy.html?cellId=2', JSON.stringify(items.map(i => [i.href, i.done])));
+const navRun = await navTask.run('icve', { advance: true, submit: false });
+ok('还有没做完的节就跳过去', /跳到下一节/.test(navRun.summary), navRun.summary);
+ok('相对地址算成绝对地址再跳', navLoc.href === 'https://mooc.icve.com.cn/study/courseLearn/resourcesStudy.html?cellId=2', navLoc.href);
+ok('跳之前先把「接着跑」记下来', Boolean(navTask.readResume('icve')), '没有记录');
+ok('别的平台不会误吃这条记录', navTask.readResume('chaoxing') === null);
+
+document.body.innerHTML = `
+  <ul><li><a href="https://mooc.icve.com.cn/study/courseLearn/resourcesStudy.html?cellId=2">第二节</a><i></i></li></ul>`;
+navLoc.href = 'https://mooc.icve.com.cn/study/courseLearn/resourcesStudy.html?cellId=2';
+const spin = await navTask.run('icve', { advance: true, submit: false });
+ok('下一节就是本页时不跳，避免原地打转', /原地打转/.test(spin.summary), spin.summary);
+ok('不跳就把记录清掉', navTask.readResume('icve') === null);
+
 // ---------- 脚本侧接线 ----------
 ok('两个平台都注册了答题钩子',
   /fillChoice\(question, letter\)/.test(src) && (src.match(/fillChoice\(question, letter\)/g) || []).length >= 2);
 ok('新平台点开始按钮会跑任务引擎', /MultiTask\.run\(platform\.id/.test(src));
 ok('跑完能复位，按钮点得动第二次', /finishRun\(\)/.test(src));
 ok('学习通题干带 font-cxsecret 时会先解字体', /FontCrack\.decodeElement\(masked/.test(src));
+ok('新平台的[停止]真的能停', /panel\.setStopHandler\(\(\) => \{\s*MultiTask\.stop\(\)/.test(src));
+ok('新平台到页会自动接着上一节跑', /MultiTask\.readResume\(platform\.id\)/.test(src));
 
 console.log(`\n多平台引擎：${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);
