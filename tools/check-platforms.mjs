@@ -76,7 +76,8 @@ ok('@match 覆盖三个平台',
   && /@match\s+\*:\/\/\*\.chaoxing\.com\/\*/.test(src));
 ok('boot 里先认平台再挂面板', /const platform = Platform\.current\(\);/.test(src));
 ok('不在支持站点时不注入', /当前站点不在支持范围/.test(src));
-ok('新平台按钮接到任务引擎，不是假按钮', /点\[开始刷课\]：先播本页视频/.test(src));
+// 启动提示跟着页面走（雨课堂是刷课、职教云 v2 首页是进第一节），断言「接到了任务引擎」而不是某句固定文案
+ok('新平台按钮接到任务引擎，不是假按钮', /MultiTask\.run\(platform\.id/.test(src) && /点「\$\{plan\.action\}」/.test(src));
 
 console.log(`\n平台适配：${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);
