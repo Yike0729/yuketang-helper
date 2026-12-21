@@ -23,6 +23,9 @@
 // @match        *://*.gdufemooc.cn/*
 // @match        *://examination.xuetangx.com/*
 // @match        *://*.xuetangx.com/exam*
+// @match        *://mooc.icve.com.cn/*
+// @match        *://zjy2.icve.com.cn/*
+// @match        *://*.chaoxing.com/*
 // @run-at       document-start
 // @grant        unsafeWindow
 // @grant        GM_xmlhttpRequest
@@ -65,6 +68,49 @@
     offer(desc) { if (this.bucket) this.bucket.offer(desc); },
     flush() { if (this.bucket) this.bucket.flush(); }
   };
+
+  // ---- 平台适配层 ----
+  // 内核（面板/日志/AI/缓存/题目地图/预演/字体解密/去AI味）与站点无关，站点差异全部收进适配器。
+  // 六个钩子：detectPage 认页面、listCourses 找课、playMedia 播视频、readQuestion 读题、
+  // writeAnswer 填答案、confirmSubmit 提交。没实现的钩子返回 ok:false，不抛异常——
+  // 面板照常能用，只是那一步不自动做，不会因为缺一个钩子整体崩掉。
+  const PlatformUtil = {
+    loc(w) {
+      const src = w || location;
+      return { host: String(src.hostname || ''), path: String(src.pathname || ''), search: String(src.search || ''), hash: String(src.hash || ''), href: String(src.href || '') };
+    },
+    // 参数既可能在 ?query 里，也可能在 #hash 里（智慧职教的 #pageSize 那套）
+    param(loc, name) {
+      const pick = text => {
+        const hit = String(text || '').match(new RegExp('[?&#]' + name + '=([^&#]*)'));
+        return hit ? decodeURIComponent(hit[1]) : '';
+      };
+      return pick(loc.search) || pick(loc.hash) || pick(loc.href);
+    }
+  };
+  const Platform = (() => {
+    const adapters = [];
+    const STEP_TEXT = { listCourses: '读取课程列表', playMedia: '播放视频', readQuestion: '读取题目', writeAnswer: '填写答案', confirmSubmit: '提交' };
+    const missing = step => ({ ok: false, error: `本平台还没实现「${STEP_TEXT[step] || step}」` });
+    function define(spec) {
+      const a = Object.assign({}, spec);
+      a.detectPage = typeof spec.detectPage === 'function' ? spec.detectPage : () => ({ kind: 'other', label: '其他页面' });
+      Object.keys(STEP_TEXT).forEach(step => {
+        if (typeof spec[step] !== 'function') a[step] = async () => missing(step);
+      });
+      adapters.push(a);
+      return a;
+    }
+    function current(loc) {
+      const at = loc || PlatformUtil.loc();
+      const host = String(at.host || '').toLowerCase();
+      for (const a of adapters) {
+        try { if (a.match(host, at.href)) return a; } catch (_) { /* 单个适配器出错不影响其它 */ }
+      }
+      return null;
+    }
+    return { define, current, all: () => adapters.slice() };
+  })();
 
   // ---- 脚本配置，用户可修改 ----
   const Config = {
@@ -16556,6 +16602,63 @@ ${draftText}`;
   }
 
   // ---- 启动 ----
+  // ---- 三个平台的适配器（雨课堂已完成；智慧职教 / 学习通目前只做到页面识别） ----
+  const PlatformAdapters = [
+    {
+      id: 'yuketang',
+      label: '雨课堂',
+      match: (host, href) => /(^|\.)(yuketang\.cn|gdufemooc\.cn)$/.test(host) || /(^|\.)xuetangx\.com$/.test(host),
+      detectPage(loc) {
+        if (/^examination\.xuetangx\.com$/i.test(loc.host)) {
+          // /exam/{id} 是考试须知/封面，再往下带子路径才是试卷
+          if (/^\/exam\/\d+\/?$/i.test(loc.path)) return { kind: 'exam-cover', label: '考试须知' };
+          return /\/exam\//i.test(loc.path) ? { kind: 'exam-paper', label: '学堂在线试卷页' } : { kind: 'exam-cover', label: '考试须知' };
+        }
+        if (/\/ai-workspace\/lms-graph\//.test(loc.path)) return { kind: 'workspace', label: 'AI 学习空间（作业 / 课件 / 讨论）' };
+        if (/\/v2\/web\//.test(loc.path) || /\/pro\/lms\//.test(loc.path)) return { kind: 'course', label: '课程页（视频 / 课件）' };
+        return { kind: 'other', label: '其他页面' };
+      }
+    },
+    {
+      id: 'icve',
+      label: '智慧职教',
+      // mooc=智慧职教 MOOC 学院，zjy2=职教云，www=资源库
+      match: host => /(^|\.)(mooc|zjy2|www)\.icve\.com\.cn$/.test(host),
+      detectPage(loc) {
+        const ids = {
+          courseOpenId: PlatformUtil.param(loc, 'courseOpenId'),
+          cellId: PlatformUtil.param(loc, 'cellId') || PlatformUtil.param(loc, 'cellIdHash'),
+          moduleId: PlatformUtil.param(loc, 'moduleId')
+        };
+        if (/\/workExam\/testWork\//i.test(loc.path)) return { kind: 'work-exam', label: '作业 / 考试作答页', ids };
+        if (/\/workExam\//i.test(loc.path)) return { kind: 'work-exam-list', label: '作业 / 考试列表页', ids };
+        if (/\/resourcesStudy\.html/i.test(loc.path)) return { kind: 'study-resource', label: '课件学习页', ids };
+        if (/\/courseLearn\//i.test(loc.path)) return { kind: 'course-learn', label: '课程学习页（目录 / 视频）', ids };
+        if (/^\/study\//i.test(loc.path)) return { kind: 'study-home', label: '学习首页', ids };
+        return { kind: 'other', label: '其他页面', ids };
+      }
+    },
+    {
+      id: 'chaoxing',
+      label: '学习通',
+      match: host => /(^|\.)chaoxing\.com$/.test(host),
+      detectPage(loc) {
+        const courseId = PlatformUtil.param(loc, 'courseId');
+        const chapterId = PlatformUtil.param(loc, 'chapterId');
+        const workId = PlatformUtil.param(loc, 'workId');
+        const ids = { courseId, chapterId, workId };
+        // 学习通的作业/考试都在 iframe 里，顶层认不出题目，只能先认页面
+        if (/\/work\/doHomeWork/i.test(loc.path)) return { kind: 'homework', label: '作业作答页', ids };
+        if (/\/exam\/test\//i.test(loc.path)) return { kind: 'exam', label: '考试作答页（不建议自动作答）', ids };
+        if (/\/work\//i.test(loc.path)) return { kind: 'work-list', label: '作业 / 测验列表页', ids };
+        if (/\/knowledge\/cards/i.test(loc.path)) return { kind: 'study-cards', label: '章节学习页（任务点）', ids };
+        if (/\/mycourse\//i.test(loc.path)) return { kind: 'course-home', label: '课程首页', ids };
+        return { kind: 'other', label: '其他页面', ids };
+      }
+    }
+  ];
+  PlatformAdapters.forEach(adapter => Platform.define(adapter));
+
   async function boot() {
     // 主要是规避firefox会创建多个iframe的问题
     if (window.top !== window.self) return;
@@ -16584,6 +16687,24 @@ ${draftText}`;
         return;
       }
     } catch (_) { /* 非致命，继续挂载 */ }
+    const platform = Platform.current();
+    if (!platform) {
+      console.warn('[网课助手] 当前站点不在支持范围，本次注入跳过');
+      return;
+    }
+    if (platform.id !== 'yuketang') {
+      // 新平台先只做页面识别：看清自己在哪一页，但不假装能刷课。
+      try {
+        panel = createPanel();
+        const info = platform.detectPage(PlatformUtil.loc());
+        panel.log(`${platform.label} · ${info.label}`);
+        panel.log('本平台暂时只做到页面识别，刷课与答题适配进行中');
+        panel.resetStartButton('暂不支持');
+      } catch (err) {
+        console.warn('[网课助手] 新平台面板挂载失败', err);
+      }
+      return;
+    }
     try {
       panel = createPanel();
       panel.log(`雨课堂刷课助手 v${Config.version} 已加载`);
