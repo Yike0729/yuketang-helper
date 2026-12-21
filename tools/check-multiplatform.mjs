@@ -344,6 +344,38 @@ document.body.innerHTML = `
 const gate2 = await navTask.answerPage('chaoxing', document, { submit: true });
 ok('全填好后才真的点提交', gate2.submitted !== false && gate2.ok === true, JSON.stringify(gate2));
 
+// ---------- 智慧职教考试页：另一套模板 + 多选题不猜 ----------
+document.body.innerHTML = `
+  <div class="q_content">
+    <div class="divQuestionTitle">1、下列哪个是数据库（5 分）</div>
+    <input type="hidden" name="quesId" value="q1">
+    <input type="hidden" name="answertype" value="singlechoice">
+    <div class="q_option"><input type="radio" value="A"><div class="_off">A．MySQL</div></div>
+    <div class="q_option"><input type="radio" value="B"><div class="_off">B．Nginx</div></div>
+  </div>
+  <div class="q_content">
+    <div class="divQuestionTitle">2、选出所有关系型数据库（5 分）</div>
+    <input type="hidden" name="quesId" value="q2">
+    <input type="hidden" name="answertype" value="multichoice">
+    <div class="q_option"><input type="checkbox" value="A"><div class="_off">A．MySQL</div></div>
+    <div class="q_option"><input type="checkbox" value="B"><div class="_off">B．Oracle</div></div>
+  </div>
+  <div class="q_content">
+    <div class="divQuestionTitle">3、填空：MySQL 的端口是 ※~_~_~_~_※（5 分）</div>
+    <input type="hidden" name="quesId" value="q3">
+    <input type="hidden" name="answertype" value="fillblank">
+    <span name="fillblankTitle">3、MySQL 的端口是 ※~_~_~_~_※</span>
+  </div>`;
+const examQs = navTask.readQuestions(document, SiteRules.icve);
+ok('考试页模板读到 3 道题（含填空）', examQs.length === 3, JSON.stringify(examQs.map(q => q.stem.slice(0, 10))));
+ok('单选题没被标成多选', examQs[0].multi === false);
+ok('多选题被认出来', examQs[1].multi === true);
+ok('填空空位换成下划线再交给模型', /____/.test(examQs[2].stem) && !/※/.test(examQs[2].stem), examQs[2].stem);
+const examAns = await navTask.answerPage('icve', document, { submit: false });
+ok('多选题不进模型、只答单选那一题', examAns.ok === true && examAns.filled === 1, JSON.stringify(examAns));
+ok('日志点名多选题要人工作答', logs.some(line => /多选题/.test(line)));
+ok('填空/主观题也如实记一笔', logs.some(line => /填空/.test(line)));
+
 // ---------- 脚本侧接线 ----------
 ok('两个平台都注册了答题钩子',
   /fillChoice\(question, letter\)/.test(src) && (src.match(/fillChoice\(question, letter\)/g) || []).length >= 2);

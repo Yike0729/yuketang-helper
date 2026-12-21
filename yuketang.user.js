@@ -16752,9 +16752,10 @@ ${draftText}`;
       catalogLink: 'a[href*="resourcesStudy"], a[href*="courseLearn"], a[href*="workExam"], a[href*="process.html"], a[href*="directory.html"]',
       taskDone: ['finished', 'complete', 'icon-finish', 'ok'],
       videoHost: '.jwplayer',
-      question: '.e-q-body',
-      stem: '.e-q-title, .e-q-body .title, .stem',
-      option: '.e-choice-a .ErichText, .e-choice-a',
+      // 作业页是 .e-q-body，考试页是另一套模板 .q_content，两边都要认
+      question: '.e-q-body, .q_content',
+      stem: '.e-q-title, .e-q-body .title, .stem, .divQuestionTitle',
+      option: '.e-choice-a .ErichText, .e-choice-a, .q_option',
       submit: '#submitHomeWork, .btnArea .submit',
       submitOk: '.btnArea .ok, .confirm .ok',
       richText: 'iframe#ueditor_0',
@@ -16886,7 +16887,8 @@ ${draftText}`;
         const tops = blocks.filter(el => !blocks.some(other => other !== el && other.contains(el)));
         tops.forEach(block => {
           const stemEl = block.querySelector(rules.stem) || block;
-          let stem = SiteKit.text(stemEl);
+          // 职教云填空题把空位写成「※~_~_~_~_※」，直接喂给模型只会读成乱码，换成可见的下划线
+          let stem = SiteKit.text(stemEl).replace(/※~_~_~_~_※/g, '____');
           let decoded = false;
           const masked = block.querySelector('.font-cxsecret') || (/font-cxsecret/.test(String(block.className || '')) ? block : null);
           if (masked && typeof FontCrack !== 'undefined' && FontCrack.decodeElement) {
@@ -16901,8 +16903,19 @@ ${draftText}`;
             .filter(el => !rawOptions.some(other => other !== el && el.contains(other)))
             .map(el => ({ text: SiteKit.text(el), el }))
             .filter(o => o.text);
-          if (!stem || !options.length) return;
-          out.push({ stem: stem.slice(0, 1200), options, decoded, masked: Boolean(masked), block });
+          if (!stem) return;
+          // 没有选项的是填空/主观题：不丢，单独记成 blank，让自检和日志如实反映页面上有几道
+          if (!options.length) {
+            out.push({ stem: stem.slice(0, 1200), options: [], decoded, masked: Boolean(masked), kind: 'blank', block });
+            return;
+          }
+          // 题型：职教云把 answertype 写在 input 上（singlechoice / multichoice / fillblank / bijudgement）
+          const hintEl = block.querySelector('input[name="answertype"], input[name="questionId"][answertype]');
+          const hint = String((hintEl && (hintEl.getAttribute('answertype') || hintEl.value)) || '');
+          const boxes = block.querySelectorAll('input[type="checkbox"]').length;
+          // 多选题只填一个字母就是错的，宁可不填，也别把「少选」当完成
+          const multi = /multi|多选|多项/i.test(hint) || boxes > 1;
+          out.push({ stem: stem.slice(0, 1200), options, decoded, masked: Boolean(masked), multi, block });
         });
       });
       return out;
@@ -17001,11 +17014,21 @@ ${draftText}`;
       // 加密字体没解开时，题干和选项都是一堆乱码。发给模型只会换回一个错的字母，
       // 还得真人回来改——宁可空着记待办，也不猜。
       const blocked = all.filter(q => q.masked && !q.decoded);
-      const questions = all.filter(q => !(q.masked && !q.decoded));
+      const blanks = all.filter(q => q.kind === 'blank');
+      const multi = all.filter(q => q.multi && !(q.masked && !q.decoded));
+      const questions = all.filter(q => !(q.masked && !q.decoded) && !q.multi && q.kind !== 'blank');
+      if (blanks.length) panel.log(`⚠️ ${blanks.length} 道填空/主观题没有选项可点，先空着请人工作答`);
+      if (multi.length) {
+        panel.log(`⚠️ ${multi.length} 道多选题只能选一个字母，填了也是错的，先空着请人工作答`);
+      }
       if (blocked.length) {
         panel.log(`⚠️ ${blocked.length} 道题的加密字体没解开（题干是乱码），先空着不猜，请人工作答`);
       }
-      if (!questions.length) return { ok: false, error: `${all.length} 道题的加密字体都没解开，先人工作答`, blocked: blocked.length };
+      if (!questions.length) {
+        if (blanks.length) return { ok: false, error: `这页只有填空/主观题（${blanks.length} 道），选择题逻辑填不了，先人工作答`, blocked: blocked.length, blanks: blanks.length };
+        if (multi.length) return { ok: false, error: `这页只有多选题（${multi.length} 道），单选逻辑填不了，先人工作答`, blocked: blocked.length, multi: multi.length };
+        return { ok: false, error: `${all.length} 道题的加密字体都没解开，先人工作答`, blocked: blocked.length };
+      }
       panel.log(`📖 本页读到 ${questions.length} 道题${questions.some(q => q.decoded) ? '（已还原加密字体）' : ''}`);
       const batch = questions.map((q, i) => {
         const letters = q.options.map((o, k) => `${'ABCDEFGH'[k]}. ${o.text}`).join('\n');
@@ -17226,6 +17249,7 @@ ${draftText}`;
           })();
         });
         panel.log(`🔎 自检：${MultiTask.inspect(platform.id)}`);
+        if (platform.id === 'chaoxing') panel.log('提示：学习通对倍速敏感，进度不上就调低倍速或改成 1 倍');
         panel.log('点[开始刷课]：先播本页视频，再按题目作答并提交');
         panel.resetStartButton('开始刷课');
         // 上一节点过来的：到页就接着跑，不用人再点一次
