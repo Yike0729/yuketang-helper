@@ -66,6 +66,12 @@ ok('.notdef 不瞎猜', FC.charOfGlyphName('.notdef') === '');
 // ---------- 接线：解密结果要能落到配对题上 ----------
 ok('模块插在课件工具之后', src.indexOf('const FontCrack = (() => {') > src.indexOf('__COURSEWARE_TOOLS_END__'));
 ok('配对题先试解字体再决定怎么给题面', /FontCrack\.decodeElement\(/.test(src) && /fontDecoded/.test(src));
+// 雨课堂会把加密字体冒名注册成「Source Han Sans SC」这类真名，按家族名匹配会认错字体：
+// 社区那套能用的实现全部按 cmap 覆盖率甄别（哪个字体覆盖了这段乱码的码位，哪个才是本体）。
+ok('不按字体家族名认字体', /按 cmap 覆盖率甄别/.test(src));
+ok('按覆盖率挑字体文件', /const coverOf = cmap =>/.test(src) && /if \(cover < 0\.5\)/.test(src));
+ok('候选字体包含浏览器实际加载的资源', /getEntriesByType\('resource'\)/.test(src));
+ok('覆盖率不够的字体不会被当成答案来源', /只覆盖 \$\{Math\.round\(cover \* 100\)\}%/.test(src));
 ok('解出后日志写明解了多少字', /已解出加密字体/.test(src));
 ok('解不出时日志说明原因', /字体没解开/.test(src));
 

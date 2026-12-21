@@ -8397,24 +8397,46 @@
       return new Uint8Array(await res.arrayBuffer());
     }
 
+    // 所有可能的字体地址：@font-face 里的 + 浏览器实际加载过的字体资源
+    function allFontUrls() {
+      const urls = new Set(faceSourcesOf(document.body || document.documentElement));
+      try {
+        performance.getEntriesByType('resource').forEach(e => {
+          if (/\.(woff2?|ttf|otf)(\?|#|$)/i.test(e.name)) urls.add(e.name);
+        });
+      } catch (_) { /* ignore */ }
+      return [...urls];
+    }
+
     // 对某个元素：找到它用的加密字体 → 下载 → 还原它自己的文本
+    // 不靠 font-family 认字体：雨课堂会把加密字体冒名注册成「Source Han Sans SC」这类真名，
+    // 按家族名匹配会认错。改成按 cmap 覆盖率甄别——哪个字体覆盖了这段乱码的码位，哪个就是它。
     async function decodeElement(el, text) {
-      const urls = faceSourcesOf(el);
+      const urls = allFontUrls();
       if (!urls.length) return { ok: false, text: String(text || ''), hits: 0, total: 0, why: '页面里没找到 @font-face' };
+      const src = String(text || '');
+      const need = [...new Set([...src].filter(ch => ch.codePointAt(0) >= 0x2e80).map(ch => ch.codePointAt(0)))];
+      const coverOf = cmap => (need.length ? need.filter(cp => cmap.has(cp)).length / need.length : 0);
       const tried = [];
+      let best = null;
       for (const url of urls) {
-        // 只试体积合理的字体；woff2 交给 readTables 报错，不在这里硬拦
         try {
           const bytes = await loadFontBytes(url);
           if (!bytes || bytes.length < 64) { tried.push(`${url.slice(0, 30)}: 太小`); continue; }
+          const tables = await readTables(bytes);
+          if (tables.error) { tried.push(`${url.slice(0, 24)}: ${tables.error}`); continue; }
+          const cover = coverOf(parseCmap(tables.get('cmap')));
+          if (cover < 0.5) { tried.push(`${url.slice(0, 24)}: 只覆盖 ${Math.round(cover * 100)}%`); continue; }
           const r = await decodeText(bytes, text);
           if (r.ok) return r;
-          tried.push(r.why);
+          if (!best) best = r;
+          tried.push(`${url.slice(0, 24)}: ${r.why}`);
         } catch (err) {
-          tried.push(`${url.slice(0, 30)}: ${String(err?.message || err).slice(0, 40)}`);
+          tried.push(`${url.slice(0, 24)}: ${String(err?.message || err).slice(0, 40)}`);
         }
       }
-      return { ok: false, text: String(text || ''), hits: 0, total: 0, why: tried.join('｜') || '没试成' };
+      if (best) return best;
+      return { ok: false, text: src, hits: 0, total: need.length, why: tried.join('｜') || '没试成' };
     }
 
     return { readTables, parseCmap, parsePostNames, charOfGlyphName, decodeText, decodeElement, faceSourcesOf, isSfnt, isWoff, isWoff2 };
