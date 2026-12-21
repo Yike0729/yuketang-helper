@@ -8252,7 +8252,10 @@
         if (outcome === 'ended-unconfirmed') {
           // 心跳收到了、完成没记上：这是「在记账但没记完」，和「什么都没收到」是两回事，要说清
           const beats = typeof ProgressProbe !== 'undefined' ? ProgressProbe.beatSince(start).length : 0;
+          const ticks = typeof ProgressProbe !== 'undefined' ? ProgressProbe.tickSince(start).length : 0;
           if (beats) panel?.log?.(`⏳ 平台收到 ${beats} 次播放心跳，但还没把本节记为已学；进度条没动多半是这个原因`);
+          // 职教云 v2 那种「只按秒记时长」的平台：有 tick 说明在记账，但时长没攒够也不会给已学
+          if (ticks) panel?.log?.(`⏳ 平台收到 ${ticks} 次学习时长上报（每 15–20 秒一次），已记账但本节未记为已学；要么没播完，要么页面进度没刷`);
           return outcome;
         }
         if (timeout > 0 && Date.now() - start >= timeout) {
@@ -17703,6 +17706,33 @@ ${draftText}`;
 
     // 页面快照：URL、认页结果、选择器命中、正文 HTML 与各同源 iframe 的 HTML。
     // 修选择器最缺的就是这个——DOM 改了，得看见真实的类和层级。
+    // 快照瘦身：真机取证暴露过一个大问题——职教云 v2 课件页前 300KB 全是内嵌的 SVG 图标精灵，
+    // 播放器一个字节都没进包里，选择器自然全 0。所以先摘掉脚本、样式、图标精灵、注释，再按字节截。
+    slimHtml(root, cap) {
+      if (!root) return '';
+      let clone = null;
+      try { clone = root.cloneNode(true); } catch (_) { clone = null; }
+      if (!clone) {
+        try { return String(root.outerHTML || '').slice(0, cap); } catch (_) { return ''; }
+      }
+      try {
+        const kill = clone.querySelectorAll('script, style, link, noscript, template, svg, canvas, video source');
+        for (let i = 0; i < kill.length; i++) {
+          const el = kill[i];
+          // SVG 只丢掉纯装饰的（无文本、无 id 引用价值）：整页精灵图动辄几百 KB
+          if (el.tagName === 'svg' || el.tagName === 'SVG') {
+            const text = String(el.textContent || '').trim();
+            if (text.length > 40 && !el.querySelector('use')) continue;
+          }
+          if (el.parentNode) el.parentNode.removeChild(el);
+        }
+      } catch (_) { /* 洗不干净就退化成原样截断，不能让取证整段失败 */ }
+      let html = '';
+      try { html = String(clone.outerHTML || ''); } catch (_) { html = ''; }
+      if (!html) { try { html = String(root.outerHTML || ''); } catch (_) { html = ''; } }
+      return html.replace(/<!--[\s\S]{0,4000}?-->/g, '').slice(0, cap);
+    },
+
     snapshot(win) {
       const out = {
         at: new Date().toISOString(),
@@ -17732,11 +17762,11 @@ ${draftText}`;
       }
       out.site = siteId;
       try { out.rules = siteId ? Diagnostic.rulesReport(siteId) : ''; } catch (_) { /* ignore */ }
-      try { out.html = String((document.documentElement && document.documentElement.outerHTML) || '').slice(0, 300000); } catch (_) { /* ignore */ }
+      try { out.html = Diagnostic.slimHtml(document.documentElement, 300000); } catch (_) { /* ignore */ }
       try {
         SiteKit.scopes(document).slice(1, 7).forEach((doc, i) => {
           let html = '';
-          try { html = String((doc.documentElement && doc.documentElement.outerHTML) || '').slice(0, 120000); } catch (_) { /* 跨域读不到就记空 */ }
+          try { html = Diagnostic.slimHtml(doc.documentElement, 120000); } catch (_) { /* 跨域读不到就记空 */ }
           out.frames.push({ index: i + 1, bytes: html.length, html });
         });
       } catch (_) { /* ignore */ }
@@ -18407,10 +18437,18 @@ ${draftText}`;
     //  leaf   —— 雨课堂的 /c27/online_courseware/xty/instance/add_study_leaf，body 只有 leaf_id + classroom_id，
     //            200 就是「本节已记为已学」；取证里 7 个叶子 42 秒全记上了，页面进度条却没跟着刷新
     //  beat   —— 心跳/播放日志，只证明「平台在记账」，不代表学完：学习通 /multimedia/log、雨课堂 /video-log/heartbeat
+    // 职教云 v2 真机取证（2026-12-21，157 秒 / 148 条）纠正了一处误判：
+    // `POST /prod-api/spoc/studyRecord` 不是「学完」回执，而是 15–20 秒一次的学习时长心跳，
+    // body 是密文、响应是 `{code:200, data:1004}`（data 是累计秒数）。把它当 record 会得出
+    // 「平台已记为已学」的假结论——课件根本没看完。所以单列一个 tick 类。
+    TICK: [
+      // 顺序有意义：/update 更长，必须先匹配，否则会被下面的心跳前缀吞掉
+      { path: '/spoc/studyRecord/update', kind: 'record' },
+      { path: '/prod-api/spoc/studyRecord', kind: 'tick' }
+    ],
     KNOWN: [
-      { path: '/spoc/studyRecord', kind: 'record' },
-      { path: '/course/studyRecord', kind: 'record' },
       { path: '/studyRecord/update', kind: 'record' },
+      { path: '/course/studyRecord', kind: 'record' },
       { path: '/course/study/record', kind: 'record' },
       { path: '/instance/add_study_leaf', kind: 'leaf' },
       { path: '/multimedia/log', kind: 'beat' },
@@ -18423,6 +18461,10 @@ ${draftText}`;
     kindOf(url) {
       const raw = String(url || '');
       if (!raw) return '';
+      // 越具体的路径越先匹配：`/studyRecord/update` 是「学完」，`/spoc/studyRecord` 只是心跳
+      for (const item of ProgressProbe.TICK) {
+        if (raw.includes(item.path)) return item.kind;
+      }
       for (const item of ProgressProbe.KNOWN) {
         if (raw.includes(item.path)) return item.kind;
       }
@@ -18431,6 +18473,12 @@ ${draftText}`;
     pathOf(url) {
       const raw = String(url || '');
       if (!raw) return '';
+      for (const item of ProgressProbe.TICK) {
+        if (raw.includes(item.path)) {
+          const q = raw.indexOf('?');
+          return q < 0 ? raw : raw.slice(0, q);
+        }
+      }
       for (const p of ProgressProbe.PATHS) {
         if (raw.includes(p)) {
           const q = raw.indexOf('?');
@@ -18445,7 +18493,10 @@ ${draftText}`;
     // 返回是否记下（非进度接口直接忽略，不占内存）
     note(url, status, method) {
       const known = ProgressProbe.pathOf(url);
-      const m = String(method || 'GET').toUpperCase();
+      const m = (method === undefined || method === null || method === '') ? '' : String(method).toUpperCase();
+      // 记账一律走 POST：GET 到同名路径是「查记录」，把它当回执会得出「已经学完」的假结论。
+      // 没传方法的老调用方按「未知」放行，免得静默丢掉回执。
+      if (m && m !== 'POST') return false;
       let path = known;
       let guess = false;
       if (!path) {
@@ -18474,6 +18525,8 @@ ${draftText}`;
     },
     leafSince(from) { return ProgressProbe.since(from).filter(h => h.kind === 'leaf' && h.status >= 200 && h.status < 400); },
     beatSince(from) { return ProgressProbe.since(from).filter(h => h.kind === 'beat'); },
+    // 学习时长心跳：只证明「平台在按秒记账」，绝不等于本节学完
+    tickSince(from) { return ProgressProbe.since(from).filter(h => h.kind === 'tick' && h.status >= 200 && h.status < 400); },
     guessSince(from) { return ProgressProbe.since(from).filter(h => h.guess); },
     summary(from) {
       const list = ProgressProbe.since(from);

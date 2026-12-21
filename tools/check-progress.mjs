@@ -93,10 +93,15 @@ const make = () => {
   win.fetch = () => Promise.reject(new Error('boom'));
   Probe.install(win);
   let caught = '';
-  await win.fetch('https://x/spoc/studyRecord/update').catch(e => { caught = e.message; });
+  // 记账是 POST；不带 method 的 fetch 按 HTTP 语义就是 GET，不该被当成回执
+  await win.fetch('https://x/spoc/studyRecord/update', { method: 'POST' }).catch(e => { caught = e.message; });
   await new Promise(r => setTimeout(r, 20));
   ok('请求失败仍然抛出原错误', caught === 'boom', caught);
   ok('失败也记一条（状态 0）', Probe.hits.length === 1 && Probe.hits[0].status === 0);
+  Probe.reset();
+  await win.fetch('https://x/spoc/studyRecord/update').catch(() => {});
+  await new Promise(r => setTimeout(r, 20));
+  ok('同名路径的 GET 不算回执（那是查记录）', Probe.hits.length === 0, String(Probe.hits.length));
 }
 
 // 7. 只挂一次：重复 install 不会套两层
