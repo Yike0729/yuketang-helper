@@ -167,6 +167,27 @@ const bad = buildBad(
 const badResult = await bad.answerPage('icve', document, {});
 ok('模型回复不合格式时明确失败，不假装填过', badResult.ok === false && /格式/.test(badResult.error), JSON.stringify(badResult));
 
+// ---------- 加密字体没解开：不猜 ----------
+let aiCalls = 0;
+const noFontTask = (() => {
+  const b = new Function(
+    'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'document', 'window', 'location',
+    `${obj('SiteKit')}\n${obj('SiteRules')}\n${obj('MultiTask')}\nreturn { MultiTask };`
+  );
+  return b(stubs.Utils, stubs.panel, stubs.Config,
+    { decodeElement: () => ({ ok: false, why: '字形名被擦，解不出' }) },
+    { buildTextPrompt: t => t, askAI: async () => { aiCalls++; return '1. A'; } },
+    document, window, window.location).MultiTask;
+})();
+document.body.innerHTML = `
+  <div class="TiMu"><div class="Zy_TItle"><span class="font-cxsecret">&#xe001;&#xe002;&#xe003;</span></div>
+    <div class="answerBg"><span class="num_option">A. &#xe004;</span></div>
+    <div class="answerBg"><span class="num_option">B. &#xe005;</span></div></div>`;
+const noFont = await noFontTask.answerPage('chaoxing', document, {});
+ok('加密字体解不开时整页拒绝作答', noFont.ok === false && /人工作答/.test(noFont.error), JSON.stringify(noFont));
+ok('解不开就一次模型都不问，不白烧额度', aiCalls === 0, String(aiCalls));
+ok('日志里说清是字体没解开', logs.some(line => /加密字体没解开/.test(line)));
+
 // ---------- 停止 ----------
 // 用户在等视频时点[停止]，必须当场退出，不能把按钮卡在「运行中」等到 90 分钟。
 MultiTask.stop();

@@ -16870,7 +16870,7 @@ ${draftText}`;
             .map(el => ({ text: SiteKit.text(el), el }))
             .filter(o => o.text);
           if (!stem || !options.length) return;
-          out.push({ stem: stem.slice(0, 1200), options, decoded, block });
+          out.push({ stem: stem.slice(0, 1200), options, decoded, masked: Boolean(masked), block });
         });
       });
       return out;
@@ -16914,8 +16914,16 @@ ${draftText}`;
     async answerPage(siteId, doc, opts) {
       const rules = SiteRules[siteId];
       if (!rules) return { ok: false, error: `未知平台 ${siteId}` };
-      const questions = MultiTask.readQuestions(doc || document, rules);
-      if (!questions.length) return { ok: false, error: '这一页没读到题目' };
+      const all = MultiTask.readQuestions(doc || document, rules);
+      if (!all.length) return { ok: false, error: '这一页没读到题目' };
+      // 加密字体没解开时，题干和选项都是一堆乱码。发给模型只会换回一个错的字母，
+      // 还得真人回来改——宁可空着记待办，也不猜。
+      const blocked = all.filter(q => q.masked && !q.decoded);
+      const questions = all.filter(q => !(q.masked && !q.decoded));
+      if (blocked.length) {
+        panel.log(`⚠️ ${blocked.length} 道题的加密字体没解开（题干是乱码），先空着不猜，请人工作答`);
+      }
+      if (!questions.length) return { ok: false, error: `${all.length} 道题的加密字体都没解开，先人工作答`, blocked: blocked.length };
       panel.log(`📖 本页读到 ${questions.length} 道题${questions.some(q => q.decoded) ? '（已还原加密字体）' : ''}`);
       const batch = questions.map((q, i) => {
         const letters = q.options.map((o, k) => `${'ABCDEFGH'[k]}. ${o.text}`).join('\n');
