@@ -7403,24 +7403,29 @@
         if (ui.psFoot) ui.psFoot.textContent = `导出失败：${saved.error}；可以先复制日志摘要。`;
         return saved;
       };
-      const stopProbe = why => {
-        if (!probeSession) return;
+      const STOP_LABEL = { user: '已停止', pagehide: '已停止（页面已离开）', bfcache: '已停止（页面被切走）' };
+      const stopProbe = (why, opts) => {
+        const o = opts || {};
+        if (!probeSession) return null;
         if (probeTimer) { clearInterval(probeTimer); probeTimer = null; }
         try { probeBag = Diagnostic.stopCapture(); } catch (err) {
           probeBag = null;
           log(`📦 取证收尾出错：${String((err && err.message) || err)}`);
         }
         probeSession = null;
+        // 界面同步到「已停止」：页面被 bfcache 切走再回来时，若只停了采集不改界面，
+        // 面板会一直挂着「取证中 00:0x」，人以为还在录、等一个永远等不到的结束。
         if (ui.probeSheet) ui.probeSheet.classList.add('is-stopped');
-        if (ui.psTitle) ui.psTitle.textContent = why === 'user' ? '已停止' : `已停止（${why}）`;
+        if (ui.psTitle) ui.psTitle.textContent = STOP_LABEL[why] || `已停止（${why}）`;
         if (ui.psStop) ui.psStop.hidden = true;
         if (ui.psClose) ui.psClose.hidden = false;
         if (ui.psAgain) ui.psAgain.hidden = false;
         if (ui.dvProbe) ui.dvProbe.textContent = '取证';
         paintMeta();
-        if (!probeBag) return;
+        if (!probeBag) return null;
         if (probeBag.full && why === 'user') log(`ℹ️ 这次已经到过上限（${probeBag.full === 'count' ? '条数' : '体积'}），再往后的请求没收进来`);
-        exportBag(probeBag);
+        if (!o.silent) exportBag(probeBag);
+        return probeBag;
       };
       const startProbe = () => {
         if (!ui.probeSheet) return;
@@ -7461,10 +7466,8 @@
       const PROBE_CARRY_KEY = 'ykt_probe_carry_v1';
       window.addEventListener('pagehide', () => {
         if (!probeSession) return;
-        let bag = null;
-        try { bag = Diagnostic.stopCapture(); } catch (_) { bag = null; }
-        probeSession = null;
-        if (probeTimer) { clearInterval(probeTimer); probeTimer = null; }
+        // 导航/切走时不能弹下载（浏览器会拦），所以只收尾 + 改界面 + 落盘
+        const bag = stopProbe('pagehide', { silent: true });
         if (!bag || !bag.records || !bag.records.length) return;
         try {
           const slim = {
@@ -7478,6 +7481,22 @@
           // localStorage 一般 5 MB：超了就不写，绝不因为赶着落盘把导航搞坏
           if (text.length <= 3 * 1024 * 1024) localStorage.setItem(PROBE_CARRY_KEY, text);
         } catch (_) { /* ignore */ }
+      });
+
+      // 从 bfcache 回来（浏览器把页面挂在内存里，JS 堆没销毁）：定时器会接着走、计时会跳一大截。
+      // 这里把状态对齐：确实停了就摆成已停止并把救回的包留在浮层里，别让人对着「取证中」干等。
+      window.addEventListener('pageshow', ev => {
+        if (!ev || !ev.persisted) return;
+        if (probeSession && !Diagnostic.capture) stopProbe('bfcache', { silent: true });
+        if (probeBag && ui.probeSheet) {
+          ui.probeSheet.hidden = false;
+          ui.probeSheet.classList.add('is-stopped');
+          if (ui.psStop) ui.psStop.hidden = true;
+          if (ui.psClose) ui.psClose.hidden = false;
+          if (ui.psAgain) ui.psAgain.hidden = false;
+          paintMeta();
+          if (ui.psFoot) ui.psFoot.textContent = `页面被切走时已收尾，录到 ${probeBag.records.length} 条 / ${probeBag.seconds} 秒；点「再导一次」导出。`;
+        }
       });
 
       // 上一页被打断的取证：同站回来时摆回浮层，点「再导一次」直接导出（跨站存储不通，只能同站续）
