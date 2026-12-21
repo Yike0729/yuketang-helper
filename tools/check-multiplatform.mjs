@@ -168,7 +168,7 @@ const badResult = await bad.answerPage('icve', document, {});
 ok('模型回复不合格式时明确失败，不假装填过', badResult.ok === false && /格式/.test(badResult.error), JSON.stringify(badResult));
 
 // ---------- 加密字体没解开：不猜 ----------
-let aiCalls = 0;
+let gateCalls = 0;
 const noFontTask = (() => {
   const b = new Function(
     'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'document', 'window', 'location',
@@ -176,7 +176,7 @@ const noFontTask = (() => {
   );
   return b(stubs.Utils, stubs.panel, stubs.Config,
     { decodeElement: () => ({ ok: false, why: '字形名被擦，解不出' }) },
-    { buildTextPrompt: t => t, askAI: async () => { aiCalls++; return '1. A'; } },
+    { buildTextPrompt: t => t, askAI: async () => { gateCalls++; return '1. A'; } },
     document, window, window.location).MultiTask;
 })();
 document.body.innerHTML = `
@@ -185,7 +185,7 @@ document.body.innerHTML = `
     <div class="answerBg"><span class="num_option">B. &#xe005;</span></div></div>`;
 const noFont = await noFontTask.answerPage('chaoxing', document, {});
 ok('加密字体解不开时整页拒绝作答', noFont.ok === false && /人工作答/.test(noFont.error), JSON.stringify(noFont));
-ok('解不开就一次模型都不问，不白烧额度', aiCalls === 0, String(aiCalls));
+ok('解不开就一次模型都不问，不白烧额度', gateCalls === 0, String(gateCalls));
 ok('日志里说清是字体没解开', logs.some(line => /加密字体没解开/.test(line)));
 
 // ---------- 停止 ----------
@@ -545,6 +545,33 @@ ok('顶层 isUnFinishJob 也当成完成判定', gateRes.ok === true && gateRes.
 // 面板换肤：两个分支都要接上 setSite，否则在职教云页面还写着「雨课堂助手」
 ok('两个平台分支都调了面板换肤', (src.match(/panel\.setSite\(/g) || []).length >= 2);
 ok('换肤会连主按钮文案一起换', /idleStartLabel = `▶ \$\{action\}`/.test(src));
+
+// ---------- 尊重设置里的「AI 自动作答」开关 ----------
+let autoCalls = 0;
+const gateBuild = new Function(
+  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'document', 'window', 'location', 'Store',
+  `${obj('SiteKit')}\n${obj('SiteRules')}\n${obj('MultiTask')}\nreturn { MultiTask };`
+)(stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack,
+  { buildTextPrompt: t => t, askAI: async () => { autoCalls++; return '1. B'; } },
+  document, window, window.location, { getFeatureConf: () => ({ autoAI: false }) }).MultiTask;
+
+document.body.innerHTML = `
+  <div class="e-q-body"><div class="e-q-title">1. 运输方式？</div>
+    <div class="e-choice-a"><span class="ErichText">A. 公路</span></div>
+    <div class="e-choice-a"><span class="ErichText">B. 快递</span></div>
+  </div>`;
+const offRes = await gateBuild.answerPage('icve', document, { submit: true });
+ok('AI 关着就不代答', offRes.ok === false && /关着/.test(offRes.error), JSON.stringify(offRes));
+ok('AI 关着时一次请求都不发', autoCalls === 0, String(autoCalls));
+
+const onBuild = new Function(
+  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'document', 'window', 'location', 'Store',
+  `${obj('SiteKit')}\n${obj('SiteRules')}\n${obj('MultiTask')}\nreturn { MultiTask };`
+)(stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack,
+  { buildTextPrompt: t => t, askAI: async () => { autoCalls++; return '1. B'; } },
+  document, window, window.location, { getFeatureConf: () => ({ autoAI: true }) }).MultiTask;
+const onRes = await onBuild.answerPage('icve', document, { submit: false });
+ok('AI 开着才发请求并填题', onRes.filled === 1 && autoCalls === 1, JSON.stringify({ onRes, autoCalls }));
 
 console.log(`\n多平台引擎：${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);

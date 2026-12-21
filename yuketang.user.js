@@ -17297,6 +17297,14 @@ ${draftText}`;
         if (multi.length) return { ok: false, error: `这页只有多选题（${multi.length} 道），单选逻辑填不了，先人工作答`, blocked: blocked.length, multi: multi.length };
         return { ok: false, error: `${all.length} 道题的加密字体都没解开，先人工作答`, blocked: blocked.length };
       }
+      // 设置里把「AI 自动作答」关掉，是明说“别替我答题”。这一层不读开关，
+      // 关掉之后照样发请求、照样填，比不能刷更严重。
+      let aiOn = true;
+      try { if (typeof Store !== 'undefined' && Store.getFeatureConf) aiOn = Boolean(Store.getFeatureConf().autoAI); } catch (_) { aiOn = true; }
+      if (!aiOn) {
+        panel.log(`⏸ AI 自动作答是关的：本页 ${questions.length} 道题不代答（要自动答去设置里打开）`);
+        return { ok: false, error: '本页有题，但 AI 自动作答关着，一题没动', total: all.length, filled: 0 };
+      }
       panel.log(`📖 本页读到 ${questions.length} 道题${questions.some(q => q.decoded) ? '（已还原加密字体）' : ''}`);
       const batch = questions.map((q, i) => {
         const letters = q.options.map((o, k) => `${'ABCDEFGH'[k]}. ${o.text}`).join('\n');
@@ -17316,12 +17324,14 @@ ${draftText}`;
       });
       if (!picks.length) return { ok: false, error: `模型回复里取不到「1. B」这种格式：${String(raw).slice(0, 80)}` };
       let filled = 0;
-      picks.forEach(pick => {
+      for (const pick of picks) {
+        // 填到一半点了停止：剩下的题不再动，已经填好的保留
+        if (MultiTask.aborted) { panel.log(`⏹ 已停止，填了 ${filled}/${questions.length} 题`); break; }
         const q = questions[pick.index];
-        if (!q) return;
+        if (!q) continue;
         const filledOne = MultiTask.fillChoice(q, pick.letter);
         if (filledOne.ok) filled++;
-      });
+      }
       panel.log(`✍️ 已填 ${filled}/${questions.length} 题${picks.length < questions.length ? '（模型少给了几题）' : ''}`);
       // 提交前的最后一道闸：题目自己记着「选了哪项」，只要还有一道空着，交上去就是缺题的成绩。
       // 真机上这种时候会弹「您还有未做完的」，一路点确定等于把不完整的作业交掉。
