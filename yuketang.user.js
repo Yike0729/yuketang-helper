@@ -7829,6 +7829,12 @@
         let media = null;
         try { media = typeof getMedia === 'function' ? getMedia() : getMedia; } catch (_) { /* ignore */ }
         if (ProgressTools.isDone(text)) return 'progress-confirmed';
+        // 平台自己已经把本节记为已学（雨课堂 add_study_leaf 200）就别再等进度条：
+        // 真机取证里 7 个叶子 42 秒全记上了，页面进度条却没跟着刷新，一直等就是把时间耗在页面上。
+        if (typeof ProgressProbe !== 'undefined' && ProgressProbe.leafSince(start).length) {
+          panel?.log?.('✅ 平台已把本节记为已学（add_study_leaf 回执正常），不再等进度条刷新');
+          return 'progress-confirmed';
+        }
         let ended = false;
         try {
           if (media) {
@@ -7849,7 +7855,12 @@
           }
         }
         const outcome = ProgressTools.decide({ progressText: text, mediaEnded: ended, elapsedSinceEndedMs: endedAt ? Date.now() - endedAt : 0, graceMs });
-        if (outcome === 'ended-unconfirmed') return outcome;
+        if (outcome === 'ended-unconfirmed') {
+          // 心跳收到了、完成没记上：这是「在记账但没记完」，和「什么都没收到」是两回事，要说清
+          const beats = typeof ProgressProbe !== 'undefined' ? ProgressProbe.beatSince(start).length : 0;
+          if (beats) panel?.log?.(`⏳ 平台收到 ${beats} 次播放心跳，但还没把本节记为已学；进度条没动多半是这个原因`);
+          return outcome;
+        }
         if (timeout > 0 && Date.now() - start >= timeout) {
           if (ProgressTools.isNearlyDone(text)) panel?.log?.(`⚠️ ${label} 进度停在 ${ProgressTools.parsePercent(text)}%，未达到 100%`);
           return ended ? 'ended-unconfirmed' : 'timeout';
@@ -17879,11 +17890,32 @@ ${draftText}`;
   // 播完却没有任何上报，平台就永远收不到进度——社区 #46「刷完进度不动」的根因就在这里。
   // 这里只读：不拦请求、不改参数、不改返回值，只把回执记下来。
   const ProgressProbe = {
-    // 已确认的三条：职教云 SPOC 的 /spoc/studyRecord/update、MOOC 学院的 /course/studyRecord、
-    // 学习通播放器的 /multimedia/log；多一条只是多一次字符串包含判断，不会误伤
-    PATHS: ['/spoc/studyRecord', '/course/studyRecord', '/studyRecord/update', '/course/study/record', '/multimedia/log'],
+    // 真机取证（2026-12-21 两次）确认到的接口按语义分三类，别再混成一个「上报」：
+    //  record —— 交一条学习记录就等于「学完」：职教云 SPOC /spoc/studyRecord/update、MOOC 学院 /course/studyRecord
+    //  leaf   —— 雨课堂的 /c27/online_courseware/xty/instance/add_study_leaf，body 只有 leaf_id + classroom_id，
+    //            200 就是「本节已记为已学」；取证里 7 个叶子 42 秒全记上了，页面进度条却没跟着刷新
+    //  beat   —— 心跳/播放日志，只证明「平台在记账」，不代表学完：学习通 /multimedia/log、雨课堂 /video-log/heartbeat
+    KNOWN: [
+      { path: '/spoc/studyRecord', kind: 'record' },
+      { path: '/course/studyRecord', kind: 'record' },
+      { path: '/studyRecord/update', kind: 'record' },
+      { path: '/course/study/record', kind: 'record' },
+      { path: '/instance/add_study_leaf', kind: 'leaf' },
+      { path: '/multimedia/log', kind: 'beat' },
+      { path: '/video-log/heartbeat', kind: 'beat' }
+    ],
+    PATHS: ['/spoc/studyRecord', '/course/studyRecord', '/studyRecord/update', '/course/study/record', '/instance/add_study_leaf', '/multimedia/log', '/video-log/heartbeat'],
     hits: [],
     MAX: 30,
+    // 路径认出来后顺手给出它属于哪一类（record / leaf / beat），认不出来返回空
+    kindOf(url) {
+      const raw = String(url || '');
+      if (!raw) return '';
+      for (const item of ProgressProbe.KNOWN) {
+        if (raw.includes(item.path)) return item.kind;
+      }
+      return '';
+    },
     pathOf(url) {
       const raw = String(url || '');
       if (!raw) return '';
@@ -17914,7 +17946,7 @@ ${draftText}`;
         path = clean;
         guess = true;
       }
-      ProgressProbe.hits.push({ at: Date.now(), path, status: Number(status) || 0, guess });
+      ProgressProbe.hits.push({ at: Date.now(), path, status: Number(status) || 0, guess, kind: guess ? 'guess' : ProgressProbe.kindOf(path) });
       if (ProgressProbe.hits.length > ProgressProbe.MAX) ProgressProbe.hits.splice(0, ProgressProbe.hits.length - ProgressProbe.MAX);
       return true;
     },
@@ -17923,8 +17955,13 @@ ${draftText}`;
       const t = Number(from) || 0;
       return ProgressProbe.hits.filter(h => h.at >= t);
     },
-    // 有 2xx/3xx 回执才算「平台收到了」，4xx/5xx 一律不算；猜测命中的不算判据
-    okSince(from) { return ProgressProbe.since(from).some(h => !h.guess && h.status >= 200 && h.status < 400); },
+    // 只有「学完」语义的落账（record / leaf）且回执 2xx/3xx 才算平台收到了；
+    // 心跳只能证明在记账，猜测更不能当判据——拿它们判完成会少学一段。
+    okSince(from) {
+      return ProgressProbe.since(from).some(h => (h.kind === 'record' || h.kind === 'leaf') && h.status >= 200 && h.status < 400);
+    },
+    leafSince(from) { return ProgressProbe.since(from).filter(h => h.kind === 'leaf' && h.status >= 200 && h.status < 400); },
+    beatSince(from) { return ProgressProbe.since(from).filter(h => h.kind === 'beat'); },
     guessSince(from) { return ProgressProbe.since(from).filter(h => h.guess); },
     summary(from) {
       const list = ProgressProbe.since(from);

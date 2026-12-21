@@ -149,5 +149,30 @@ const make = () => {
   ok('XHR open 记下了方法与地址', xhr.__yktProgressMethod === 'POST');
 }
 
+// 11. 雨课堂：心跳只算「在记账」，add_study_leaf 才算「学完」（2026-12-21 取证实录）
+{
+  const { Probe } = make();
+  ok('认雨课堂视频心跳', Probe.kindOf('https://www.yuketang.cn/video-log/heartbeat/') === 'beat');
+  ok('认雨课堂 add_study_leaf', Probe.kindOf('https://www.yuketang.cn/c27/online_courseware/xty/instance/add_study_leaf/') === 'leaf');
+  ok('认职教云记录接口', Probe.kindOf('https://zjy2.icve.com.cn/prod-api/spoc/studyRecord/update') === 'record');
+  ok('认不出来就返回空', Probe.kindOf('https://x/train_platform/v1/classroom/train_classes/') === '');
+  Probe.note('https://www.yuketang.cn/video-log/heartbeat/', 200, 'POST');
+  ok('只有心跳时不算完成', Probe.okSince(0) === false);
+  ok('心跳单独可查', Probe.beatSince(0).length === 1);
+  Probe.note('https://www.yuketang.cn/c27/online_courseware/xty/instance/add_study_leaf/', 200, 'POST');
+  ok('add_study_leaf 200 才算完成', Probe.okSince(0) === true);
+  ok('叶子单条也查得到', Probe.leafSince(0).length === 1);
+  Probe.note('https://www.yuketang.cn/c27/online_courseware/xty/instance/add_study_leaf/', 500, 'POST');
+  ok('500 的叶子不算（但仍算见过）', Probe.leafSince(0).length === 1 && Probe.since(0).filter(h => h.kind === 'leaf').length === 2);
+}
+
+// 12. 接到雨课堂播放流程上：平台记了就收工，心跳没记完要说清
+{
+  ok('播放等待里有 leaf 判据', /ProgressProbe\.leafSince\(start\)\.length/.test(src));
+  ok('leaf 命中就直接判完成', /平台已把本节记为已学（add_study_leaf 回执正常），不再等进度条刷新/.test(src));
+  ok('只剩心跳时说清「在记账但没记完」', /平台收到 \$\{beats\} 次播放心跳，但还没把本节记为已学/.test(src));
+  ok('心跳数量取自 beatSince', /ProgressProbe\.beatSince\(start\)\.length/.test(src));
+}
+
 console.log(`\n进度上报观测：${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);
