@@ -89,5 +89,15 @@ await new Promise(r => setTimeout(r, 100));
 check('运行中清除进度被按死', q('#btn-clear')?.disabled === true);
 check('运行中重新加载被按死', q('#btn-reload')?.disabled === true);
 
+// 站点条上的两个诊断入口：文案自查 + 点「诊断」后日志里要有选择器命中
+const probeBtn = q('#ss-probe');
+check('站点条有「接口」按钮', probeBtn !== null && /接口/.test(String(probeBtn.textContent || '')));
+check('接口按钮说明只记结构', /只记字段名不记值/.test(String(probeBtn?.getAttribute('title') || '')), String(probeBtn?.getAttribute('title') || ''));
+q('#ss-diag')?.click();
+await new Promise(r => setTimeout(r, 200));
+const logText = String(q('#info')?.textContent || '');
+check('点诊断会写结构', /本页结构/.test(logText), logText.slice(0, 120));
+check('点诊断会报选择器命中', /选择器命中/.test(logText), logText.slice(0, 200));
+
 console.log(`\n面板平台交互：${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);

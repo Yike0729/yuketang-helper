@@ -3310,7 +3310,8 @@
       <div class="site-strip is-idle" id="site-strip" hidden>
         <span class="ss-dot" aria-hidden="true"></span>
         <span class="ss-text" id="ss-text"></span>
-        <button type="button" class="ss-btn" id="ss-diag" title="把这个页面认到的结构写进日志">诊断</button>
+        <button type="button" class="ss-btn" id="ss-diag" title="把这一页认到的结构、选择器命中情况写进日志">诊断</button>
+        <button type="button" class="ss-btn" id="ss-probe" title="录 60 秒课程接口的字段骨架，只记字段名不记值，用于以后修版本">接口</button>
       </div>
 
       <div class="view-switch" role="tablist" aria-label="面板视图">
@@ -4001,6 +4002,7 @@
       siteStrip: q('#site-strip'),
       ssText: q('#ss-text'),
       ssDiag: q('#ss-diag'),
+      ssProbe: q('#ss-probe'),
       igStep1Title: q('#ig-step1-title'),
       igStep1Desc: q('#ig-step1-desc'),
       igStep2Title: q('#ig-step2-title'),
@@ -7105,11 +7107,27 @@
     }
 
     // 站点条上的「诊断」：把这一页认到的结构写进日志，省得再让人手抄 HTML。
+    // 站点条上的「接口」：录 60 秒课程接口，只留路径与字段骨架，不记值、不记 header
+    if (ui.ssProbe) {
+      ui.ssProbe.addEventListener('click', () => {
+        if (typeof Diagnostic === 'undefined') return;
+        if (Diagnostic.active) { toast('正在录，等它自己停', 'warn'); return; }
+        toast('开始录接口 60 秒，录完自动停', 'ok');
+        Diagnostic.probe({ seconds: 60 }).then(records => {
+          if (!records.length) { log('📡 60 秒内没抓到课程相关接口：这一页可能是后端渲染，只能靠 DOM'); return; }
+          records.forEach(rec => log(`📡 ${rec.path}${rec.params.length ? `?${rec.params.join('&')}` : ''} → ${rec.status} ${rec.shape || '非 JSON'}`));
+          log(`📡 共 ${records.length} 条，长按日志可复制发回`);
+          toast(`录到 ${records.length} 条接口`, 'ok');
+        }).catch(err => log(`📡 录接口出错：${String(err && err.message || err)}`));
+      });
+    }
+
     if (ui.ssDiag) {
       ui.ssDiag.addEventListener('click', () => {
         try {
           const shape = (typeof SiteKit !== 'undefined' && SiteKit.skeleton) ? SiteKit.skeleton(document).join(' / ') : '';
           log(shape ? `🧭 本页结构：${shape}` : '🧭 本页没扫到像目录 / 列表的结构');
+          if (typeof Diagnostic !== 'undefined') log(Diagnostic.rulesReport(ui.site || 'yuketang'));
           // 面板默认停在「运行」页，日志区在另一页：不给个提示等于点了没反应
           toast('结构已写进日志页', 'ok');
         } catch (err) {
@@ -7218,6 +7236,7 @@
         if (ui.brandTitle) ui.brandTitle.textContent = `${label}助手`;
         // 副标题保留版本号：换平台只换站名，别把版本一起吞掉（面板冒烟测试按这行判版本是否渲染）
         if (ui.brandSub) ui.brandSub.textContent = `${sub} · v${Config.version}`;
+        ui.site = siteId;
         if (ui.dock) ui.dock.dataset.site = siteId;
         if (ui.siteStrip) {
           ui.siteStrip.hidden = !(page || action);
@@ -16960,6 +16979,149 @@ ${draftText}`;
       docNextMode: 'content',
       // 学习通用 2 倍速经常出现「看完了但计时没走」，站点自己的判定只认 1 倍
       rateCap: 1
+    }
+  };
+
+  // 探针：只收「以后修版本用得上」的那几样——页面认到哪个选择器、接口路径、JSON 的字段骨架。
+  // 不记 header / cookie / 请求体 / 字段值：那些和修 bug 无关，记下来只会变成泄露风险。
+  const Diagnostic = {
+    domains: ['yuketang.cn', 'gdufemooc.cn', 'xuetangx.com', 'icve.com.cn', 'chaoxing.com'],
+    // 只留课程/目录/任务点这类接口，埋点、心跳、广告一律不进
+    pathHint: /(course|chapter|knowledge|work|exam|cell|module|progress|preview|card|homework|resource|study|list)/i,
+    selectorKeys: ['catalogLink', 'videoHost', 'question', 'stem', 'option', 'submit', 'submitOk', 'richText', 'docNext'],
+    active: false,
+    // 只在探针开启期间把记录转给当前这一轮；不开启时这个钩子是空转，页面开销等于零
+    __sink: null,
+    emit(rec) {
+      if (!Diagnostic.active || typeof Diagnostic.__sink !== 'function') return;
+      try { Diagnostic.__sink(rec); } catch (_) { /* 记录出错绝不影响页面 */ }
+    },
+
+    // 类型骨架：数组只报长度和第一项的键，字符串只报 string——值一个都不留
+    shape(value, depth) {
+      const d = depth || 0;
+      if (d > 4) return '…';
+      if (value === null || value === undefined) return 'null';
+      if (Array.isArray(value)) return value.length ? [Diagnostic.shape(value[0], d + 1)] : [];
+      if (typeof value === 'object') {
+        const out = {};
+        Object.keys(value).slice(0, 24).forEach(key => { out[key] = Diagnostic.shape(value[key], d + 1); });
+        return out;
+      }
+      if (typeof value === 'string') return 'string';
+      return typeof value;
+    },
+
+    // 站内 + 像课程接口才收；query 只留参数名，值一律不带
+    urlOf(raw) {
+      let url = null;
+      try { url = new URL(String(raw || ''), location.href); } catch (_) { return null; }
+      const host = String(url.hostname || '').toLowerCase();
+      if (!Diagnostic.domains.some(d => host === d || host.endsWith(`.${d}`))) return null;
+      if (!Diagnostic.pathHint.test(url.pathname + url.search)) return null;
+      return { path: url.pathname, params: Array.from(url.searchParams.keys()).slice(0, 12) };
+    },
+
+    // 哪条选择器还活着、哪条已经 0 命中：真机日志里最有用的一行
+    rulesReport(siteId) {
+      const rules = (typeof SiteRules !== 'undefined' && SiteRules[siteId]) || null;
+      if (!rules) return `🧩 未知平台 ${siteId}`;
+      const parts = [];
+      Diagnostic.selectorKeys.forEach(key => {
+        const sel = rules[key];
+        if (!sel) return;
+        let count = -1;
+        try { count = document.querySelectorAll(sel).length; } catch (_) { count = -1; }
+        parts.push(`${key} ${count < 0 ? '选择器无效' : count}${count === 0 ? ' ✗' : ''}`);
+      });
+      return parts.length ? `🧩 选择器命中：${parts.join(' / ')}` : '🧩 这个站点没有登记选择器';
+    },
+
+    // 收一条：同路径同状态只留第一条，最多 40 条，落库前就把值换成类型
+    sink(records, seen) {
+      return rec => {
+        if (!Diagnostic.active || records.length >= 40) return;
+        const key = `${rec.path}|${rec.status}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        let shape = '';
+        if (rec.body) {
+          try { shape = JSON.stringify(Diagnostic.shape(JSON.parse(rec.body), 0)); } catch (_) { shape = '解析失败'; }
+          if (shape.length > 900) shape = `${shape.slice(0, 900)}…`;
+        }
+        records.push({ path: rec.path, params: rec.params, status: rec.status, shape });
+      };
+    },
+
+    // 录 N 秒：fetch 与 XHR 都包一层，原样透传，只往旁边抄一份路径和字段骨架
+    async probe(opts) {
+      const o = opts || {};
+      const seconds = Math.max(1, Math.min(180, Number(o.seconds) || 60));
+      // 默认在地面窗口（unsafeWindow）上挂；测 iframe 里的接口可以传 o.win
+      const win = o.win || ((typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window);
+      const records = [];
+      Diagnostic.__sink = Diagnostic.sink(records, new Set());
+      Diagnostic.active = true;
+      Diagnostic.install(win);
+      await Utils.sleep(seconds * 1000);
+      Diagnostic.active = false;
+      Diagnostic.__sink = null;
+      return records;
+    },
+
+    install(win) {
+      if (!win || win.__yktProbe) return false;
+      try {
+        const origFetch = win.fetch;
+        if (typeof origFetch === 'function') {
+          win.fetch = function patchedFetch() {
+            const args = arguments;
+            const promise = origFetch.apply(win, args);
+            try {
+              const input = args[0];
+              const raw = typeof input === 'string' ? input : String((input && input.url) || '');
+              const rec = Diagnostic.urlOf(raw);
+              if (rec) {
+                promise.then(res => {
+                  try {
+                    const type = String((res.headers && res.headers.get && res.headers.get('content-type')) || '');
+                    if (!/json/i.test(type)) { Diagnostic.emit(Object.assign({}, rec, { status: res.status })); return; }
+                    res.clone().text().then(text => {
+                      Diagnostic.emit(Object.assign({}, rec, { status: res.status, body: text.length < 200000 ? text : '' }));
+                    }).catch(() => Diagnostic.emit(Object.assign({}, rec, { status: res.status })));
+                  } catch (_) { /* 读不到就算了，不影响页面 */ }
+                }).catch(() => { /* 请求本身失败和探针无关 */ });
+              }
+            } catch (_) { /* 包一层出错绝不影响原请求 */ }
+            return promise;
+          };
+        }
+        const XHR = win.XMLHttpRequest;
+        if (XHR && XHR.prototype) {
+          const origOpen = XHR.prototype.open;
+          const origSend = XHR.prototype.send;
+          XHR.prototype.open = function patchedOpen(method, url) {
+            try { this.__yktUrl = url; } catch (_) { /* ignore */ }
+            return origOpen.apply(this, arguments);
+          };
+          XHR.prototype.send = function patchedSend() {
+            try {
+              this.addEventListener('load', () => {
+                try {
+                  const rec = Diagnostic.urlOf(this.__yktUrl);
+                  if (!rec) return;
+                  const type = String(this.getResponseHeader('content-type') || '');
+                  const body = /json/i.test(type) && this.responseText && this.responseText.length < 200000 ? this.responseText : '';
+                  Diagnostic.emit(Object.assign({}, rec, { status: this.status, body }));
+                } catch (_) { /* ignore */ }
+              });
+            } catch (_) { /* ignore */ }
+            return origSend.apply(this, arguments);
+          };
+        }
+        win.__yktProbe = true;
+      } catch (_) { return false; }
+      return true;
     }
   };
 
