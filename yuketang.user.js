@@ -3311,6 +3311,55 @@
     }
     .dev-strip .ss-btn { padding: 2px 7px; font-size: 11px; }
     .dev-strip .ss-btn.on { color: var(--text); border-color: var(--acc); background: color-mix(in srgb, var(--acc) 18%, transparent); }
+    /* 取证会话：录着的时候就把计时、条数、抓到的请求摆在眼前，不用猜 60 秒到了没有 */
+    .probe-sheet {
+      flex: none;
+      margin: -2px 14px 8px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--card);
+      overflow: hidden;
+    }
+    .probe-sheet[hidden] { display: none; }
+    .probe-sheet .ps-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--line);
+      font-size: 12px;
+    }
+    .probe-sheet .ps-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--acc);
+      flex: 0 0 auto;
+      animation: ps-blink 1.1s steps(2, start) infinite;
+    }
+    .probe-sheet.is-stopped .ps-dot { background: var(--ok); animation: none; }
+    @keyframes ps-blink { 50% { opacity: .2; } }
+    .probe-sheet .ps-title { color: var(--text); font-weight: 600; }
+    .probe-sheet .ps-meta { color: var(--soft); font-variant-numeric: tabular-nums; }
+    .probe-sheet .ps-spacer { flex: 1 1 auto; }
+    .probe-sheet .ps-btn { padding: 2px 8px; font-size: 11px; border-radius: 6px; cursor: pointer; border: 1px solid var(--line); background: transparent; color: var(--soft); }
+    .probe-sheet .ps-btn:hover { color: var(--text); border-color: var(--acc); }
+    .probe-sheet .ps-btn[hidden] { display: none; }
+    .probe-sheet .ps-btn.primary { color: var(--text); border-color: var(--acc); background: color-mix(in srgb, var(--acc) 16%, transparent); }
+    .probe-sheet .ps-list { max-height: 204px; overflow: auto; padding: 3px 0; }
+    .probe-sheet .ps-row {
+      display: grid;
+      grid-template-columns: 42px 40px 1fr 30px;
+      gap: 6px;
+      padding: 1.5px 10px;
+      line-height: 1.5;
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--soft);
+    }
+    .probe-sheet .ps-row .ps-st.ok { color: var(--ok); }
+    .probe-sheet .ps-row .ps-st.bad { color: var(--warn); }
+    .probe-sheet .ps-row .ps-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .probe-sheet .ps-empty { padding: 10px; font-size: 12px; color: var(--faint); text-align: center; }
+    .probe-sheet .ps-foot { padding: 6px 10px; border-top: 1px solid var(--line); font-size: 11px; color: var(--faint); }
 
     @media (prefers-reduced-motion: reduce) {
       .dock *, .dock *::before, .dock *::after {
@@ -3362,10 +3411,26 @@
       <div class="dev-strip" id="dev-strip" hidden>
         <span class="dv-tag">开发</span>
         <button type="button" class="ss-btn" id="dv-diag" title="把这一页的结构、每条选择器在每层 iframe 里命中几个写进日志">诊断</button>
-        <button type="button" class="ss-btn" id="dv-probe" title="全量取证 60 秒：请求原文（token 打码）+ 页面快照，录完自动导出">取证</button>
+        <button type="button" class="ss-btn" id="dv-probe" title="全量取证：同站全部请求（token 打码）+ 页面快照；什么时候停由你点，录的过程中能实时看到抓到了什么">取证</button>
         <button type="button" class="ss-btn" id="dv-pick" title="点一下页面上的元素，把它像哪条规则、选择器怎么写进日志">拾取</button>
         <button type="button" class="ss-btn" id="dv-fixture" title="把本页裁成一份能直接放进回归测试的 HTML 夹具">夹具</button>
         <button type="button" class="ss-btn" id="dv-auto" aria-pressed="true" title="出错时自动采一份结构证据，和日志一起推到飞书；没配 webhook 就只写本地日志">自动诊断 开</button>
+      </div>
+
+      <div class="probe-sheet" id="probe-sheet" hidden>
+        <div class="ps-head">
+          <span class="ps-dot" aria-hidden="true"></span>
+          <span class="ps-title" id="ps-title">取证中</span>
+          <span class="ps-meta" id="ps-time">00:00</span>
+          <span class="ps-meta" id="ps-count">0 条</span>
+          <span class="ps-meta" id="ps-size">0 KB</span>
+          <span class="ps-spacer"></span>
+          <button type="button" class="ps-btn primary" id="ps-stop">停止并导出</button>
+          <button type="button" class="ps-btn" id="ps-again" hidden>再导一次</button>
+          <button type="button" class="ps-btn" id="ps-close" hidden>关闭</button>
+        </div>
+        <div class="ps-list" id="ps-list"><div class="ps-empty">正在等第一条请求…</div></div>
+        <div class="ps-foot" id="ps-foot">录多久你自己定：看够了就点「停止并导出」，不用守着 60 秒。</div>
       </div>
 
       <div class="view-switch" role="tablist" aria-label="面板视图">
@@ -4071,6 +4136,16 @@
       devStrip: q('#dev-strip'),
       dvDiag: q('#dv-diag'),
       dvProbe: q('#dv-probe'),
+      probeSheet: q('#probe-sheet'),
+      psTitle: q('#ps-title'),
+      psTime: q('#ps-time'),
+      psCount: q('#ps-count'),
+      psSize: q('#ps-size'),
+      psList: q('#ps-list'),
+      psFoot: q('#ps-foot'),
+      psStop: q('#ps-stop'),
+      psAgain: q('#ps-again'),
+      psClose: q('#ps-close'),
       dvPick: q('#dv-pick'),
       dvFixture: q('#dv-fixture'),
       dvAuto: q('#dv-auto'),
@@ -7252,23 +7327,129 @@
       });
     }
 
-    // 取证：全量录 60 秒——同站所有请求原文（token 类参数打码）+ 页面与 iframe 的 HTML 快照，录完导出
+    // 取证：开始与结束都由人定（点「停止并导出」才收），录的过程中面板里直接摆出计时、条数与抓到的请求。
+    // 过去是固定 60 秒自动结束：既看不到还剩多久，也不知道这 60 秒到底抓到了什么。
     if (ui.dvProbe) {
+      let probeTimer = null;
+      let probeSession = null;
+      let probeBag = null;
+      const pad2 = n => String(n).padStart(2, '0');
+      const mmss = sec => `${pad2(Math.floor(Math.max(0, sec) / 60))}:${pad2(Math.max(0, sec) % 60)}`;
+      const kbText = bytes => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(0, Math.round(bytes / 1024))} KB`);
+      // 预览里只留路径，完整的 URL（含参数）挂在 title 上，鼠标悬停才展开
+      const shortPath = path => {
+        const cut = String(path || '').replace(/^https?:\/\/[^/]+/, '');
+        return cut.length > 46 ? `…${cut.slice(-45)}` : (cut || '（无路径）');
+      };
+      const rowOf = rec => {
+        const row = document.createElement('div');
+        row.className = 'ps-row';
+        const t = document.createElement('span');
+        t.textContent = mmss(probeSession ? Math.round((rec.t - probeSession.at) / 1000) : 0);
+        const method = document.createElement('span');
+        method.textContent = String(rec.method || 'GET').slice(0, 4).toUpperCase();
+        const path = document.createElement('span');
+        path.className = 'ps-path';
+        path.textContent = shortPath(rec.path || rec.url);
+        path.title = String(rec.url || rec.path || '');
+        const st = document.createElement('span');
+        const code = Number(rec.status) || 0;
+        st.className = `ps-st ${code >= 200 && code < 400 ? 'ok' : 'bad'}`;
+        st.textContent = code ? String(code) : '—';
+        row.append(t, method, path, st);
+        return row;
+      };
+      const paintMeta = () => {
+        const s = probeSession;
+        const bag = probeBag;
+        if (ui.psTime) ui.psTime.textContent = mmss(s ? Diagnostic.captureSeconds(s) : (bag ? bag.seconds : 0));
+        if (ui.psCount) ui.psCount.textContent = `${s ? s.records.length : (bag ? bag.records.length : 0)} 条`;
+        if (ui.psSize) ui.psSize.textContent = kbText(s ? s.bytes : 0);
+        if (ui.dvProbe && s) ui.dvProbe.textContent = `取证 ${mmss(Diagnostic.captureSeconds(s))}`;
+        else if (ui.dvProbe) ui.dvProbe.textContent = '取证';
+      };
+      const exportBag = bag => {
+        const kb = Math.round(String((bag.snapshot && bag.snapshot.html) || '').length / 1024);
+        log(`📦 取证：${bag.records.length} 条请求 / ${bag.seconds} 秒，页面 ${kb} KB，iframe ${(bag.snapshot && bag.snapshot.frames || []).length} 个`);
+        if (bag.snapshot && bag.snapshot.rules) log(bag.snapshot.rules);
+        bag.records.slice(0, 12).forEach(rec => log(`📡 ${rec.method || 'GET'} ${rec.path} → ${rec.status}${rec.contentType ? ` ${rec.contentType}` : ''}`));
+        const saved = Diagnostic.download(bag);
+        if (saved.ok) {
+          log(`📦 已导出 ${saved.name}（${Math.round(saved.bytes / 1024)} KB）`);
+          toast('取证包已导出', 'ok');
+          if (ui.psFoot) ui.psFoot.textContent = `已导出 ${saved.name}（${Math.round(saved.bytes / 1024)} KB）；要再来一份点「再导一次」。`;
+          return saved;
+        }
+        log(`⚠️ 导出失败：${saved.error}；日志摘要仍可复制发回`);
+        if (ui.psFoot) ui.psFoot.textContent = `导出失败：${saved.error}；可以先复制日志摘要。`;
+        return saved;
+      };
+      const stopProbe = why => {
+        if (!probeSession) return;
+        if (probeTimer) { clearInterval(probeTimer); probeTimer = null; }
+        try { probeBag = Diagnostic.stopCapture(); } catch (err) {
+          probeBag = null;
+          log(`📦 取证收尾出错：${String((err && err.message) || err)}`);
+        }
+        probeSession = null;
+        if (ui.probeSheet) ui.probeSheet.classList.add('is-stopped');
+        if (ui.psTitle) ui.psTitle.textContent = why === 'user' ? '已停止' : `已停止（${why}）`;
+        if (ui.psStop) ui.psStop.hidden = true;
+        if (ui.psClose) ui.psClose.hidden = false;
+        if (ui.psAgain) ui.psAgain.hidden = false;
+        if (ui.dvProbe) ui.dvProbe.textContent = '取证';
+        paintMeta();
+        if (!probeBag) return;
+        if (probeBag.full && why === 'user') log(`ℹ️ 这次已经到过上限（${probeBag.full === 'count' ? '条数' : '体积'}），再往后的请求没收进来`);
+        exportBag(probeBag);
+      };
+      const startProbe = () => {
+        if (!ui.probeSheet) return;
+        ui.probeSheet.hidden = false;
+        ui.probeSheet.classList.remove('is-stopped');
+        if (ui.psTitle) ui.psTitle.textContent = '取证中';
+        if (ui.psStop) ui.psStop.hidden = false;
+        if (ui.psClose) ui.psClose.hidden = true;
+        if (ui.psAgain) ui.psAgain.hidden = true;
+        if (ui.psFoot) ui.psFoot.textContent = '录多久你自己定：看够了就点「停止并导出」，不用守着 60 秒。';
+        if (ui.psList) ui.psList.innerHTML = '<div class="ps-empty">正在等第一条请求…</div>';
+        probeBag = null;
+        probeSession = Diagnostic.startCapture({
+          limit: 400,
+          onRecord: rec => {
+            if (!ui.psList) return;
+            const empty = ui.psList.querySelector('.ps-empty');
+            if (empty) empty.remove();
+            ui.psList.appendChild(rowOf(rec));
+            // 预览只留最近 200 行，录一小时也不会把面板撑爆；导出的是全部
+            while (ui.psList.children.length > 200) ui.psList.removeChild(ui.psList.firstElementChild);
+            if (ui.psList.scrollHeight - ui.psList.scrollTop - ui.psList.clientHeight < 40) {
+              ui.psList.scrollTop = ui.psList.scrollHeight;
+            }
+          }
+        });
+        paintMeta();
+        probeTimer = setInterval(() => {
+          paintMeta();
+          // 到上限就自动收尾导出，别让人以为还在录 —— 但要说清是上限而不是自己点的
+          if (probeSession && probeSession.full) stopProbe(probeSession.full === 'count' ? '条数已到上限' : '体积已到上限');
+        }, 1000);
+        log('📦 取证开始：同站全部请求 + 页面快照；token / cookie 打码，只存本机');
+        toast('开始取证：录多久都行，看够了点「停止并导出」', 'ok');
+      };
       ui.dvProbe.addEventListener('click', () => {
         if (typeof Diagnostic === 'undefined') return;
         if (!(typeof DevMode !== 'undefined' && DevMode.on)) { toast('开发者模式没开', 'warn'); return; }
-        if (Diagnostic.active) { toast('正在录，等它自己停', 'warn'); return; }
-        toast('开始全量取证 60 秒，录完自动导出', 'ok');
-        Diagnostic.probeAll({ seconds: 60 }).then(bag => {
-          const kb = Math.round(String(bag.snapshot.html || '').length / 1024);
-          log(`📦 取证：${bag.records.length} 条请求，页面 ${kb} KB，iframe ${bag.snapshot.frames.length} 个`);
-          if (bag.snapshot.rules) log(bag.snapshot.rules);
-          bag.records.slice(0, 12).forEach(rec => log(`📡 ${rec.method || 'GET'} ${rec.path} → ${rec.status}${rec.contentType ? ` ${rec.contentType}` : ''}`));
-          const saved = Diagnostic.download(bag);
-          if (saved.ok) { log(`📦 已导出 ${saved.name}（${Math.round(saved.bytes / 1024)} KB）`); toast('取证包已导出', 'ok'); }
-          else log(`⚠️ 导出失败：${saved.error}；日志摘要仍可复制发回`);
-        }).catch(err => log(`📦 取证出错：${String(err && err.message || err)}`));
+        if (Diagnostic.capture) {
+          if (ui.probeSheet) ui.probeSheet.hidden = false;
+          toast('已经在录了，点「停止并导出」收尾', 'warn');
+          return;
+        }
+        startProbe();
       });
+      if (ui.psStop) ui.psStop.addEventListener('click', () => stopProbe('user'));
+      if (ui.psClose) ui.psClose.addEventListener('click', () => { if (ui.probeSheet) ui.probeSheet.hidden = true; });
+      if (ui.psAgain) ui.psAgain.addEventListener('click', () => { if (probeBag) exportBag(probeBag); });
     }
 
     // 拾取：点页面上任意元素，回答「它像哪条规则、选择器怎么写」。拾一次自动退出，免得一直拦点击。
@@ -17343,26 +17524,67 @@ ${draftText}`;
       return out;
     },
 
-    // 全量取证：录 N 秒 + 页面快照，返回一份可以直接落盘的证据包
-    async probeAll(opts) {
+    // 取证改成「会话」：什么时候开始、什么时候停由人决定，录的过程中能实时看到抓到了什么。
+    // 过去的 probeAll 固定 60 秒，界面既不显示还剩多久、也看不到内容，只能录完再看——真机上很难对准时机。
+    capture: null,
+    startCapture(opts) {
       const o = opts || {};
-      const seconds = Math.max(1, Math.min(180, Number(o.seconds) || 60));
       const win = o.win || ((typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window);
-      const records = [];
-      let bytes = 0;
+      const limit = Math.max(10, Math.min(2000, Number(o.limit) || 400));
+      const maxBytes = Math.max(256 * 1024, Number(o.maxBytes) || 12 * 1024 * 1024);
+      const session = {
+        at: Date.now(),
+        win,
+        records: [],
+        bytes: 0,
+        limit,
+        maxBytes,
+        full: '',
+        onRecord: typeof o.onRecord === 'function' ? o.onRecord : null
+      };
       Diagnostic.__sink = rec => {
-        if (records.length >= 300) return;
+        if (session.records.length >= session.limit) { session.full = 'count'; return; }
         const size = String(rec.body || '').length + String(rec.requestBody || '').length;
-        if (bytes + size > 12 * 1024 * 1024) return;
-        bytes += size;
-        records.push(Object.assign({ t: Date.now() }, rec));
+        if (session.bytes + size > session.maxBytes) { session.full = 'bytes'; return; }
+        session.bytes += size;
+        const item = Object.assign({ t: Date.now() }, rec);
+        session.records.push(item);
+        if (session.onRecord) { try { session.onRecord(item, session); } catch (_) { /* 预览坏了不影响录制 */ } }
       };
       Diagnostic.active = true;
       Diagnostic.install(win, true);
-      await Utils.sleep(seconds * 1000);
+      Diagnostic.capture = session;
+      return session;
+    },
+    // 秒数：界面每秒问一次，不用自己算
+    captureSeconds(session) {
+      const s = session || Diagnostic.capture;
+      if (!s) return 0;
+      return Math.max(0, Math.round((Date.now() - s.at) / 1000));
+    },
+    captureBytes(session) {
+      const s = session || Diagnostic.capture;
+      return s ? s.bytes : 0;
+    },
+    stopCapture(win) {
+      const session = Diagnostic.capture;
       Diagnostic.active = false;
       Diagnostic.__sink = null;
-      return { records, snapshot: Diagnostic.snapshot(win), seconds };
+      Diagnostic.capture = null;
+      if (!session) return null;
+      const w = win || session.win;
+      let snapshot = null;
+      try { snapshot = Diagnostic.snapshot(w); } catch (_) { snapshot = null; }
+      return { records: session.records, snapshot, seconds: Math.max(1, Math.round((Date.now() - session.at) / 1000)), full: session.full || '' };
+    },
+    // 老的定时口径保留给脚本内其它调用方：录 N 秒就停
+    async probeAll(opts) {
+      const o = opts || {};
+      const seconds = Math.max(1, Math.min(180, Number(o.seconds) || 60));
+      const session = Diagnostic.startCapture({ win: o.win, limit: o.limit, maxBytes: o.maxBytes });
+      await Utils.sleep(seconds * 1000);
+      const bag = Diagnostic.stopCapture(session.win) || { records: [], snapshot: null, seconds };
+      return Object.assign({ seconds }, bag);
     },
 
     // 落盘：Blob + a[download]，不进任何服务器
