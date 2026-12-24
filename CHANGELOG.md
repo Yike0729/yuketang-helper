@@ -1,3 +1,14 @@
+## 4.20.37
+
+按 2026-12-24 真机取证回填润尼尔实训平台列表结构，并修掉取证抓不到同站请求的问题。自动播放与时长记账仍未接入。
+
+- **列表结构按真机 DOM 回填**：资源表 `#div_list_detail tbody tr`，视频行 `button[data-type="video"]`，文档行 `a[download]` / `a[data-href]`（PDF 走 `data-href`）；完成态读 `data-passed="1"`，进度列 `.learn-progress`，`traineeId` 取隐藏域，「确认已学完」按钮 `.contentComplete`。夹具快照：24 行 = 9 视频 + 15 文档。
+- **修取证 `records=0`**：探针域名白名单原本只含雨课堂/学堂在线/职教云/学习通，`ntvu.edu.cn` 不在内，同站 XHR/fetch 被 `deepOf` 直接滤成 null——请求发了也不记录。已补进白名单。
+- **快照单列外部 script 清单**：slimHtml 会删掉 `<script>` 标签，站点统计/记账脚本的路径此前留不下来；现在 `out.scripts` 单独存一份去重后的 `.js` src。
+- **取证补 WebSocket 采集**：CSP 放开 `ws/wss`，少数站点把心跳/记账走 WebSocket；现有钩子只拦 fetch/XHR。新增包一层 `WebSocket`，记连接地址与收发消息片段（出站 `send` 必记，入站走 `message` 监听）。
+- 仍缺：播放器弹窗（fancybox + ckplayer X）打开后的 DOM 与 `video` 来源、时长记账接口/参数、「确认已学完」解锁条件。需要在播放器打开、视频播放中再取一次证。
+- 回归：`check-ntvu-shell` 扩到 36 条（真机夹具计数 + 完成态 + 域名白名单 + script 清单 + WS 钩子）。
+
 ## 4.20.36
 
 新接入润尼尔实验室安全实训平台（南通职业大学 `sysx.ntvu.edu.cn/ept`），这一版只到「识别 + 挂面板取证」，**自动播放和时长记账还没做**。
