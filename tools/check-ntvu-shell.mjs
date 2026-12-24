@@ -90,7 +90,8 @@ const stubs = {
   SiteKit: {
     click: () => true,
     text: el => el ? String(el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim() : '',
-    until: async () => true
+    until: async () => true,
+    visible: () => true
   },
   document: dom.window.document,
   window: dom.window,
@@ -130,6 +131,21 @@ const partialP = partialVideo && Ntvu.parseProgress(partialVideo.progress);
 ok('parseProgress 解析视频进度', partialP && partialP.require === 10, partialVideo && partialVideo.progress);
 const doneDoc = docRows.find(r => /已完成/.test(r.progress || ''));
 ok('文档「已完成」判通过', Boolean(doneDoc) && Ntvu.isPassed(doneDoc), doneDoc && doneDoc.progress);
+// data-passed=1 属性兜底：进度文本缺失时也认通过（不只依赖文本）
+ok('data-passed=1 属性兜底判通过', Ntvu.isPassed({ passed: true, progress: '', el: null }));
+ok('空行未通过', !Ntvu.isPassed({ passed: false, progress: '', el: null }));
+// 弹窗试题检测：无答题框时为 false，插入 .pdialog 后为 true
+ok('无答题框时 hasPraxis=false', Ntvu.hasPraxis(fDoc) === false);
+const dlg = fDoc.createElement('div');
+dlg.className = 'pdialog';
+fDoc.body.appendChild(dlg);
+ok('出现 .pdialog 时 hasPraxis=true', Ntvu.hasPraxis(fDoc) === true);
+ok('closePopups 兜底关闭函数存在', typeof Ntvu.closePopups === 'function');
+// 运行汇总与稳健性兜底（源码口径，不在测试里跑满真实等待）
+ok('开跑前汇总视频预计时长', /视频合计需挂约/.test(src));
+ok('进度有进展才续期超时', /deadline = Date.now\(\) \+ baseCap/.test(src));
+ok('进度回退当场报出', /进度回退/.test(src));
+ok('答题弹窗停下交人工', /出现答题弹窗，需人工作答/.test(src));
 // traineeId hidden
 ok('页面带 traineeId 隐藏域', fDoc.querySelector('input[name="traineeId"]')?.value === '17197');
 // 确认已学完按钮
