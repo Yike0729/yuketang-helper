@@ -141,6 +141,13 @@ dlg.className = 'pdialog';
 fDoc.body.appendChild(dlg);
 ok('出现 .pdialog 时 hasPraxis=true', Ntvu.hasPraxis(fDoc) === true);
 ok('closePopups 兜底关闭函数存在', typeof Ntvu.closePopups === 'function');
+// 自检：ntvu 走专用解析，目录数对齐 Ntvu.rows（不被通用 a 链接 scan 漏扫）
+const fBuilt = new Function(
+  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'SiteKit', 'document', 'window', 'location',
+  `${obj('SiteRules')}\n${obj('MultiTask')}\n${obj('Ntvu')}\nreturn { SiteRules, MultiTask, Ntvu };`
+)(stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack, stubs.Solver, stubs.SiteKit, fDoc, fDom.window, fDom.window.location);
+const inspectTxt = fBuilt.MultiTask.inspect('ntvu', 'learn-list');
+ok('自检目录数对齐专用解析（24 节/未完成 9）', /目录 24 节/.test(inspectTxt) && /未完成 9 节/.test(inspectTxt), inspectTxt);
 // 运行汇总与稳健性兜底（源码口径，不在测试里跑满真实等待）
 ok('开跑前汇总视频预计时长', /视频合计需挂约/.test(src));
 ok('进度有进展才续期超时', /deadline = Date.now\(\) \+ baseCap/.test(src));
