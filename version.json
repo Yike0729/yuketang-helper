@@ -1,5 +1,5 @@
 {
-  "version": "4.20.38",
-  "notes": "4.20.38 取证快照补内联脚本文本采集：老站播放绑定/记账调用常在页面内联 script 里，slimHtml 原本整段删掉，现单列 inlineScripts（去重、截断、60KB 兜底）。润尼尔播放器弹窗与时长记账接口仍待二次取证，自动播放尚未接入。",
+  "version": "4.20.39",
+  "notes": "4.20.39 润尼尔实训平台接入自动刷时长：按真机取证摸清 refreshStatus/updateUsedTime 两条记账接口，前端按真实停留秒累计、倍速无效锁 1 倍；脚本逐个点开视频/文档、等记满分钟再换下一个，全部完成后提交。脚本不自己拼心跳，记账由站点前端定时器上报。",
   "page": "https://github.com/Yike0729/yuketang-helper/releases/latest"
 }

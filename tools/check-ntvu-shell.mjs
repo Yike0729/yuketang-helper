@@ -71,9 +71,9 @@ const planStart = src.indexOf('plan(siteId, page) {');
 const planEnd = src.indexOf('const picked =', planStart);
 const planSlice = src.slice(planStart, planEnd);
 ok('plan 表有 ntvu 条目', /ntvu: \{/.test(planSlice));
-ok('learn-list 引导文案说先取证', /先取证|取证/.test(planSlice) && /自动播放待适配|尚未适配/.test(planSlice));
+ok('learn-list 引导文案指向开始刷课并说明按秒记账', /开始刷课/.test(planSlice) && /停留秒|倍速无效/.test(planSlice));
 
-// ⑤ MultiTask.run('ntvu') 短路返回，不空转缺省步骤
+// ⑤ 抽取 SiteRules / SiteKit / MultiTask / Ntvu，跑 ntvu 专用流程
 const obj = name => {
   const s = src.indexOf(`  const ${name} = {`);
   if (s < 0) throw new Error('未找到模块 ' + name);
@@ -87,45 +87,49 @@ const stubs = {
   Config: { playbackRate: 2 },
   FontCrack: { decodeElement: () => ({ ok: false }) },
   Solver: { buildTextPrompt: t => t, askAI: async () => '' },
+  SiteKit: {
+    click: () => true,
+    text: el => el ? String(el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim() : '',
+    until: async () => true
+  },
   document: dom.window.document,
   window: dom.window,
   location: dom.window.location
 };
 const built = new Function(
-  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'document', 'window', 'location',
-  `${obj('SiteRules')}\n${obj('MultiTask')}\nreturn { SiteRules, MultiTask };`
+  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'SiteKit', 'document', 'window', 'location',
+  `${obj('SiteRules')}\n${obj('MultiTask')}\n${obj('Ntvu')}\nreturn { SiteRules, MultiTask, Ntvu };`
 );
-const { SiteRules, MultiTask } = built(
-  stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack, stubs.Solver,
+const { SiteRules, MultiTask, Ntvu } = built(
+  stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack, stubs.Solver, stubs.SiteKit,
   stubs.document, stubs.window, stubs.location
 );
 
 ok('SiteRules.ntvu 非空（run 不会报未知平台）', Boolean(SiteRules.ntvu));
-const res = await MultiTask.run('ntvu', { submit: true });
-ok('run ntvu 短路返回 ok:false', res.ok === false, JSON.stringify(res));
-ok('返回文案说清先取证', /取证/.test(res.error || ''), res.error);
-ok('返回文案没走缺省「本平台还没实现」', !/本平台还没实现/.test(res.error || ''), res.error);
+ok('规则锁 1 倍速（rateCap=1）', SiteRules.ntvu.rateCap === 1, String(SiteRules.ntvu.rateCap));
 
 // ⑥ 真机列表页夹具（2026-12-24 取证 snapshot.html）：24 行，9 个视频按钮 + 15 个文档下载，完成态看 data-passed
 import { readFileSync as readFs } from 'node:fs';
 const fixture = readFs(new URL('./fixtures/ntvu-learn.html', import.meta.url), 'utf8');
 const fDom = new JSDOM(fixture, { url: 'https://sysx.ntvu.edu.cn/ept/manage/learn/?traineeId=17197' });
 const fDoc = fDom.window.document;
-const rows = fDoc.querySelectorAll('#div_list_detail tbody tr');
-ok('夹具共 24 行资源', rows.length === 24, String(rows.length));
-const videoBtns = fDoc.querySelectorAll(SiteRules.ntvu.jobs.video);
-const docLinks = fDoc.querySelectorAll(SiteRules.ntvu.jobs.read);
-ok('视频按钮数与真机一致（9）', videoBtns.length === 9, String(videoBtns.length));
-ok('文档下载数与真机一致（15）', docLinks.length === 15, String(docLinks.length));
-const passed = Array.from(rows).filter(r => r.getAttribute('data-passed') === '1').length;
-const todo = Array.from(rows).filter(r => r.getAttribute('data-passed') === '0').length;
+const ntvuRows = Ntvu.rows(fDoc);
+ok('夹具共 24 行资源', ntvuRows.length === 24, String(ntvuRows.length));
+const videoRows = ntvuRows.filter(r => r.kind === 'video');
+const docRows = ntvuRows.filter(r => r.kind === 'doc');
+ok('视频行解析出 9 个', videoRows.length === 9, String(videoRows.length));
+ok('文档行解析出 15 个', docRows.length === 15, String(docRows.length));
+const passed = ntvuRows.filter(r => r.passed).length;
+const todo = ntvuRows.filter(r => !Ntvu.isPassed(r));
 ok('data-passed=1 的已完成 15 行', passed === 15, String(passed));
-ok('data-passed=0 的未完成 9 行', todo === 9, String(todo));
-// 视频行 hidden type=4，文档行 type=1
-const videoTypes = fDoc.querySelectorAll('tr input[name="type"][value="4"]').length;
-const docTypes = fDoc.querySelectorAll('tr input[name="type"][value="1"]').length;
-ok('视频行 type=4 共 9', videoTypes === 9, String(videoTypes));
-ok('文档行 type=1 共 15', docTypes === 15, String(docTypes));
+ok('未完成 9 行', todo.length === 9, String(todo.length));
+// 进度解析：视频「x / 10 分」未完成；文档「已完成」判通过（DOM 属性 usedTime 不可靠，以进度文本为准）
+const partialVideo = videoRows.find(r => /\/ 10 分/.test(r.progress || ''));
+ok('未完成视频进度解析正确（x / 10 分）', partialVideo && !Ntvu.isPassed(partialVideo), partialVideo && partialVideo.progress);
+const partialP = partialVideo && Ntvu.parseProgress(partialVideo.progress);
+ok('parseProgress 解析视频进度', partialP && partialP.require === 10, partialVideo && partialVideo.progress);
+const doneDoc = docRows.find(r => /已完成/.test(r.progress || ''));
+ok('文档「已完成」判通过', Boolean(doneDoc) && Ntvu.isPassed(doneDoc), doneDoc && doneDoc.progress);
 // traineeId hidden
 ok('页面带 traineeId 隐藏域', fDoc.querySelector('input[name="traineeId"]')?.value === '17197');
 // 确认已学完按钮
