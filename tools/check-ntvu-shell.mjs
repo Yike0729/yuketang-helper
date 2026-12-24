@@ -135,6 +135,8 @@ ok('找到「确认已学完」按钮', Boolean(fDoc.querySelector(SiteRules.ntv
 ok('取证域名白名单含 ntvu.edu.cn', /'ntvu\.edu\.cn'/.test(src));
 ok('快照保留外部 script src 清单', /out\.scripts\.push/.test(src));
 ok('取证包有 scripts 字段', /scripts: \[\]/.test(src));
+ok('快照保留内联脚本文本（跳过带 src 的外部脚本）', /out\.inlineScripts\.push/.test(src) && /if \(s\.src\) return;/.test(src));
+ok('取证包有 inlineScripts 字段', /inlineScripts: \[\]/.test(src));
 ok('WebSocket 采集钩子已接', /win\.WebSocket = function/.test(src) && /wsDirection/.test(src));
 
 console.log(`\n文件 check-ntvu-shell：通过 ${pass} / 失败 ${fail}`);
