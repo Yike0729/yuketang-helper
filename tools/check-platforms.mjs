@@ -29,13 +29,14 @@ const ok = (name, cond, detail = '') => {
 const at = (host, path, search = '', hash = '') => ({ host, path, search, hash, href: `https://${host}${path}${search}${hash}` });
 
 // ---- 认站 ----
-ok('三个平台都注册上了', PlatformAdapters.length === 3 && Platform.all().length === 3, String(Platform.all().length));
+ok('四个平台都注册上了', PlatformAdapters.length === 4 && Platform.all().length === 4, String(Platform.all().length));
 ok('雨课堂域名认雨课堂', Platform.current(at('www.yuketang.cn', '/v2/web/index'))?.id === 'yuketang');
 ok('广外 MOOC 也归雨课堂', Platform.current(at('gdufemooc.cn', '/pro/lms/1'))?.id === 'yuketang');
 ok('学堂在线考试归雨课堂', Platform.current(at('examination.xuetangx.com', '/exam/1'))?.id === 'yuketang');
 ok('智慧职教 MOOC 认 icve', Platform.current(at('mooc.icve.com.cn', '/study/courseLearn/process.html'))?.id === 'icve');
 ok('职教云认 icve', Platform.current(at('zjy2.icve.com.cn', '/study/index.html'))?.id === 'icve');
 ok('学习通认 chaoxing', Platform.current(at('mooc1.chaoxing.com', '/mycourse/studentcourse'))?.id === 'chaoxing');
+ok('润尼尔实训认 ntvu', Platform.current(at('sysx.ntvu.edu.cn', '/ept/manage/learn/', '?traineeId=17197'))?.id === 'ntvu');
 ok('非目标站返回 null', Platform.current(at('www.bing.com', '/')) === null);
 ok('长得像但不是的平台不会被误认', Platform.current(at('yuketang.cn.evil.com', '/')) === null);
 ok('icve 之外的 icve 子域不误认', Platform.current(at('sso.icve.com.cn', '/sso/auth')) === null);
@@ -76,10 +77,11 @@ ok('没实现的钩子不抛异常，只返回 ok:false（雨课堂的播放钩�
 ok('已实现 detectPage 的适配器不带默认空壳', typeof icve.detectPage === 'function' && icve.detectPage(at('mooc.icve.com.cn', '/study/index.html')).kind !== 'other');
 
 // ---- 脚本侧接线 ----
-ok('@match 覆盖三个平台',
+ok('@match 覆盖各平台',
   /@match\s+\*:\/\/mooc\.icve\.com\.cn\/\*/.test(src)
   && /@match\s+\*:\/\/zjy2\.icve\.com\.cn\/\*/.test(src)
-  && /@match\s+\*:\/\/\*\.chaoxing\.com\/\*/.test(src));
+  && /@match\s+\*:\/\/\*\.chaoxing\.com\/\*/.test(src)
+  && /@match\s+\*:\/\/\*\.ntvu\.edu\.cn\//.test(src));
 ok('boot 里先认平台再挂面板', /const platform = Platform\.current\(\);/.test(src));
 ok('不在支持站点时不注入', /当前站点不在支持范围/.test(src));
 // 启动提示跟着页面走（雨课堂是刷课、职教云 v2 首页是进第一节），断言「接到了任务引擎」而不是某句固定文案
