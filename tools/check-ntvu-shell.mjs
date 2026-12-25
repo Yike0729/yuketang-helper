@@ -176,6 +176,19 @@ ok('提交确认框点确定按钮选择器', /layui-layer-btn0/.test(src));
   ok('提交确认框自动点到确定', submitted === true, String(submitted));
 }
 
+// Flash 占位兜底换原生 H5 video：老 ckplayer 退化到 swf，无 Flash 插件显示「不支持此插件」
+{
+  const h5 = fDoc.createElement('div');
+  h5.className = 'x-video';
+  h5.innerHTML = '<embed type="application/x-shockwave-flash" flashvars="variable=player&volume=0.5&video=%2Ffile%2Fresource%2Fe25b4206e89833c6e294bc8904770aea.MP4&playbackrate=1" src="/ept/s/js/index/ckplayer.swf">';
+  fDoc.body.appendChild(h5);
+  const replaced = Ntvu.replaceFlashPlayer(fDoc);
+  const v = h5.querySelector('video');
+  ok('Flash 占位替换为原生 video', replaced === true && Boolean(v), h5.innerHTML.slice(0, 90));
+  ok('video 直链解出 file/resource 绝对地址', Boolean(v) && /\/file\/resource\/e25b.*\.MP4$/.test(v.src), v && v.src);
+  ok('原生 video 静音自动播放内联', Boolean(v) && v.muted && v.autoplay && v.playsInline);
+}
+
 // ⑦ 取证通道：域名白名单、script 清单、WebSocket 钩子
 ok('取证域名白名单含 ntvu.edu.cn', /'ntvu\.edu\.cn'/.test(src));
 ok('快照保留外部 script src 清单', /out\.scripts\.push/.test(src));

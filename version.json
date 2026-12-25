@@ -1,5 +1,5 @@
 {
-  "version": "4.20.44",
-  "notes": "4.20.44 修润尼尔停止任务后告警打「⚠ undefined」：停止时正在跑最后一条未完成视频，返回结果缺 error 字段，面板把 undefined 当原因打出；现失败结果回带汇总文案，上层日志兜底回退汇总，不再出现 undefined。",
+  "version": "4.20.45",
+  "notes": "4.20.45 润尼尔 Flash 兜底换原生播放器：老 ckplayer 在现代浏览器退化到 Flash swf、显示「不支持此插件」，脚本把 Flash 占位替换成浏览器原生 H5 video（直链取自 flashvars，两条视频均 H.264/avc1 可解），静音自动播放；挂时长仍由站点定时器负责，不依赖播放器渲染。",
   "page": "https://github.com/Yike0729/yuketang-helper/releases/latest"
 }
