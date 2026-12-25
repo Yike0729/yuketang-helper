@@ -88,6 +88,24 @@ const stubs = {
   FontCrack: { decodeElement: () => ({ ok: false }) },
   Solver: { buildTextPrompt: t => t, askAI: async () => '' },
   Diagnostic: { note: () => true },
+  AnswerParser: {
+    parse(raw) {
+      const m = String(raw || '').match(/正确答案：\s*([A-F]|对|错)/);
+      if (!m) return null;
+      const v = m[1];
+      if (v === '对') return { kind: 'judge', truthy: true };
+      if (v === '错') return { kind: 'judge', truthy: false };
+      return { kind: 'letters', raw: v };
+    },
+    resolveJudgeIndex(texts, truthy) {
+      const yes = texts.findIndex(t => /正确|对/.test(t));
+      const no = texts.findIndex(t => /错误|错/.test(t));
+      if (yes >= 0 && no >= 0 && yes !== no) return truthy ? yes : no;
+      return truthy ? 0 : 1;
+    },
+    matchOptionIndex: () => -1,
+    extractPickText: () => ''
+  },
   SiteKit: {
     click: () => true,
     text: el => el ? String(el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim() : '',
@@ -99,11 +117,11 @@ const stubs = {
   location: dom.window.location
 };
 const built = new Function(
-  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'Diagnostic', 'SiteKit', 'document', 'window', 'location',
+  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'Diagnostic', 'SiteKit', 'AnswerParser', 'document', 'window', 'location',
   `${obj('SiteRules')}\n${obj('MultiTask')}\n${obj('Ntvu')}\nreturn { SiteRules, MultiTask, Ntvu };`
 );
 const { SiteRules, MultiTask, Ntvu } = built(
-  stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack, stubs.Solver, stubs.Diagnostic, stubs.SiteKit,
+  stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack, stubs.Solver, stubs.Diagnostic, stubs.SiteKit, stubs.AnswerParser,
   stubs.document, stubs.window, stubs.location
 );
 
@@ -144,9 +162,9 @@ ok('出现 .pdialog 时 hasPraxis=true', Ntvu.hasPraxis(fDoc) === true);
 ok('closePopups 兜底关闭函数存在', typeof Ntvu.closePopups === 'function');
 // 自检：ntvu 走专用解析，目录数对齐 Ntvu.rows（不被通用 a 链接 scan 漏扫）
 const fBuilt = new Function(
-  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'Diagnostic', 'SiteKit', 'document', 'window', 'location',
+  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'Diagnostic', 'SiteKit', 'AnswerParser', 'document', 'window', 'location',
   `${obj('SiteRules')}\n${obj('MultiTask')}\n${obj('Ntvu')}\nreturn { SiteRules, MultiTask, Ntvu };`
-)(stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack, stubs.Solver, stubs.Diagnostic, stubs.SiteKit, fDoc, fDom.window, fDom.window.location);
+)(stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack, stubs.Solver, stubs.Diagnostic, stubs.SiteKit, stubs.AnswerParser, fDoc, fDom.window, fDom.window.location);
 const inspectTxt = fBuilt.MultiTask.inspect('ntvu', 'learn-list');
 ok('自检目录数对齐专用解析（24 节/未完成 9）', /目录 24 节/.test(inspectTxt) && /未完成 9 节/.test(inspectTxt), inspectTxt);
 // 运行汇总与稳健性兜底（源码口径，不在测试里跑满真实等待）
@@ -242,6 +260,68 @@ ok('取证包有 scripts 字段', /scripts: \[\]/.test(src));
 ok('快照保留内联脚本文本（跳过带 src 的外部脚本）', /out\.inlineScripts\.push/.test(src) && /if \(s\.src\) return;/.test(src));
 ok('取证包有 inlineScripts 字段', /inlineScripts: \[\]/.test(src));
 ok('WebSocket 采集钩子已接', /win\.WebSocket = function/.test(src) && /wsDirection/.test(src));
+
+// ⑧ 考试答题页夹具（2026-12-25 取证 view 包：单选 156400 + 判断 156460）
+{
+  const examHtml = readFs(new URL('./fixtures/ntvu-exam.html', import.meta.url), 'utf8');
+  const eDom = new JSDOM(examHtml, { url: 'https://sysx.ntvu.edu.cn/ept/manage/examcenter/content?examineeId=6300&examineeDetailId=1583' });
+  const eDoc = eDom.window.document;
+  const eBuilt = new Function(
+    'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'Diagnostic', 'SiteKit', 'AnswerParser', 'document', 'window', 'location',
+    `${obj('SiteRules')}\n${obj('MultiTask')}\n${obj('Ntvu')}\nreturn { SiteRules, MultiTask, Ntvu };`
+  )(stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack, stubs.Solver, stubs.Diagnostic, stubs.SiteKit, stubs.AnswerParser, eDoc, eDom.window, eDom.window.location);
+  const EN = eBuilt.Ntvu;
+
+  const menu = EN.examMenu(eDoc);
+  ok('考试题单读出 2 题', menu.length === 2, String(menu.length));
+  ok('题单题型识别为单选/判断', menu[0].type === 'SingleSelection' && menu[1].type === 'Judgement', menu.map(m => m.type).join(','));
+  ok('题单序号与 rel 对齐', menu[0].id === '156400' && menu[1].id === '156460' && menu[0].index === 1 && menu[1].index === 2);
+
+  const q = EN.readExamItem(eDoc);
+  ok('读出道单选题干', q && /进入实验室开始实验/.test(q.stem), q && q.stem);
+  ok('单选 4 个选项字母 A-D', q && q.options.length === 4 && q.options.map(o => o.letter).join('') === 'ABCD', q && q.options.map(o => o.letter).join(','));
+  ok('单选题型判定为非判断', q.judgement === false);
+
+  // 判断片段：替换 exam-item 内容
+  eDoc.querySelector('.exam-item').innerHTML = `
+    <div class="media div-item" rel="156460" type="Judgement">
+      <input type="hidden" class="item-id" value="156460" />
+      <div class="media-body">
+        <div class="media-heading item-title"><p>配制硫酸水溶液时，应将浓硫酸徐徐倒入水中，并不断搅拌。</p><span class="item-type">判断</span></div>
+        <div class="item-content">
+          <label class="item-selection"><span class="media-left item-input"><input type="radio" value="A" name="selection_7322"></span><span class="media-left item-option">A</span><div class="media-body"><p>正确</p></div></label>
+          <label class="item-selection"><span class="media-left item-input"><input type="radio" value="B" name="selection_7322"></span><span class="media-left item-option">B</span><div class="media-body"><p>错误</p></div></label>
+        </div>
+      </div>
+    </div>`;
+  const jq = EN.readExamItem(eDoc);
+  ok('读出判断题干与 2 选项', jq && jq.judgement === true && jq.options.length === 2, jq && jq.options.map(o => o.text).join(','));
+
+  // 答案解析：letters → 字母下标；judge → 按选项文字映射对/错
+  ok('单选答案 C 映射到下标 2', EN.resolveExamAnswer({ kind: 'letters', raw: 'C' }, q.options) === 2);
+  ok('判断「对」映射到「正确」项', EN.resolveExamAnswer({ kind: 'judge', truthy: true }, jq.options) === 0);
+  ok('判断「错」映射到「错误」项', EN.resolveExamAnswer({ kind: 'judge', truthy: false }, jq.options) === 1);
+  ok('解析失败返回 -1 留人工', EN.resolveExamAnswer(null, q.options) === -1);
+
+  // 点选：回读勾选态
+  eDoc.querySelector('.exam-item').innerHTML = `
+    <div class="media div-item" rel="156400" type="SingleSelection">
+      <div class="media-body"><div class="item-title"><p>x</p></div>
+      <div class="item-content">
+        <label class="item-selection"><span class="media-left item-input"><input type="radio" value="A" name="selection_7031"></span><span class="media-left item-option">A</span><div class="media-body"><p>甲</p></div></label>
+        <label class="item-selection"><span class="media-left item-input"><input type="radio" value="B" name="selection_7031"></span><span class="media-left item-option">B</span><div class="media-body"><p>乙</p></div></label>
+      </div></div>
+    </div>`;
+  const cq = EN.readExamItem(eDoc);
+  const click = EN.clickExamOption(eDoc, cq, 1);
+  ok('点选第二项后回读勾选', click.ok === true && click.checked === true, JSON.stringify(click));
+  ok('被勾选项 input.checked 为真', cq.options[1].input.checked === true);
+
+  const ex = EN.inspectExam(eDoc);
+  ok('自检统计题数与题型', ex.total === 2 && ex.byType.SingleSelection === 1 && ex.byType.Judgement === 1, JSON.stringify(ex));
+  ok('考试规则选择器就位', Boolean(SiteRules.ntvu.examMenu && SiteRules.ntvu.examItem && SiteRules.ntvu.examOption));
+  ok('考试循环不自动碰提交按钮（只填不交）', !/btn-submit/.test(EN.runExam.toString()));
+}
 
 console.log(`\n文件 check-ntvu-shell：通过 ${pass} / 失败 ${fail}`);
 process.exit(fail ? 1 : 0);
