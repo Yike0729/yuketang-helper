@@ -62,6 +62,11 @@ Diagnostic.__sink(recOf('/c27/online_courseware/xty/instance/add_study_leaf/'));
 ok('过了时间也不会自己停', Diagnostic.active === true && s1.records.length === 2);
 ok('每条请求当场回调（预览的数据源）', seen.length === 2 && seen[1].includes('add_study_leaf'), JSON.stringify(seen));
 
+// 同源去重：近 2 秒同 path+status 重复上报（XHR 与 jQuery 兜底层同源）只留一条
+Diagnostic.__sink(recOf('/video-log/heartbeat/'));
+Diagnostic.__sink(recOf('/video-log/heartbeat/'));
+ok('近 2 秒同源重复请求去重', s1.records.length === 2 && s1.records.filter(r => r.path === '/video-log/heartbeat/').length === 1, String(s1.records.length));
+
 // ---------- 3. 计时可以被问到 ----------
 Diagnostic.captureSeconds(s1); // 立刻问一次，只要求不炸且是数
 await sleep(1100);
@@ -127,6 +132,8 @@ ok('停止之后才导出', /stopProbe[\s\S]{0,1200}?exportBag|exportBag\(probeB
 ok('到上限自动收尾并说明原因', /probeSession\.full/.test(handler) && /条数已到上限|体积已到上限/.test(handler));
 ok('不再有「等它自己停」这种说法', !/等它自己停/.test(src) && !/录完自动导出/.test(src));
 ok('按钮提示讲清可自己停', /什么时候停由你点/.test(html));
+ok('jQuery $.ajax 兜底拦截', /__yktAjaxWrapped/.test(src));
+ok('sink 同源去重标记', /__dupMap/.test(src));
 
 console.log(`\n取证会话：${pass} 通过 / ${fail} 失败`);
 process.exit(fail === 0 ? 0 : 1);

@@ -87,6 +87,7 @@ const stubs = {
   Config: { playbackRate: 2 },
   FontCrack: { decodeElement: () => ({ ok: false }) },
   Solver: { buildTextPrompt: t => t, askAI: async () => '' },
+  Diagnostic: { note: () => true },
   SiteKit: {
     click: () => true,
     text: el => el ? String(el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim() : '',
@@ -98,11 +99,11 @@ const stubs = {
   location: dom.window.location
 };
 const built = new Function(
-  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'SiteKit', 'document', 'window', 'location',
+  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'Diagnostic', 'SiteKit', 'document', 'window', 'location',
   `${obj('SiteRules')}\n${obj('MultiTask')}\n${obj('Ntvu')}\nreturn { SiteRules, MultiTask, Ntvu };`
 );
 const { SiteRules, MultiTask, Ntvu } = built(
-  stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack, stubs.Solver, stubs.SiteKit,
+  stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack, stubs.Solver, stubs.Diagnostic, stubs.SiteKit,
   stubs.document, stubs.window, stubs.location
 );
 
@@ -143,9 +144,9 @@ ok('出现 .pdialog 时 hasPraxis=true', Ntvu.hasPraxis(fDoc) === true);
 ok('closePopups 兜底关闭函数存在', typeof Ntvu.closePopups === 'function');
 // 自检：ntvu 走专用解析，目录数对齐 Ntvu.rows（不被通用 a 链接 scan 漏扫）
 const fBuilt = new Function(
-  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'SiteKit', 'document', 'window', 'location',
+  'Utils', 'panel', 'Config', 'FontCrack', 'Solver', 'Diagnostic', 'SiteKit', 'document', 'window', 'location',
   `${obj('SiteRules')}\n${obj('MultiTask')}\n${obj('Ntvu')}\nreturn { SiteRules, MultiTask, Ntvu };`
-)(stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack, stubs.Solver, stubs.SiteKit, fDoc, fDom.window, fDom.window.location);
+)(stubs.Utils, stubs.panel, stubs.Config, stubs.FontCrack, stubs.Solver, stubs.Diagnostic, stubs.SiteKit, fDoc, fDom.window, fDom.window.location);
 const inspectTxt = fBuilt.MultiTask.inspect('ntvu', 'learn-list');
 ok('自检目录数对齐专用解析（24 节/未完成 9）', /目录 24 节/.test(inspectTxt) && /未完成 9 节/.test(inspectTxt), inspectTxt);
 // 运行汇总与稳健性兜底（源码口径，不在测试里跑满真实等待）
@@ -189,6 +190,24 @@ ok('提交确认框点确定按钮选择器', /layui-layer-btn0/.test(src));
   ok('原生 video 静音自动播放内联', Boolean(v) && v.muted && v.autoplay && v.playsInline);
   ok('video 挂暂停自动恢复监听', /addEventListener\('pause'/.test(src));
   ok('play() Promise 拒绝被兜底吞掉', /p\.catch\(\(\) => \{\}\)/.test(src));
+}
+
+// 记账状态内省：读站点全局 learningProgress / timerRest，裁决定时器是否在走秒
+{
+  ok('inspectAccounting 函数存在', typeof Ntvu.inspectAccounting === 'function');
+  const before = Ntvu.inspectAccounting(fDoc, '164');
+  ok('无站点记账对象时 visible=false', before.visible === false);
+  stubs.window.learningProgress = {
+    failed: false,
+    course: { rest: 230, active: { resourceId: '164' }, resources: { '164': { video: true, learnTime: 10, usedTime: 0, passed: false, pending: 0, seconds: 42 } } }
+  };
+  stubs.window.timerRest = 1;
+  const acc = Ntvu.inspectAccounting(fDoc, '164');
+  ok('内省摘出活动资源 id', acc.visible === true && acc.activeId === '164', JSON.stringify(acc));
+  ok('内省读到定时器在跑', acc.timerRunning === true);
+  ok('内省摘出目标资源秒表与已记分钟', acc.target && acc.target.seconds === 42 && acc.target.usedTime === 0, JSON.stringify(acc.target));
+  const notFound = Ntvu.inspectAccounting(fDoc, '168');
+  ok('未登记资源 target 为 null', notFound.target === null);
 }
 
 // rows 单行结构异常不炸整表解析（源码口径：forEach 内 try/catch 包裹）
