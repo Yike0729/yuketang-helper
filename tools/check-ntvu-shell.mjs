@@ -154,6 +154,8 @@ ok('进度有进展才续期超时', /deadline = Date.now\(\) \+ baseCap/.test(s
 ok('进度回退当场报出', /进度回退/.test(src));
 ok('答题弹窗停下交人工', /出现答题弹窗，需人工作答/.test(src));
 ok('零起步长时间无进展提前跳出', /零起步 \$\{noProgressCap\} 秒仍 0 分/.test(src) && /noProgressCap = row\.kind === 'video' \? 180/.test(src));
+ok('失败返回对象带 error 兜底（停止最后一条不打 undefined）', /error: okAll \? undefined : summary\.join\('；'\)/.test(src));
+ok('上层日志兜底 error 缺省时回退 summary', /result\.error \|\| result\.summary \|\| '未完成'/.test(src));
 // traineeId hidden
 ok('页面带 traineeId 隐藏域', fDoc.querySelector('input[name="traineeId"]')?.value === '17197');
 // 确认已学完按钮
