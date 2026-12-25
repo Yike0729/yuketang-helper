@@ -1,5 +1,5 @@
 {
-  "version": "4.20.50",
-  "notes": "4.20.50 润尼尔 0 起步不记账再补强内省：采集当前行是否被站点标记 active（handler 执行痕迹）、行是否仍在文档、按钮 jQuery 绑定的 click 监听数、已登记资源数、可见播放器弹窗、定时器类型。下一份包即可三选一裁决：监听数=0 是 handler 没绑到按钮；监听在但行无 active 是点击没触发 handler；行有 active 但 active=null、定时器=false 是 timerStart 前置闸挡住。",
+  "version": "4.20.51",
+  "notes": "4.20.51 润尼尔 0 起步不记账点击链路兜底：点击前从当前 DOM 按行 rel 重取最新按钮（缓存引用在表格重渲染后可能脱离文档，点到旧元素 handler 不触发）；派点走站点 jQuery trigger('click') 为主、原生 click 兜底双路派发；内省补采缓存行/按钮是否在文档、重取按钮是否等于缓存按钮，便于裁决旧引用问题。",
   "page": "https://github.com/Yike0729/yuketang-helper/releases/latest"
 }
