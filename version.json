@@ -1,5 +1,5 @@
 {
-  "version": "4.20.51",
-  "notes": "4.20.51 润尼尔 0 起步不记账点击链路兜底：点击前从当前 DOM 按行 rel 重取最新按钮（缓存引用在表格重渲染后可能脱离文档，点到旧元素 handler 不触发）；派点走站点 jQuery trigger('click') 为主、原生 click 兜底双路派发；内省补采缓存行/按钮是否在文档、重取按钮是否等于缓存按钮，便于裁决旧引用问题。",
+  "version": "4.20.52",
+  "notes": "4.20.52 润尼尔 0 起步不记账判别：点击时直接取出站点 jQuery 绑定的 handler 以 this=按钮调用，绕过事件分派层，同步异常捕获进诊断；取不到或抛错再走 jQuery trigger / 原生 click 兜底。下一份包可区分事件分派没到按钮、还是 handler 中途中断。4.20.51 回包已排除旧引用。",
   "page": "https://github.com/Yike0729/yuketang-helper/releases/latest"
 }
