@@ -199,15 +199,18 @@ ok('提交确认框点确定按钮选择器', /layui-layer-btn0/.test(src));
   ok('无站点记账对象时 visible=false', before.visible === false);
   stubs.window.learningProgress = {
     failed: false,
-    course: { rest: 230, active: { resourceId: '164' }, resources: { '164': { video: true, learnTime: 10, usedTime: 0, passed: false, pending: 0, seconds: 42 } } }
+    course: { completed: false, submitting: false, rest: 230, active: { resourceId: '164' }, resources: { '164': { video: true, learnTime: 10, usedTime: 0, passed: false, pending: 0, seconds: 42 } } }
   };
   stubs.window.timerRest = 1;
   const acc = Ntvu.inspectAccounting(fDoc, '164');
   ok('内省摘出活动资源 id', acc.visible === true && acc.activeId === '164', JSON.stringify(acc));
   ok('内省读到定时器在跑', acc.timerRunning === true);
   ok('内省摘出目标资源秒表与已记分钟', acc.target && acc.target.seconds === 42 && acc.target.usedTime === 0, JSON.stringify(acc.target));
+  ok('内省读出完成/提交标记与课程余秒', acc.completed === false && acc.submitting === false && acc.rest === 230 && acc.sameCourse === true, JSON.stringify(acc));
+  ok('内省对照 DOM 视频按钮与站点注册 video 标记', acc.target.video === true && acc.domVideoBtn === 1, JSON.stringify(acc));
   const notFound = Ntvu.inspectAccounting(fDoc, '168');
   ok('未登记资源 target 为 null', notFound.target === null);
+  ok('未登记行仍能数到 DOM 视频按钮', notFound.domVideoBtn === 1, String(notFound.domVideoBtn));
 }
 
 // rows 单行结构异常不炸整表解析（源码口径：forEach 内 try/catch 包裹）
