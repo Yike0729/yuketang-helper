@@ -1,5 +1,5 @@
 {
-  "version": "4.20.55",
-  "notes": "4.20.55 修润尼尔考试答题态被误判须知页：点开考后不跳 URL，答题态仍停在 notes 页，按 DOM 复核题单/当前片段/提交按钮识别为答题页，不再只按路径拦下。",
+  "version": "4.20.56",
+  "notes": "4.20.56 修润尼尔判断题选项文本抽不到：判断选项（正确/错误/TRUE/FALSE）直接是 media-body 文本节点、无 p 标签，旧只读 p 致文字为空；回退取整个 media-body，判断题文字正常进提示词并按对错定位选项。真机 100 题首跑已答 100、跳过 0、未确认 0，只作答未交卷。",
   "page": "https://github.com/Yike0729/yuketang-helper/releases/latest"
 }

@@ -298,13 +298,14 @@ ok('WebSocket 采集钩子已接', /win\.WebSocket = function/.test(src) && /wsD
       <div class="media-body">
         <div class="media-heading item-title"><p>配制硫酸水溶液时，应将浓硫酸徐徐倒入水中，并不断搅拌。</p><span class="item-type">判断</span></div>
         <div class="item-content">
-          <label class="item-selection"><span class="media-left item-input"><input type="radio" value="A" name="selection_7322"></span><span class="media-left item-option">A</span><div class="media-body"><p>正确</p></div></label>
-          <label class="item-selection"><span class="media-left item-input"><input type="radio" value="B" name="selection_7322"></span><span class="media-left item-option">B</span><div class="media-body"><p>错误</p></div></label>
+          <label class="item-selection"><span class="media-left item-input"><input type="radio" value="A" name="selection_7322"></span><span class="media-left item-option">A</span><div class="media-body">正确</div></label>
+          <label class="item-selection"><span class="media-left item-input"><input type="radio" value="B" name="selection_7322"></span><span class="media-left item-option">B</span><div class="media-body">错误</div></label>
         </div>
       </div>
     </div>`;
   const jq = EN.readExamItem(eDoc);
   ok('读出判断题干与 2 选项', jq && jq.judgement === true && jq.options.length === 2, jq && jq.options.map(o => o.text).join(','));
+  ok('判断题选项为纯文本节点（无 p 标签）也能抽到文字', jq && jq.options[0].text === '正确' && jq.options[1].text === '错误', jq && jq.options.map(o => o.text).join(','));
 
   // 答案解析：letters → 字母下标；judge → 按选项文字映射对/错
   ok('单选答案 C 映射到下标 2', EN.resolveExamAnswer({ kind: 'letters', raw: 'C' }, q.options) === 2);
