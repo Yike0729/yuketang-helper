@@ -1,5 +1,5 @@
 {
-  "version": "4.20.49",
-  "notes": "4.20.49 润尼尔 0 起步不记账再补内省：采集课程表格数量、表格是否仍在当前文档、学习页面是否在文档且可见、课程总时长与累计分钟，对照站点定时器前置闸（表格脱离文档/页面不可见会挡住计时），日志与取证包一并带出，下一份包即可判定定时器没起是哪条闸挡住。",
+  "version": "4.20.50",
+  "notes": "4.20.50 润尼尔 0 起步不记账再补强内省：采集当前行是否被站点标记 active（handler 执行痕迹）、行是否仍在文档、按钮 jQuery 绑定的 click 监听数、已登记资源数、可见播放器弹窗、定时器类型。下一份包即可三选一裁决：监听数=0 是 handler 没绑到按钮；监听在但行无 active 是点击没触发 handler；行有 active 但 active=null、定时器=false 是 timerStart 前置闸挡住。",
   "page": "https://github.com/Yike0729/yuketang-helper/releases/latest"
 }

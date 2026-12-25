@@ -205,6 +205,7 @@ ok('提交确认框点确定按钮选择器', /layui-layer-btn0/.test(src));
       page: { length: 1, 0: dom.window.document.body, is: () => true },
       resources: { '164': { video: true, learnTime: 10, usedTime: 0, passed: false, pending: 0, seconds: 42 } } }
   };
+  stubs.window.jQuery = { _data: () => ({ click: [{}] }) };
   stubs.window.timerRest = 1;
   const acc = Ntvu.inspectAccounting(fDoc, '164');
   ok('内省摘出活动资源 id', acc.visible === true && acc.activeId === '164', JSON.stringify(acc));
@@ -214,6 +215,8 @@ ok('提交确认框点确定按钮选择器', /layui-layer-btn0/.test(src));
   ok('内省对照 DOM 视频按钮与站点注册 video 标记', acc.target.video === true && acc.domVideoBtn === 1, JSON.stringify(acc));
   ok('内省采到课程表格在页与页面可见', acc.tableCount === 1 && acc.tableInDoc === true && acc.pageInDoc === true && acc.pageVisible === true, JSON.stringify(acc));
   ok('内省读到课程总时长与累计分钟', acc.courseLearnTime === 240 && acc.courseUsedTime === 240, JSON.stringify(acc));
+  ok('内省采到行 active/在页/按钮监听/资源数', acc.rowActive === false && acc.rowInDoc !== null && acc.btnClickBound === 1 && acc.resourcesCount === 1, JSON.stringify(acc));
+  ok('内省采到弹窗标记与定时器类型', acc.popupOpen !== null && acc.timerRestType === 'number', JSON.stringify(acc));
   const notFound = Ntvu.inspectAccounting(fDoc, '168');
   ok('未登记资源 target 为 null', notFound.target === null);
   ok('未登记行仍能数到 DOM 视频按钮', notFound.domVideoBtn === 1, String(notFound.domVideoBtn));
