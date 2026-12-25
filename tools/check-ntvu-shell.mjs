@@ -157,6 +157,21 @@ ok('答题弹窗停下交人工', /出现答题弹窗，需人工作答/.test(sr
 ok('页面带 traineeId 隐藏域', fDoc.querySelector('input[name="traineeId"]')?.value === '17197');
 // 确认已学完按钮
 ok('找到「确认已学完」按钮', Boolean(fDoc.querySelector(SiteRules.ntvu.submit)));
+// 提交确认框：站点 layer.confirm（确定/取消）需再点确定，脚本补 confirmSubmit
+ok('confirmSubmit 函数存在', typeof Ntvu.confirmSubmit === 'function');
+ok('closePopups 纳入 layer 弹层', /\.layui-layer/.test(src));
+ok('提交确认框点确定按钮选择器', /layui-layer-btn0/.test(src));
+{
+  const layerBox = fDoc.createElement('div');
+  layerBox.className = 'layui-layer';
+  const yes = fDoc.createElement('a');
+  yes.className = 'layui-layer-btn0';
+  layerBox.appendChild(yes);
+  fDoc.body.appendChild(layerBox);
+  const btn = fDoc.querySelector(SiteRules.ntvu.submit);
+  const submitted = await Ntvu.confirmSubmit(fDoc, btn);
+  ok('提交确认框自动点到确定', submitted === true, String(submitted));
+}
 
 // ⑦ 取证通道：域名白名单、script 清单、WebSocket 钩子
 ok('取证域名白名单含 ntvu.edu.cn', /'ntvu\.edu\.cn'/.test(src));
