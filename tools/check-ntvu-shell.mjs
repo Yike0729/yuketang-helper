@@ -153,6 +153,7 @@ ok('开跑前汇总视频预计时长', /视频合计需挂约/.test(src));
 ok('进度有进展才续期超时', /deadline = Date.now\(\) \+ baseCap/.test(src));
 ok('进度回退当场报出', /进度回退/.test(src));
 ok('答题弹窗停下交人工', /出现答题弹窗，需人工作答/.test(src));
+ok('零起步长时间无进展提前跳出', /零起步 \$\{noProgressCap\} 秒仍 0 分/.test(src) && /noProgressCap = row\.kind === 'video' \? 180/.test(src));
 // traineeId hidden
 ok('页面带 traineeId 隐藏域', fDoc.querySelector('input[name="traineeId"]')?.value === '17197');
 // 确认已学完按钮
