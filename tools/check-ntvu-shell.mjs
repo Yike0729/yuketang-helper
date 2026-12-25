@@ -64,6 +64,15 @@ if (ntvu) {
 
   const other = ntvu.detectPage({ host: 'sysx.ntvu.edu.cn', path: '/ept/manage/other', href: '', search: '' });
   ok('非 learn 路径落到 other', other.kind === 'other', other.kind);
+
+  // 站点开考后不跳 URL：答题态仍停在 notes 页，按 DOM 内容复核（有题单/片段/提交按钮才算答题态）
+  const notesLoc = { host: 'sysx.ntvu.edu.cn', path: '/ept/manage/examcenter/notes?examineeId=6300', href: 'https://sysx.ntvu.edu.cn/ept/manage/examcenter/notes?examineeId=6300', search: '?examineeId=6300' };
+  delete globalThis.document;
+  ok('notes 路径无答题控件判须知页', ntvu.detectPage(notesLoc).kind === 'exam-notes', ntvu.detectPage(notesLoc).kind);
+  const examDom = new JSDOM('<div class="examitem-panel"><div class="btn-toolbar"><button rel="165500" itemtype="SingleSelection">1</button></div></div><div class="exam-item"><div class="div-item" type="SingleSelection"></div></div><button class="btn-submit">提交答卷</button>');
+  globalThis.document = examDom.window.document;
+  ok('notes 路径有答题控件判答题页', ntvu.detectPage(notesLoc).kind === 'exam-paper', ntvu.detectPage(notesLoc).kind);
+  delete globalThis.document;
 }
 
 // ④ plan 引导指向取证
