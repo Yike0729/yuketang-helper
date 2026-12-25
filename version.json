@@ -1,5 +1,5 @@
 {
-  "version": "4.20.52",
-  "notes": "4.20.52 润尼尔 0 起步不记账判别：点击时直接取出站点 jQuery 绑定的 handler 以 this=按钮调用，绕过事件分派层，同步异常捕获进诊断；取不到或抛错再走 jQuery trigger / 原生 click 兜底。下一份包可区分事件分派没到按钮、还是 handler 中途中断。4.20.51 回包已排除旧引用。",
+  "version": "4.20.53",
+  "notes": "4.20.53 润尼尔 0 起步不记账加社区式兜底：按钮 handler 触发后站点定时器仍未起时，直接调站点全局 timerStart(resourceId) 拉起站点自己的记账秒表（前置闸站点自守），脚本只触发站点既有逻辑、不自己拼心跳；诊断记录是否直调及异常。",
   "page": "https://github.com/Yike0729/yuketang-helper/releases/latest"
 }
