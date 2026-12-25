@@ -187,7 +187,12 @@ ok('提交确认框点确定按钮选择器', /layui-layer-btn0/.test(src));
   ok('Flash 占位替换为原生 video', replaced === true && Boolean(v), h5.innerHTML.slice(0, 90));
   ok('video 直链解出 file/resource 绝对地址', Boolean(v) && /\/file\/resource\/e25b.*\.MP4$/.test(v.src), v && v.src);
   ok('原生 video 静音自动播放内联', Boolean(v) && v.muted && v.autoplay && v.playsInline);
+  ok('video 挂暂停自动恢复监听', /addEventListener\('pause'/.test(src));
+  ok('play() Promise 拒绝被兜底吞掉', /p\.catch\(\(\) => \{\}\)/.test(src));
 }
+
+// rows 单行结构异常不炸整表解析（源码口径：forEach 内 try/catch 包裹）
+ok('rows 单行异常容错不炸整表', /单行结构异常跳过，不炸整表解析/.test(src));
 
 // ⑦ 取证通道：域名白名单、script 清单、WebSocket 钩子
 ok('取证域名白名单含 ntvu.edu.cn', /'ntvu\.edu\.cn'/.test(src));

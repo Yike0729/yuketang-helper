@@ -1,5 +1,5 @@
 {
-  "version": "4.20.45",
-  "notes": "4.20.45 润尼尔 Flash 兜底换原生播放器：老 ckplayer 在现代浏览器退化到 Flash swf、显示「不支持此插件」，脚本把 Flash 占位替换成浏览器原生 H5 video（直链取自 flashvars，两条视频均 H.264/avc1 可解），静音自动播放；挂时长仍由站点定时器负责，不依赖播放器渲染。",
+  "version": "4.20.46",
+  "notes": "4.20.46 润尼尔容错加固（对照社区 OCS）：①H5 兜底视频被非播完暂停时自动恢复播放，play() 被浏览器拒绝的 Promise 兜底吞掉不报错；②资源表单行结构异常跳过，不再炸整表解析。",
   "page": "https://github.com/Yike0729/yuketang-helper/releases/latest"
 }
